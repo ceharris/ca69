@@ -30,17 +30,60 @@ All tools share a common library (`src/common`).
 - CPU selection: `.setcpu "6809"` / `.setcpu "6309"` and a `--cpu` command-line
   option. 6309-only instructions and registers are rejected in 6809 mode.
 
-### Meaning of `<` and `>`
+### Meaning of `<` and `>`, and forcing operand sizes
 
-- **Default:** 6809 convention — `<expr` forces direct addressing,
-  `>expr` forces extended addressing.
-- A directive (ca65 `.feature`-style; exact spelling TBD) switches the
-  prevailing meaning to the ca65 convention (low byte / high byte) or back.
-  The setting applies from the directive onward, including through `.include`d
-  files, and can also be set from the command line.
-- `.lobyte()` / `.hibyte()` are always available regardless of mode.
+**Default (6809) mode** follows lwasm exactly, so golden test lines are the
+same text for both assemblers:
+
+| Syntax | Forces |
+|---|---|
+| `<addr` / `>addr` | direct / extended addressing |
+| `<<n,R` / `<n,R` / `>n,R` | 5-bit / 8-bit / 16-bit indexed offset |
+| `<n,PCR` / `>n,PCR` | 8-bit / 16-bit PC-relative offset |
+| `[<n,R]` / `[>n,R]` | 8-bit / 16-bit offset, indirect |
+
+- These operators force sizes only at the start of an operand or just
+  inside `[`. Elsewhere, including after `#`, unary `<` and `>` are errors;
+  use `.lobyte()` / `.hibyte()`. (`<<` at the start of an operand can't be
+  ca65's shift-left operator, since nothing precedes it.)
+- Impossible combinations are errors: there is no 5-bit indirect or 5-bit
+  PC-relative offset, and no direct-mode indirect (`[<addr]`).
+
+**Byte mode:** `.feature lt_gt_bytes` (or `.feature lt_gt_bytes +`) switches
+unary `<` and `>` to ca65's low-byte / high-byte meaning;
+`.feature lt_gt_bytes -` switches back. The command-line equivalent is
+`--feature lt_gt_bytes`.
+
+- The setting applies from the directive onward, including through
+  `.include`d files.
 - Macros are re-parsed at expansion, so the mode **in effect at expansion**
   applies.
+- `.lobyte()` / `.hibyte()` work in both modes.
+
+**Size prefixes** work in both modes, in the same positions as the
+operators, and are the only way to force sizes in byte mode:
+
+| Prefix | Equivalent | Applies to |
+|---|---|---|
+| `dp:` / `ext:` | `<` / `>` | memory operands (direct / extended) |
+| `b5:` / `b8:` / `b16:` | `<<` / `<` / `>` | indexed and PC-relative offsets |
+
+- Examples: `lda dp:$10`, `lda ext:$10`, `lda b5:1,x`, `leax b8:tbl,pcr`,
+  `lda [b16:$10,x]`.
+- A memory prefix on an indexed operand, or an offset prefix on a memory
+  operand, is an error. Prefixes are case-insensitive, like mnemonics and
+  register names. `dp::name` is a scoped symbol, not a prefix.
+
+**Related sizing rules:**
+
+- A zero offset uses the no-offset form (`0,x` and `field,x` with
+  `field = 0` assemble as `,x`: same size and one cycle faster) unless a
+  size is forced (`<<0,x` / `b5:0,x` gives the 5-bit form). lwasm keeps
+  `0,x` as a 5-bit offset, so golden lines force the size where this matters.
+- Forcing direct addressing keeps the low byte of the address, as lwasm
+  does, while DP = 0 is only the default assumption. Under an explicit
+  `.setdp`, forcing direct on a constant address outside that page is an
+  error.
 
 ### Direct page segments (analog of ca65 zeropage)
 
@@ -254,8 +297,4 @@ to load and run.
 
 ## Open questions
 
-- Exact spelling of the `<`/`>` mode directive, of prefixes that force
-  direct or extended addressing in either mode, and of forcing indexed
-  offset sizes (5/8/16-bit; lwasm uses `<<`, `<`, `>`). Decide before the
-  indexed-addressing encoder in milestone 1.
 - Which label-file formats to support (MAME, XRoar, generic).

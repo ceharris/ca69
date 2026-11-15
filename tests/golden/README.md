@@ -33,9 +33,16 @@ Lines are processed top to bottom. Leading and trailing whitespace is ignored.
 
 ## Writing test lines
 
-- **Force operand sizes explicitly** (`<`, `>`, or explicit offset sizes)
-  wherever the assembler would otherwise choose a size. The golden data must
-  record correct encodings, not lwasm's choice of the shortest one.
+- **Force operand sizes explicitly** (`<` / `>` for direct / extended;
+  `<<` / `<` / `>` for 5 / 8 / 16-bit offsets) wherever the assembler would
+  otherwise choose a size. The golden data must record correct encodings,
+  not lwasm's choice of the shortest one. These operators mean the same in
+  lwasm and ca69 (see `docs/PLAN.md`), so test lines need no translation.
+- **Zero offsets:** write `,x` for the no-offset form, or `<<0,x` for a
+  5-bit zero offset. An unforced `0,x` gives `,x` in ca69 but a 5-bit
+  offset in lwasm.
+- ca69's size prefixes (`dp:`, `ext:`, `b5:`, `b8:`, `b16:`) don't exist in
+  lwasm, so they are tested by ca69-only tests, not golden files.
 - With no `@setdp`, lwasm assumes direct page 0, so an unforced `lda $10`
   assembles as direct. Avoid relying on that; force the mode instead.
 
