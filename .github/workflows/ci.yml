@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux GCC
+            os: ubuntu-latest
+            cc: gcc
+          - name: Linux Clang
+            os: ubuntu-latest
+            cc: clang
+          - name: Linux Clang ASan+UBSan
+            os: ubuntu-latest
+            cc: clang
+            cmake_args: -DCA69_SANITIZE=ON
+          - name: macOS Clang
+            os: macos-latest
+            cc: clang
+          - name: Windows MSVC
+            os: windows-latest
+            cc: cl
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        env:
+          CC: ${{ matrix.cc }}
+        run: cmake -S . -B build -DCA69_WERROR=ON ${{ matrix.cmake_args }}
+
+      - name: Build
+        run: cmake --build build --config Debug --parallel
+
+      - name: Test
+        run: ctest --test-dir build --build-config Debug --output-on-failure
+
+  tools:
+    name: Developer tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # golden.py needs lwasm to do real work, which CI deliberately does not
+      # install; just make sure the script compiles and its CLI loads.
+      - name: Check tools/golden.py
+        run: |
+          python3 -m py_compile tools/golden.py
+          python3 tools/golden.py --help > /dev/null

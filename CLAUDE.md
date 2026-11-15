@@ -27,6 +27,9 @@ Claude's per-machine memory directory:
   can be reviewed commit by commit.
 - Branch names describe the unit of work, e.g. `milestone-0`,
   `m1-expressions`.
+- CI (`.github/workflows/ci.yml`) builds with `-DCA69_WERROR=ON` and runs
+  ctest on Linux (GCC, Clang, Clang with ASan/UBSan), macOS (Clang), and
+  Windows (MSVC). It must pass before a PR is merged.
 
 ## Build and test
 
