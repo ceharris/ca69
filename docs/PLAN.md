@@ -347,8 +347,6 @@ Notes for resuming:
   table (labels and `=` constants in one scope) behind them.
 - `ca69` doesn't assemble yet: `ca69 file` reports "assembly is not
   implemented yet". `--dump-tokens` works.
-- Merged branches `m1-scanner` and `m1-expressions` may still exist on
-  GitHub and locally; they are safe to delete.
 
 ## Open questions
 
