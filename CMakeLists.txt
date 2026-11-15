@@ -22,6 +22,8 @@ option(CA69_LWASM_CHECK "Add golden-check/golden-update targets (requires lwasm 
 add_library(ca69_warnings INTERFACE)
 if(MSVC)
     target_compile_options(ca69_warnings INTERFACE /W4)
+    # Don't nag about standard C functions such as fopen.
+    target_compile_definitions(ca69_warnings INTERFACE _CRT_SECURE_NO_WARNINGS)
     if(CA69_WERROR)
         target_compile_options(ca69_warnings INTERFACE /WX)
     endif()
@@ -35,7 +37,10 @@ else()
 endif()
 
 if(CA69_SANITIZE)
-    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    # -fno-sanitize-recover makes UBSan findings fail the test instead of
+    # just printing a message.
+    add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all
+                        -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
