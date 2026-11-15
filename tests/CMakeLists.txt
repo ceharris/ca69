@@ -20,12 +20,12 @@ ca69_unit_test(test_diag)
 file(GLOB CA69_GOLDEN_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/golden/*.gold)
 ca69_unit_test(test_golden ${CA69_GOLDEN_FILES})
 
-# Smoke tests for the executables.
+# Smoke tests for the executables. Windows writes "\r\n" line endings.
 add_test(NAME ca69_version COMMAND ca69 --version)
 set_tests_properties(ca69_version PROPERTIES
-    PASS_REGULAR_EXPRESSION "^ca69 ${PROJECT_VERSION}\n$")
+    PASS_REGULAR_EXPRESSION "^ca69 ${PROJECT_VERSION}\r?\n$")
 add_test(NAME ld69_version COMMAND ld69 --version)
 set_tests_properties(ld69_version PROPERTIES
-    PASS_REGULAR_EXPRESSION "^ld69 ${PROJECT_VERSION}\n$")
+    PASS_REGULAR_EXPRESSION "^ld69 ${PROJECT_VERSION}\r?\n$")
 add_test(NAME ca69_no_input COMMAND ca69)
 set_tests_properties(ca69_no_input PROPERTIES WILL_FAIL TRUE)

@@ -19,6 +19,14 @@ Claude's per-machine memory directory:
 
 - All work reaches `main` through a pull request on GitHub
   (`ceharris/ca69`); never commit directly to `main`. Use `gh` for PRs.
+- Exception: changes to project memory files (`CLAUDE.md`, `docs/PLAN.md`,
+  `tests/golden/README.md`, and similar notes) may be committed directly to
+  `main` when no open PR is a natural home for them. If one is, include them
+  in it.
+- Stacked PRs (one based on another PR's branch) are merged into that branch,
+  not `main`, unless the base branch is deleted first. Before a stacked PR is
+  merged, retarget it with `gh pr edit <n> --base main` once its base PR has
+  merged. Prefer not stacking when the work can wait.
 - Each PR is a unit sized for review by a human: one coherent change,
   typically a few hundred lines of non-test code. Milestones larger than that
   are split into several PRs (e.g. milestone 1 might be scanner and
@@ -27,6 +35,17 @@ Claude's per-machine memory directory:
   can be reviewed commit by commit.
 - Branch names describe the unit of work, e.g. `milestone-0`,
   `m1-expressions`.
+- CI (`.github/workflows/ci.yml`) builds with `-DCA69_WERROR=ON` and runs
+  ctest on Linux (GCC, Clang, Clang with ASan/UBSan), macOS (Clang), and
+  Windows (MSVC). It must pass before a PR is merged.
+- `main` has no branch protection yet (GitHub doesn't offer it for private
+  repositories on a free plan), so the rules above are enforced by process:
+  never push to `main` directly, and confirm `gh pr checks <n>` passes
+  before merging any PR.
+- When the repository is made public, add a ruleset for `main` with
+  `gh api`: require a pull request (0 approvals, since the owner can't
+  approve their own PRs), require the six CI jobs to pass, and block
+  force-pushes and deletion. If CI job names change, update the ruleset.
 
 ## Build and test
 
