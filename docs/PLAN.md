@@ -153,17 +153,49 @@ All tools share a common library (`src/common`).
   lwasm (lwtools 4.23) and writes expected bytes to committed golden files.
   Regular test runs compare only against the committed files — **no build- or
   test-time dependency on lwtools**.
-- Golden files are spot-checked against the Motorola and Hitachi datasheets,
-  since lwasm is not assumed to be bug-free.
 - End-to-end tests: assemble + link small programs and compare output images,
   map files, and expected diagnostics.
+
+### Validating the golden files
+
+lwasm is mature and widely used, but it is not assumed to be bug-free. There is
+**no separate up-front validation of lwasm**; what must be trustworthy is the
+committed golden data, and that is validated during milestone 1:
+
+1. **Differential testing.** ca69's opcode tables are built independently from
+   the Motorola and Hitachi datasheets. Agreement between ca69 and lwasm is
+   taken as strong evidence of correctness. Every disagreement is resolved
+   against the datasheets, and the correct bytes are recorded in the golden
+   file with a comment explaining the discrepancy.
+2. **Manual review of high-risk areas**, where both implementations are most
+   likely to be wrong:
+   - indexed postbyte edge cases: zero offsets, the 5/8/16-bit offset
+     boundaries, PC-relative offsets (relative to the end of the
+     instruction), and which indirect forms are legal (e.g. `[,X+]` is
+     illegal, `[,--X]` is legal);
+   - 6309 extensions: W-register indexed modes, `TFM`, bit-manipulation
+     instructions (`BAND`, `LDBT`, …), 32-bit `LDQ` immediate, and the
+     additional `TFR`/`EXG` register codes. Much of the 6309 native-mode
+     instruction set was never officially documented by Hitachi and the
+     community references come from reverse engineering, so trust is lowest
+     here.
+3. **No optimizer choices in golden data.** Golden test lines force operand
+   sizes explicitly so the files record correct encodings, not lwasm's
+   choice of shortest encoding.
+4. **Optional third check.** Golden bytes may be run through an independent
+   disassembler (e.g. MAME's `unidasm`, which supports the 6809 and 6309) to
+   catch errors that ca69 and lwasm happen to share.
+
+Running test programs on hardware or an emulator is not needed to validate
+encodings; it becomes relevant in milestone 4, when linked images are checked
+to load and run.
 
 ## Milestones
 
 | # | Milestone | Done when |
 |---|-----------|-----------|
 | 0 | Skeleton: CMake project, common library, diagnostics, test harness, golden-file generator | `ctest` runs a trivial test |
-| 1 | Scanner, expressions, full 6809/6309 instruction encoder | Golden tests pass for every opcode and addressing mode |
+| 1 | Scanner, expressions, full 6809/6309 instruction encoder | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand |
 | 2 | Object format, `od69`, minimal `ld69` (config parsing, raw binary output) | Two modules assemble, link, and produce a correct image |
 | 3 | Core ca65 features: segments, `.import`/`.export`, data directives, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, direct segments, `.setdp` | Real programs build |
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator |
