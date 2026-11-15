@@ -1,0 +1,54 @@
+# Golden instruction-encoding files
+
+Each `.gold` file lists single instructions and the bytes they must assemble
+to. The expectations are generated with lwasm (lwtools 4.23) by
+`tools/golden.py` and committed; regular test runs never need lwasm.
+
+The format is read by `tools/golden.py` and by `tests/support/golden.c`.
+Keep the two in sync when changing it.
+
+## Format
+
+Lines are processed top to bottom. Leading and trailing whitespace is ignored.
+
+| Line | Meaning |
+|------|---------|
+| *(blank)* or `# ...` | Comment |
+| `@cpu 6809` / `@cpu 6309` | CPU for the following lines (default `6809`) |
+| `@org ADDR` | Address each following instruction is assembled at (default `$1000`) |
+| `@setdp PAGE` / `@setdp none` | Assumed direct page for the following lines (default `none`) |
+| `@equ NAME VALUE` | Define a symbol for all following lines |
+| `INSN` | Test line with no expectation yet; `golden.py update` fills it in |
+| `INSN => BYTES` | Expected encoding, in agreement with lwasm |
+| `INSN => error` | The instruction must be rejected |
+| `INSN =! BYTES # reason` | **Override**: expected encoding set by hand from the datasheets because lwasm disagrees. The `# reason` comment is required. |
+
+- `ADDR`, `PAGE` and `VALUE` are `$hex` or decimal numbers.
+- `BYTES` is a list of two-digit hex bytes separated by spaces, e.g. `a6 88 10`.
+- The marker (`=>` or `=!`) must have whitespace on both sides.
+- Text after `#` on the expectation side is a comment and is preserved by
+  `golden.py update`.
+- `INSN` is written without a label and without leading whitespace. Each
+  test line is assembled on its own, after the `@equ` definitions in effect.
+
+## Writing test lines
+
+- **Force operand sizes explicitly** (`<`, `>`, or explicit offset sizes)
+  wherever the assembler would otherwise choose a size. The golden data must
+  record correct encodings, not lwasm's choice of the shortest one.
+- With no `@setdp`, lwasm assumes direct page 0, so an unforced `lda $10`
+  assembles as direct. Avoid relying on that; force the mode instead.
+
+## Tools
+
+```
+tools/golden.py update tests/golden     # fill in missing / refresh "=>" lines
+tools/golden.py check tests/golden      # compare all expectations with lwasm
+```
+
+`update` never changes `=!` lines. `check` reports any `=>` line where lwasm
+disagrees, any line without an expectation, and any `=!` line that lwasm now
+agrees with (it can be turned back into `=>`).
+
+With `-DCA69_LWASM_CHECK=ON`, CMake also provides `golden-check` and
+`golden-update` targets that run the same commands.

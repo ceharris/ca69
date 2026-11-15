@@ -1,5 +1,6 @@
 add_library(ca69_testsupport STATIC
-    support/test.c)
+    support/test.c
+    support/golden.c)
 target_include_directories(ca69_testsupport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(ca69_testsupport PUBLIC ca69common PRIVATE ca69_warnings)
 
@@ -14,6 +15,10 @@ ca69_unit_test(test_mem)
 ca69_unit_test(test_strbuf)
 ca69_unit_test(test_strpool)
 ca69_unit_test(test_diag)
+
+# Every golden file must parse cleanly and have an expectation on every line.
+file(GLOB CA69_GOLDEN_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/golden/*.gold)
+ca69_unit_test(test_golden ${CA69_GOLDEN_FILES})
 
 # Smoke tests for the executables.
 add_test(NAME ca69_version COMMAND ca69 --version)

@@ -1,0 +1,18 @@
+# Smoke test for the golden-file tooling (milestone 0).
+# Comprehensive per-instruction coverage is added in milestone 1.
+
+@cpu 6809
+@org $1000
+
+lda #$12                => 86 12
+lda <$1234              => 96 34
+lda >$1234              => b6 12 34
+lda ,x                  => a6 84
+lda [,x+]               => error
+bra *                   => 20 fe
+ldq #$12345678          => error
+
+@cpu 6309
+
+ldq #$12345678          => cd 12 34 56 78
+tfm x+,y+               => 11 38 12
