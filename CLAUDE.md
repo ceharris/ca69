@@ -19,6 +19,14 @@ Claude's per-machine memory directory:
 
 - All work reaches `main` through a pull request on GitHub
   (`ceharris/ca69`); never commit directly to `main`. Use `gh` for PRs.
+- Exception: changes to project memory files (`CLAUDE.md`, `docs/PLAN.md`,
+  `tests/golden/README.md`, and similar notes) may be committed directly to
+  `main` when no open PR is a natural home for them. If one is, include them
+  in it.
+- Stacked PRs (one based on another PR's branch) are merged into that branch,
+  not `main`, unless the base branch is deleted first. Before a stacked PR is
+  merged, retarget it with `gh pr edit <n> --base main` once its base PR has
+  merged. Prefer not stacking when the work can wait.
 - Each PR is a unit sized for review by a human: one coherent change,
   typically a few hundred lines of non-test code. Milestones larger than that
   are split into several PRs (e.g. milestone 1 might be scanner and
