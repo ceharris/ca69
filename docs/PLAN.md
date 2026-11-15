@@ -209,7 +209,12 @@ get the smallest form without being forced by hand.
 
 ### Assembler (`src/ca69`)
 
-1. **Scanner** — ca65-style tokens with source positions.
+1. **Scanner** — ca65-style tokens with source positions. The scanner is
+   context-free: unnamed-label references (`:+`), size prefixes (`b8:`) and
+   the size-forcing use of `<`/`>`/`<<` are recognized by the parser, which
+   uses each token's "whitespace before" flag to tell `bne :-` from
+   `lda b8:-1,x`. Tokens are self-contained (identifier and string text is
+   interned), so macro bodies can be stored and replayed as tokens.
 2. **Macro/conditional layer** — macro bodies stored as token streams and
    replayed; `.if` family.
 3. **Parser** — directives and instructions; `<`/`>` interpretation depends
@@ -289,7 +294,7 @@ to load and run.
 | # | Milestone | Done when |
 |---|-----------|-----------|
 | 0 | Skeleton: CMake project, common library, diagnostics, test harness, golden-file generator | `ctest` runs a trivial test (**done**) |
-| 1 | Scanner, expressions, full 6809/6309 instruction encoder | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand |
+| 1 | Scanner, expressions, full 6809/6309 instruction encoder (PRs: scanner; expression parser and evaluator; then the encoder in further PRs) | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand |
 | 2 | Object format, `od69`, minimal `ld69` (config parsing, raw binary output) | Two modules assemble, link, and produce a correct image |
 | 3 | Core ca65 features: segments, `.import`/`.export`, data directives, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, direct segments, `.setdp` | Real programs build |
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator |
