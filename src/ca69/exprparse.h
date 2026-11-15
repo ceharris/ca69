@@ -1,0 +1,74 @@
+#ifndef CA69_EXPRPARSE_H
+#define CA69_EXPRPARSE_H
+
+/*
+ * Expression parser, following ca65's grammar and operator precedence
+ * (lowest to highest):
+ *
+ *   1. ! .not                        (prefix)
+ *   2. || .or
+ *   3. && .and .xor
+ *   4. = <> < > <= >=
+ *   5. + - | .bitor
+ *   6. * / .mod & .bitand ^ .bitxor << .shl >> .shr
+ *   7. unary + - ~ .bitnot ^  (and < > in byte mode)
+ *
+ * Binary operators are left-associative. As in ca65, `!` applies to a whole
+ * expression, so `a && !b` must be written `a && (!b)`.
+ *
+ * Primaries: integers, character constants, symbols (`name`, `a::b`,
+ * `::name`, `@local`, unnamed references `:+` / `:--`), `*` (the program
+ * counter), parenthesized expressions, and the functions .lobyte, .hibyte,
+ * .bankbyte, .loword, .hiword, .min, .max and .strlen.
+ *
+ * Unary `<` and `>`: in byte mode (`.feature lt_gt_bytes`) they are ca65's
+ * low-byte and high-byte operators. Otherwise they force operand sizes,
+ * which the instruction operand parser handles before calling this parser,
+ * so here they are errors.
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "ca69/expr.h"
+#include "ca69/tokreader.h"
+#include "common/strpool.h"
+
+#define SYMREF_MAX_PARTS 16
+
+/* How a symbol was written in the source. */
+typedef struct SymRefSyntax {
+    enum {
+        SYMREF_NAME,        /* name, scope::name, ::name */
+        SYMREF_CHEAP_LOCAL, /* @name */
+        SYMREF_UNNAMED      /* :+ :++ :- ... */
+    } kind;
+    bool rooted;  /* SYMREF_NAME written with a leading '::' */
+    size_t nparts; /* SYMREF_NAME: scope names then the symbol name;
+                      SYMREF_CHEAP_LOCAL: one part, including the '@' */
+    StrId parts[SYMREF_MAX_PARTS];
+    int unnamed;  /* SYMREF_UNNAMED: +1 for :+, -2 for :--, ... */
+} SymRefSyntax;
+
+typedef struct ExprParser {
+    TokenReader *in;
+    StrPool *pool;
+    bool lt_gt_bytes; /* unary < and > mean low byte / high byte */
+
+    /*
+     * Turn a symbol reference into a handle stored in the tree. Returns 0
+     * if the reference is invalid; the callback reports why.
+     */
+    uint32_t (*ref_symbol)(void *ctx, const SymRefSyntax *ref, const SrcPos *pos);
+    void *ctx;
+} ExprParser;
+
+/*
+ * Parse one expression starting at the current token, leaving the reader at
+ * the first token after it. Returns NULL after reporting an error. Tokens
+ * of kind TOK_INVALID are not reported again.
+ */
+Expr *expr_parse(ExprParser *p);
+
+#endif

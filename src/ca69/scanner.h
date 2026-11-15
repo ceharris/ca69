@@ -112,6 +112,9 @@ void scanner_init(Scanner *s, StrPool *pool, uint32_t file, const char *buf, siz
 /* Scan the next token. After TOK_EOF, keeps returning TOK_EOF. */
 void scanner_next(Scanner *s, Token *tok);
 
+/* scanner_next with a TokenSourceFn signature; `scanner` is a Scanner *. */
+void scanner_token_source(void *scanner, Token *tok);
+
 /* A short description for diagnostics, e.g. "identifier" or "'+'". */
 const char *token_kind_name(TokenKind kind);
 
