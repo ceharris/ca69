@@ -1,0 +1,63 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(ca69
+    VERSION 0.1.0
+    DESCRIPTION "Cross-assembler and linker for the Motorola 6809 and Hitachi 6309"
+    LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+
+option(CA69_WERROR "Treat compiler warnings as errors" OFF)
+option(CA69_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(CA69_LWASM_CHECK "Add golden-check/golden-update targets (requires lwasm and Python 3)" OFF)
+
+# Warning flags, applied to our own targets only.
+add_library(ca69_warnings INTERFACE)
+if(MSVC)
+    target_compile_options(ca69_warnings INTERFACE /W4)
+    if(CA69_WERROR)
+        target_compile_options(ca69_warnings INTERFACE /WX)
+    endif()
+else()
+    target_compile_options(ca69_warnings INTERFACE
+        -Wall -Wextra -Wpedantic -Wshadow -Wformat=2
+        -Wstrict-prototypes -Wmissing-prototypes)
+    if(CA69_WERROR)
+        target_compile_options(ca69_warnings INTERFACE -Werror)
+    endif()
+endif()
+
+if(CA69_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
+configure_file(src/common/version.h.in ${PROJECT_BINARY_DIR}/generated/version.h @ONLY)
+
+enable_testing()
+
+add_subdirectory(src/common)
+add_subdirectory(src/ca69)
+add_subdirectory(src/ld69)
+add_subdirectory(tests)
+
+if(CA69_LWASM_CHECK)
+    find_program(LWASM_EXECUTABLE lwasm REQUIRED)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(_golden_cmd ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/golden.py)
+    add_custom_target(golden-check
+        COMMAND ${_golden_cmd} check --lwasm ${LWASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/golden
+        COMMENT "Checking golden files against lwasm"
+        USES_TERMINAL)
+    add_custom_target(golden-update
+        COMMAND ${_golden_cmd} update --lwasm ${LWASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/golden
+        COMMENT "Updating golden files from lwasm"
+        USES_TERMINAL)
+endif()

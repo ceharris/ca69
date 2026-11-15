@@ -1,0 +1,6 @@
+#ifndef CA69_VERSION_H
+#define CA69_VERSION_H
+
+#define CA69_VERSION_STRING "@PROJECT_VERSION@"
+
+#endif

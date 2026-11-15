@@ -1,0 +1,12 @@
+# CMake build directories
+/build/
+/build-*/
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+
+# Datasheets and other reference documents (kept out of git; copied to each workstation separately)
+/reference/

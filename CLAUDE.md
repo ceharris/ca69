@@ -1,0 +1,80 @@
+# ca69
+
+Cross-assembler (`ca69`) and linker (`ld69`) for the Motorola 6809 and
+Hitachi 6309, using ca65 syntax and an ld65-style linker. C11, CMake, ctest.
+
+The design and milestones are in `docs/PLAN.md`. Read it before making design
+changes, and keep it current when decisions are made or revised.
+
+## Project memory
+
+This project is worked on from more than one workstation through a shared git
+repository. Keep **all** project knowledge in this repository, never in
+Claude's per-machine memory directory:
+
+- design decisions and their rationale → `docs/PLAN.md`
+- working conventions and preferences for this project → this file
+
+## Workflow
+
+- All work reaches `main` through a pull request on GitHub
+  (`ceharris/ca69`); never commit directly to `main`. Use `gh` for PRs.
+- Each PR is a unit sized for review by a human: one coherent change,
+  typically a few hundred lines of non-test code. Milestones larger than that
+  are split into several PRs (e.g. milestone 1 might be scanner and
+  expressions, then 6809 encoding, then 6309 extensions).
+- Within a PR, use logical commits that each build and pass tests, so the PR
+  can be reviewed commit by commit.
+- Branch names describe the unit of work, e.g. `milestone-0`,
+  `m1-expressions`.
+
+## Build and test
+
+```
+cmake -S . -B build -DCA69_WERROR=ON     # add -DCA69_SANITIZE=ON for ASan/UBSan
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+Golden encoding data (needs lwasm and Python 3; never needed by the build):
+
+```
+tools/golden.py update tests/golden      # fill in / refresh expectations
+tools/golden.py check tests/golden       # compare all expectations with lwasm
+```
+
+## Layout
+
+- `src/common/` — shared library (`ca69common`): allocation helpers (`mem`),
+  string buffer (`strbuf`), string interning (`strpool`), source positions and
+  file table (`srcpos`), diagnostics (`diag`).
+- `src/ca69/`, `src/ld69/` — the assembler and linker executables.
+- `tests/support/` — unit-test macros (`test.h`) and the golden-file reader.
+- `tests/unit/` — one executable per `test_*.c`, registered in
+  `tests/CMakeLists.txt` with `ca69_unit_test()`.
+- `tests/golden/` — golden instruction-encoding files; format in its README.
+- `tools/golden.py` — developer tool that generates/checks golden files.
+
+## Conventions
+
+- Strict C11 (`CMAKE_C_EXTENSIONS OFF`); no POSIX-only APIs in `src/` so the
+  code stays portable to Windows.
+- Include project headers as `"common/xxx.h"`; generated headers (e.g.
+  `version.h`) come from `build/generated`.
+- Use the `x*` allocation helpers from `common/mem.h`; they never return NULL.
+- Report problems through `common/diag.h` with a `SrcPos`, so messages read
+  `file:line:col: error: ...`.
+- Functions private to a file are `static` (`-Wmissing-prototypes` is on).
+- The golden-file format is implemented twice (`tools/golden.py` and
+  `tests/support/golden.c`); change both together.
+
+## Reference material
+
+- `reference/` (ignored by git; the user copies it to each workstation) holds
+  the datasheets: `MC6809-MPU.pdf`, `HC63x09E-MPU.pdf`, and
+  `motorola-6809-hitachi-6309-programming-reference.pdf`. These are the
+  authority when ca69 and lwasm disagree on an encoding. If the directory is
+  missing, ask the user rather than assuming the documents are unavailable.
+- lwtools 4.23 (`lwasm`/`lwlink`) may be present at `../lwtools-4.23`. Use it
+  only as a reference and to regenerate golden test files; the build and the
+  regular test suite must not depend on it.
