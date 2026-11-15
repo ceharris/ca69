@@ -74,6 +74,52 @@ All tools share a common library (`src/common`).
   placement that the referenced symbol lies in the assumed page.
 - Without `.setdp`, no page-membership checking is done beyond the
   segment-fits-in-one-page rule.
+- **Default:** until a `.setdp` appears, the assembler assumes DP = 0 (the
+  register's value after reset; the same default as lwasm and most Motorola
+  assemblers), so `lda $10` uses direct addressing. This default affects only
+  the choice of direct addressing for absolute addresses. It creates **no**
+  linker assertions, so code that uses a direct segment placed elsewhere
+  (e.g. at `$2000`) without any `.setdp` still links. Only an explicit
+  `.setdp` creates assertions.
+
+### Instruction sizing and forward references
+
+Three kinds of operand have a size the assembler chooses:
+
+- memory operands: direct (8-bit) or extended (16-bit);
+- indexed offsets: none (`,R`), 5-bit, 8-bit, or 16-bit;
+- PC-relative indexed offsets (`n,PCR`): 8-bit or 16-bit.
+
+Branches are not sized automatically; short and long branches are separate
+instructions (`bra`/`lbra`).
+
+**Decision: relaxation within each source file** (lwasm-like rather than
+ca65's decide-once model), so that forward references such as
+`leax table,pcr`, which are very common in position-independent 6809 code,
+get the smallest form without being forced by hand.
+
+- Each sizable instruction starts at its smallest form. After the whole
+  file is parsed, each segment is laid out repeatedly, and any instruction
+  whose operand doesn't fit its current form is enlarged, until nothing
+  changes. Sizes only ever grow, so the process always terminates (alignment
+  padding is recomputed on each pass and doesn't affect this).
+- Sizes forced by the programmer are never changed. A forced size that
+  doesn't fit is an error.
+- What relaxation can resolve: constants defined anywhere in the file,
+  differences between labels in the same segment, and PC-relative targets
+  in the same segment.
+- What it can't, because the value is only known at link time: imported
+  symbols, labels in other segments, and the absolute addresses of
+  relocatable labels. These get the largest form, except that symbols with
+  the direct address size (labels in direct segments, `.importdp`,
+  `.globaldp`) use direct addressing.
+- Consequences:
+  - Expressions that depend on code size (e.g. `end - start`) are known
+    only after layout. Data directives may use them (they become values
+    after layout), but `.if`, `.res` counts, and other places that need a
+    constant while parsing may not, as in ca65.
+  - Listings are produced after layout.
+  - Object files contain final sizes; the linker does no relaxation.
 
 ### Object file format
 
@@ -132,7 +178,9 @@ All tools share a common library (`src/common`).
 6. **Instruction encoder** — all 6809 and 6309 addressing modes, including
    indexed (5/8/16-bit offsets, accumulator offsets, auto-inc/dec, indirect,
    PC-relative) and 6309 extensions.
-7. **Segments and fragments** — literal bytes, fixups, fills.
+7. **Segments and fragments** — literal bytes, fixups, fills, and sizable
+   instruction fragments; a layout pass relaxes the sizable fragments (see
+   "Instruction sizing and forward references").
 8. **Output** — object file writer, listing writer.
 
 ### Linker (`src/ld69`)
@@ -206,10 +254,8 @@ to load and run.
 
 ## Open questions
 
-- **Instruction sizing for forward references.** ca65 assumes the larger form
-  for symbols it hasn't seen yet (extended addressing, 16-bit indexed
-  offsets); lwasm makes multiple passes and picks the smallest encoding.
-  Decide before the end of milestone 1.
-- Exact spelling of the `<`/`>` mode directive and of prefixes that force
-  direct or extended addressing in either mode.
+- Exact spelling of the `<`/`>` mode directive, of prefixes that force
+  direct or extended addressing in either mode, and of forcing indexed
+  offset sizes (5/8/16-bit; lwasm uses `<<`, `<`, `>`). Decide before the
+  indexed-addressing encoder in milestone 1.
 - Which label-file formats to support (MAME, XRoar, generic).
