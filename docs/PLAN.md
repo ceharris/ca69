@@ -164,6 +164,27 @@ get the smallest form without being forced by hand.
   - Listings are produced after layout.
   - Object files contain final sizes; the linker does no relaxation.
 
+### Expressions
+
+- Values are **32-bit signed** integers, and all arithmetic **wraps modulo
+  2^32**, so results are identical on every platform. (ca65 evaluates with
+  "at least" 32 bits; fixing the width makes behavior deterministic.)
+- Division and `.mod` truncate toward zero; division or modulo by zero is
+  an error. `<<` / `>>` by 32 or more give 0 (or -1 for `>>` of a negative
+  value); a negative count shifts the other way. `>>` is arithmetic.
+- Comparisons and boolean operators yield 1 or 0.
+- Operator precedence follows ca65, lowest first: `!` `.not`; `||` `.or`;
+  `&&` `.and` `.xor`; comparisons; `+ - |`; `* / .mod & ^ << >>`; unary.
+  As in ca65, `!` applies to a whole expression (`a && !b` must be written
+  `a && (!b)`).
+- Functions available so far: `.lobyte`, `.hibyte`, `.bankbyte`,
+  `.loword`, `.hiword`, `.min`, `.max`, `.strlen`. Functions that need the
+  symbol table (`.defined`, `.sizeof`, ...) come with it.
+- The parser hands each symbol reference (`name`, `a::b`, `::name`,
+  `@local`, `:+`) to a callback that returns a handle, so the symbol table
+  can be built separately. Evaluation reports a value as known, unknown
+  (depends on an undefined symbol or the program counter), or an error.
+
 ### Object file format
 
 - Versioned header followed by a table of sections; readers skip unknown

@@ -68,7 +68,9 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   string buffer (`strbuf`), string interning (`strpool`), source positions and
   file table (`srcpos`), diagnostics (`diag`), file reading (`fileio`).
 - `src/ca69/` — the assembler. Everything but `main.c` is in the `ca69asm`
-  library so unit tests can link it: `scanner` (tokens).
+  library so unit tests can link it: `scanner` (tokens), `tokreader` (token
+  stream with lookahead), `expr` (expression trees and evaluation),
+  `exprparse` (expression parser).
   `ca69 --dump-tokens file` prints the token stream for debugging.
 - `src/ld69/` — the linker executable.
 - `tests/support/` — unit-test macros (`test.h`) and the golden-file reader.
