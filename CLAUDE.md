@@ -4,7 +4,9 @@ Cross-assembler (`ca69`) and linker (`ld69`) for the Motorola 6809 and
 Hitachi 6309, using ca65 syntax and an ld65-style linker. C11, CMake, ctest.
 
 The design and milestones are in `docs/PLAN.md`. Read it before making design
-changes, and keep it current when decisions are made or revised.
+changes, and keep it current when decisions are made or revised. When
+resuming work, start from its "Current status" section (what has merged and
+which PR is next), and update that section whenever a PR merges.
 
 ## Project memory
 

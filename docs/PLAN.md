@@ -315,11 +315,40 @@ to load and run.
 | # | Milestone | Done when |
 |---|-----------|-----------|
 | 0 | Skeleton: CMake project, common library, diagnostics, test harness, golden-file generator | `ctest` runs a trivial test (**done**) |
-| 1 | Scanner, expressions, full 6809/6309 instruction encoder (PRs: scanner; expression parser and evaluator; then the encoder in further PRs) | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand |
+| 1 | Scanner, expressions, full 6809/6309 instruction encoder (split into PRs; see "Current status") | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand (**in progress**) |
 | 2 | Object format, `od69`, minimal `ld69` (config parsing, raw binary output) | Two modules assemble, link, and produce a correct image |
 | 3 | Core ca65 features: segments, `.import`/`.export`, data directives, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, direct segments, `.setdp` | Real programs build |
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator |
 | 5 | Later: `ar69` and library search; `.proc`/`.scope`, `.struct`/`.union`, `.enum`, `.repeat`, `.define`, string functions; debug info | — |
+
+## Current status
+
+*Updated 2026-11-15. Update this section whenever a PR merges.*
+
+**Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
+PRs #2/#3 (GitHub Actions CI).
+
+**Milestone 1 — in progress.** Planned as these PRs:
+
+| # | PR | Status |
+|---|---|---|
+| 1 | Scanner (`scanner`, `--dump-tokens`) | merged (#4) |
+| 2 | Token reader, expression parser and evaluator (`tokreader`, `expr`, `exprparse`) | merged (#5) |
+| 3 | Opcode tables; a statement parser reading `label: mnemonic operand`; 6809 inherent, immediate, direct and extended modes; first golden-file comparisons with lwasm | **next** |
+| 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | planned |
+| 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | planned |
+| 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | planned |
+| 7 | Relaxation of forward references (sizable fragments and the layout pass) | planned |
+
+Notes for resuming:
+
+- The symbol table doesn't exist yet. `ExprParser.ref_symbol` and
+  `ExprEnv.symbol_value` are callbacks, so PR 3 can add a minimal symbol
+  table (labels and `=` constants in one scope) behind them.
+- `ca69` doesn't assemble yet: `ca69 file` reports "assembly is not
+  implemented yet". `--dump-tokens` works.
+- Merged branches `m1-scanner` and `m1-expressions` may still exist on
+  GitHub and locally; they are safe to delete.
 
 ## Open questions
 
