@@ -1,9 +1,14 @@
 /* ca69: 6809/6309 cross-assembler (ca65 syntax). */
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "ca69/scanner.h"
 #include "common/diag.h"
+#include "common/fileio.h"
+#include "common/strbuf.h"
+#include "common/strpool.h"
 #include "version.h"
 
 static void usage(FILE *out)
@@ -12,8 +17,40 @@ static void usage(FILE *out)
           "\n"
           "Options:\n"
           "  -h, --help       Show this help and exit\n"
-          "  -V, --version    Show the version and exit\n",
+          "  -V, --version    Show the version and exit\n"
+          "\n"
+          "Debugging options:\n"
+          "  --dump-tokens    Print the tokens of the input file and exit\n",
           out);
+}
+
+/* Print one line per token: "line:col kind [payload]". */
+static void dump_tokens(const char *path)
+{
+    StrBuf src = STRBUF_INIT;
+    if (!read_file(path, &src)) {
+        sb_free(&src);
+        return;
+    }
+
+    StrPool pool;
+    strpool_init(&pool);
+    Scanner scanner;
+    scanner_init(&scanner, &pool, srcfile_add(path), sb_cstr(&src), src.len);
+
+    StrBuf line = STRBUF_INIT;
+    Token tok;
+    do {
+        scanner_next(&scanner, &tok);
+        sb_clear(&line);
+        sb_printf(&line, "%lu:%lu ", (unsigned long)tok.pos.line, (unsigned long)tok.pos.col);
+        token_describe(&line, &pool, &tok);
+        puts(sb_cstr(&line));
+    } while (tok.kind != TOK_EOF);
+
+    sb_free(&line);
+    strpool_free(&pool);
+    sb_free(&src);
 }
 
 int main(int argc, char **argv)
@@ -21,6 +58,7 @@ int main(int argc, char **argv)
     diag_set_program("ca69");
 
     const char *input = NULL;
+    bool want_tokens = false;
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
@@ -29,6 +67,8 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("ca69 %s\n", CA69_VERSION_STRING);
             return 0;
+        } else if (strcmp(arg, "--dump-tokens") == 0) {
+            want_tokens = true;
         } else if (arg[0] == '-' && arg[1] != '\0') {
             diag_error(NULL, "unknown option '%s'", arg);
         } else if (input) {
@@ -41,6 +81,8 @@ int main(int argc, char **argv)
     if (diag_error_count() == 0) {
         if (!input)
             diag_error(NULL, "no input file (try 'ca69 --help')");
+        else if (want_tokens)
+            dump_tokens(input);
         else
             diag_error(NULL, "assembly is not implemented yet");
     }

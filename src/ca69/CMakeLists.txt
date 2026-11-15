@@ -1,2 +1,7 @@
+# Everything except main() lives in a library so unit tests can link it.
+add_library(ca69asm STATIC
+    scanner.c)
+target_link_libraries(ca69asm PUBLIC ca69common PRIVATE ca69_warnings)
+
 add_executable(ca69 main.c)
-target_link_libraries(ca69 PRIVATE ca69common ca69_warnings)
+target_link_libraries(ca69 PRIVATE ca69asm ca69_warnings)
