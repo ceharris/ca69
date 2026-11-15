@@ -30,6 +30,14 @@ Claude's per-machine memory directory:
 - CI (`.github/workflows/ci.yml`) builds with `-DCA69_WERROR=ON` and runs
   ctest on Linux (GCC, Clang, Clang with ASan/UBSan), macOS (Clang), and
   Windows (MSVC). It must pass before a PR is merged.
+- `main` has no branch protection yet (GitHub doesn't offer it for private
+  repositories on a free plan), so the rules above are enforced by process:
+  never push to `main` directly, and confirm `gh pr checks <n>` passes
+  before merging any PR.
+- When the repository is made public, add a ruleset for `main` with
+  `gh api`: require a pull request (0 approvals, since the owner can't
+  approve their own PRs), require the six CI jobs to pass, and block
+  force-pushes and deletion. If CI job names change, update the ruleset.
 
 ## Build and test
 
