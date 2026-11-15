@@ -1,5 +1,6 @@
 add_library(ca69common STATIC
     diag.c
+    fileio.c
     mem.c
     srcpos.c
     strbuf.c

@@ -4,21 +4,25 @@ add_library(ca69_testsupport STATIC
 target_include_directories(ca69_testsupport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(ca69_testsupport PUBLIC ca69common PRIVATE ca69_warnings)
 
-# ca69_unit_test(<name> [args...]): build unit/<name>.c and register it.
+# ca69_unit_test(<name> [LIBS <lib>...] [ARGS <arg>...]):
+# build unit/<name>.c, link it with the test support library plus LIBS, and
+# register it with ctest, passing ARGS.
 function(ca69_unit_test name)
+    cmake_parse_arguments(PARSE_ARGV 1 T "" "" "LIBS;ARGS")
     add_executable(${name} unit/${name}.c)
-    target_link_libraries(${name} PRIVATE ca69_testsupport ca69_warnings)
-    add_test(NAME ${name} COMMAND ${name} ${ARGN})
+    target_link_libraries(${name} PRIVATE ca69_testsupport ${T_LIBS} ca69_warnings)
+    add_test(NAME ${name} COMMAND ${name} ${T_ARGS})
 endfunction()
 
 ca69_unit_test(test_mem)
 ca69_unit_test(test_strbuf)
 ca69_unit_test(test_strpool)
 ca69_unit_test(test_diag)
+ca69_unit_test(test_scanner LIBS ca69asm)
 
 # Every golden file must parse cleanly and have an expectation on every line.
 file(GLOB CA69_GOLDEN_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/golden/*.gold)
-ca69_unit_test(test_golden ${CA69_GOLDEN_FILES})
+ca69_unit_test(test_golden ARGS ${CA69_GOLDEN_FILES})
 
 # Smoke tests for the executables. Windows writes "\r\n" line endings.
 add_test(NAME ca69_version COMMAND ca69 --version)
@@ -29,3 +33,11 @@ set_tests_properties(ld69_version PROPERTIES
     PASS_REGULAR_EXPRESSION "^ld69 ${PROJECT_VERSION}\r?\n$")
 add_test(NAME ca69_no_input COMMAND ca69)
 set_tests_properties(ca69_no_input PROPERTIES WILL_FAIL TRUE)
+
+# --dump-tokens prints one line per token.
+add_test(NAME ca69_dump_tokens
+    COMMAND ca69 --dump-tokens ${CMAKE_CURRENT_SOURCE_DIR}/data/tokens.s)
+set_tests_properties(ca69_dump_tokens PROPERTIES
+    PASS_REGULAR_EXPRESSION "1:1 identifier 'start'\r?\n1:6 ':'\r?\n1:9 identifier 'leax'\r?\n1:14 identifier 'table'\r?\n1:19 ','")
+add_test(NAME ca69_dump_tokens_missing_file COMMAND ca69 --dump-tokens no-such-file.s)
+set_tests_properties(ca69_dump_tokens_missing_file PROPERTIES WILL_FAIL TRUE)

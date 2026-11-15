@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "common/diag.h"
+#include "common/fileio.h"
 #include "common/mem.h"
 #include "common/strbuf.h"
 
@@ -263,24 +264,8 @@ bool golden_parse(GoldenFile *gf, const char *name, const char *text)
 
 bool golden_load(GoldenFile *gf, const char *path)
 {
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        diag_error(NULL, "cannot open '%s'", path);
-        return false;
-    }
     StrBuf sb = STRBUF_INIT;
-    char buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0)
-        sb_appendn(&sb, buf, n);
-    bool read_ok = !ferror(f);
-    fclose(f);
-    if (!read_ok) {
-        diag_error(NULL, "error reading '%s'", path);
-        sb_free(&sb);
-        return false;
-    }
-    bool ok = golden_parse(gf, path, sb_cstr(&sb));
+    bool ok = read_file(path, &sb) && golden_parse(gf, path, sb_cstr(&sb));
     sb_free(&sb);
     return ok;
 }
