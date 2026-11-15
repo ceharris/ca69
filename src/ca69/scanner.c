@@ -353,6 +353,11 @@ void scanner_next(Scanner *s, Token *tok)
     }
 }
 
+void scanner_token_source(void *scanner, Token *tok)
+{
+    scanner_next(scanner, tok);
+}
+
 static const char *const kind_names[TOK_COUNT] = {
     [TOK_EOF] = "end of file",
     [TOK_EOL] = "end of line",
