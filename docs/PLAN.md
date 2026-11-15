@@ -147,10 +147,13 @@ All tools share a common library (`src/common`).
 ## Testing
 
 - Unit tests in C, run through ctest.
-- **Golden instruction-encoding tests:** a manually run script
-  (`tools/gen-golden.sh`, or a CMake target enabled with
+- **Golden instruction-encoding tests:** a manually run developer tool
+  (`tools/golden.py`, Python 3, standard library only; also available as the
+  `golden-check` / `golden-update` CMake targets when configured with
   `-DCA69_LWASM_CHECK=ON`, off by default) assembles instruction lists with
   lwasm (lwtools 4.23) and writes expected bytes to committed golden files.
+  The file format is documented in `tests/golden/README.md` and is also read
+  by the C test support code (`tests/support/golden.c`).
   Regular test runs compare only against the committed files — **no build- or
   test-time dependency on lwtools**.
 - End-to-end tests: assemble + link small programs and compare output images,
@@ -194,7 +197,7 @@ to load and run.
 
 | # | Milestone | Done when |
 |---|-----------|-----------|
-| 0 | Skeleton: CMake project, common library, diagnostics, test harness, golden-file generator | `ctest` runs a trivial test |
+| 0 | Skeleton: CMake project, common library, diagnostics, test harness, golden-file generator | `ctest` runs a trivial test (**done**) |
 | 1 | Scanner, expressions, full 6809/6309 instruction encoder | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand |
 | 2 | Object format, `od69`, minimal `ld69` (config parsing, raw binary output) | Two modules assemble, link, and produce a correct image |
 | 3 | Core ca65 features: segments, `.import`/`.export`, data directives, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, direct segments, `.setdp` | Real programs build |
