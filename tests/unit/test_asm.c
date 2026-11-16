@@ -370,8 +370,8 @@ static void test_indexed_errors(void)
 {
     CHECK_ASM("lda ,pc", "error: PC-relative addressing needs an offset");
     CHECK_ASM("lda ,pcr", "error: PC-relative addressing needs an offset");
-    CHECK_ASM("lda ,pc+", "error: auto-increment and auto-decrement need X, Y, U or S");
-    CHECK_ASM("lda ,--pcr", "error: auto-increment and auto-decrement need X, Y, U or S");
+    CHECK_ASM("lda ,pc+", "error: PC can't be auto-incremented or auto-decremented");
+    CHECK_ASM("lda ,--pcr", "error: PC can't be auto-incremented or auto-decremented");
     CHECK_ASM("lda a,pc", "error: an accumulator offset needs X, Y, U or S");
     CHECK_ASM("lda 1,x+", "error: auto-increment and auto-decrement can't have an offset");
     CHECK_ASM("lda b,-x", "error: auto-increment and auto-decrement can't have an offset");
@@ -484,7 +484,8 @@ static void test_register_pairs(void)
     CHECK_ASM("tfr a", "error: expected ',', found end of line");
     CHECK_ASM("tfr a,z", "error: expected register (A, B, D, CC, DP, X, Y, U, S or PC), found "
                          "identifier 'z'");
-    CHECK_ASM("tfr w,d", "error: expected register");
+    CHECK_ASM("tfr w,d", "error: 'w' is a 6309 register");
+    CHECK_ASM("tfr 0,a", "error: the zero register ('0') is a 6309 register");
     CHECK_ASM("tfr #1,a", "error: expected register");
     CHECK_ASM("tfr a,b,x", "error: expected end of line, found ','");
 }
@@ -523,6 +524,58 @@ static void test_6309_instructions(void)
     CHECK_ASM("sexw", "error: 'sexw' is a 6309 instruction");
     CHECK_ASM("addr = 5\nlda #addr", "86 05");
     CHECK_ASM("ldq: nop\nldx #ldq", "12 8e 00 00");
+}
+
+static void test_6309_registers(void)
+{
+    AsmOptions opt = cpu6309();
+    /* Inter-register postbytes with the 6309's codes. */
+    CHECK_ASM_OPT("tfr w,d", &opt, "1f 60");
+    CHECK_ASM_OPT("tfr v,x", &opt, "1f 71");
+    CHECK_ASM_OPT("tfr e,f", &opt, "1f ef");
+    CHECK_ASM_OPT("tfr 0,a", &opt, "1f c8");
+    CHECK_ASM_OPT("exg W,V", &opt, "1e 67");
+    CHECK_ASM_OPT("addr a,b", &opt, "10 30 89");
+    CHECK_ASM_OPT("cmpr x,y", &opt, "10 37 12");
+    CHECK_ASM_OPT("subr 0,w", &opt, "10 32 c6");
+    CHECK_ASM_OPT("tfr q,d", &opt, "error: expected register (A, B, D, E, F, W, CC, DP, X, Y, U, "
+                                   "S, V, PC or 0)");
+    CHECK_ASM_OPT("pshs w", &opt, "error: expected register");
+
+    /* Indexed from W: no offset or 16 bits, and auto-increment/decrement by 2. */
+    CHECK_ASM_OPT("lda ,w", &opt, "a6 8f");
+    CHECK_ASM_OPT("lda 0,w", &opt, "a6 8f");
+    CHECK_ASM_OPT("lda 5,W", &opt, "a6 af 00 05");
+    CHECK_ASM_OPT("lda >0,w", &opt, "a6 af 00 00");
+    CHECK_ASM_OPT("lda b16:5,w", &opt, "a6 af 00 05");
+    CHECK_ASM_OPT("lda off,w\noff = 1", &opt, "a6 af 00 01");
+    CHECK_ASM_OPT("lda ,w++", &opt, "a6 cf");
+    CHECK_ASM_OPT("lda ,--w", &opt, "a6 ef");
+    CHECK_ASM_OPT("lda [,w]", &opt, "a6 90");
+    CHECK_ASM_OPT("lda [0,w]", &opt, "a6 90");
+    CHECK_ASM_OPT("lda [5,w]", &opt, "a6 b0 00 05");
+    CHECK_ASM_OPT("lda [,w++]", &opt, "a6 d0");
+    CHECK_ASM_OPT("lda [,--w]", &opt, "a6 f0");
+    CHECK_ASM_OPT("lda <5,w", &opt, "error: an offset from W is always 16 bits");
+    CHECK_ASM_OPT("lda <<5,w", &opt, "error: an offset from W is always 16 bits");
+    CHECK_ASM_OPT("lda ,w+", &opt, "error: W can only be auto-incremented or auto-decremented "
+                                   "by 2");
+    CHECK_ASM_OPT("lda ,-w", &opt, "error: W can only be auto-incremented");
+    CHECK_ASM_OPT("lda a,w", &opt, "error: an accumulator offset needs X, Y, U or S");
+    CHECK_ASM_OPT("lda ,z", &opt, "error: expected index register (X, Y, U, S, W, PC or PCR)");
+
+    /* E, F and W accumulator offsets. */
+    CHECK_ASM_OPT("lda e,x", &opt, "a6 87");
+    CHECK_ASM_OPT("lda f,y", &opt, "a6 aa");
+    CHECK_ASM_OPT("lda w,u", &opt, "a6 ce");
+    CHECK_ASM_OPT("lda [e,s]", &opt, "a6 f7");
+    CHECK_ASM_OPT("lda [f,x]", &opt, "a6 9a");
+    CHECK_ASM_OPT("lda [w,x]", &opt, "a6 9e");
+
+    /* On a 6809, W is reported as a 6309 register, and E, F and W before a
+       comma are symbols. */
+    CHECK_ASM("lda ,w", "error: 'w' is a 6309 register");
+    CHECK_ASM("e = 3\nlda e,x", "a6 03");
 }
 
 static void test_positions(void)
@@ -656,6 +709,7 @@ int main(void)
     RUN_TEST(test_register_lists);
     RUN_TEST(test_register_pairs);
     RUN_TEST(test_6309_instructions);
+    RUN_TEST(test_6309_registers);
     RUN_TEST(test_positions);
     RUN_TEST(test_statement_records);
     RUN_TEST(test_address_overflow);
