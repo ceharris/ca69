@@ -2,9 +2,11 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "ca69/asm.h"
+#include "ca69/objout.h"
 #include "ca69/scanner.h"
 #include "common/diag.h"
 #include "common/fileio.h"
@@ -17,11 +19,13 @@ static void usage(FILE *out)
     fputs("Usage: ca69 [options] file\n"
           "\n"
           "Options:\n"
+          "  -o FILE          Write the object file to FILE (default: the input\n"
+          "                   file's name, with its extension replaced by .o)\n"
           "  --cpu CPU        Target CPU: 6809 (default) or 6309\n"
           "  -h, --help       Show this help and exit\n"
           "  -V, --version    Show the version and exit\n"
           "\n"
-          "Debugging options:\n"
+          "Debugging options (these write no object file):\n"
           "  --dump-code      Print the segment, offset and bytes of each statement\n"
           "  --dump-tokens    Print the tokens of the input file and exit\n",
           out);
@@ -57,11 +61,50 @@ static void dump_tokens(const char *path)
 }
 
 /*
- * Assemble a file. Until the object format exists (later in milestone 2)
- * there is no output file; --dump-code prints "line: segment offset bytes"
- * per statement, with ".." for bytes the linker fills in.
+ * The default object file name: `path` with its extension (if the file
+ * name has one) replaced by ".o". Caller frees.
  */
-static void assemble(const char *path, Cpu cpu, bool dump)
+static char *object_name(const char *path)
+{
+    const char *base = path;
+    for (const char *p = path; *p; p++) {
+        if (*p == '/' || *p == '\\' || *p == ':')
+            base = p + 1;
+    }
+    const char *dot = strrchr(base, '.');
+    size_t len = dot && dot != base ? (size_t)(dot - path) : strlen(path);
+    StrBuf sb = STRBUF_INIT;
+    sb_appendn(&sb, path, len);
+    sb_append(&sb, ".o");
+    return sb_detach(&sb);
+}
+
+/* Print "line: segment offset bytes" per statement, ".." for bytes the linker fills in. */
+static void dump_code(Asm *a)
+{
+    StrBuf line = STRBUF_INIT;
+    for (size_t i = 0; i < a->nstmts; i++) {
+        const AsmStmt *st = &a->stmts[i];
+        const AsmSegment *sg = &a->segs[st->seg];
+        sb_clear(&line);
+        sb_printf(&line, "%lu: %s %04X", (unsigned long)st->pos.line,
+                  strpool_str(&a->pool, sg->name), (unsigned)st->addr);
+        for (size_t j = 0; j < st->len; j++) {
+            if (asm_linked_byte(a, st->seg, st->offset + j))
+                sb_append(&line, " ..");
+            else
+                sb_printf(&line, " %02x", sg->code[st->offset + j]);
+        }
+        puts(sb_cstr(&line));
+    }
+    sb_free(&line);
+}
+
+/*
+ * Assemble a file, and write its object file to `output` (or the default
+ * name), or with `dump`, print its code instead.
+ */
+static void assemble(const char *path, const char *output, Cpu cpu, bool dump)
 {
     StrBuf src = STRBUF_INIT;
     if (!read_file(path, &src)) {
@@ -74,23 +117,18 @@ static void assemble(const char *path, Cpu cpu, bool dump)
     opt.cpu = cpu;
     Asm a;
     asm_init(&a, &opt);
-    if (asm_assemble(&a, path, sb_cstr(&src), src.len) && dump) {
-        StrBuf line = STRBUF_INIT;
-        for (size_t i = 0; i < a.nstmts; i++) {
-            const AsmStmt *st = &a.stmts[i];
-            const AsmSegment *sg = &a.segs[st->seg];
-            sb_clear(&line);
-            sb_printf(&line, "%lu: %s %04X", (unsigned long)st->pos.line,
-                      strpool_str(&a.pool, sg->name), (unsigned)st->addr);
-            for (size_t j = 0; j < st->len; j++) {
-                if (asm_linked_byte(&a, st->seg, st->offset + j))
-                    sb_append(&line, " ..");
-                else
-                    sb_printf(&line, " %02x", sg->code[st->offset + j]);
-            }
-            puts(sb_cstr(&line));
+    if (asm_assemble(&a, path, sb_cstr(&src), src.len)) {
+        if (dump) {
+            dump_code(&a);
+        } else {
+            ObjFile obj;
+            obj_init(&obj);
+            char *name = output ? NULL : object_name(path);
+            if (objout_build(&a, &obj))
+                obj_write(&obj, output ? output : name);
+            free(name);
+            obj_free(&obj);
         }
-        sb_free(&line);
     }
     asm_free(&a);
     sb_free(&src);
@@ -101,6 +139,7 @@ int main(int argc, char **argv)
     diag_set_program("ca69");
 
     const char *input = NULL;
+    const char *output = NULL;
     bool want_tokens = false;
     bool want_code = false;
     Cpu cpu = CPU_6809;
@@ -112,6 +151,11 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("ca69 %s\n", CA69_VERSION_STRING);
             return 0;
+        } else if (strcmp(arg, "-o") == 0) {
+            if (i + 1 < argc)
+                output = argv[++i];
+            else
+                diag_error(NULL, "-o needs a file name");
         } else if (strcmp(arg, "--dump-tokens") == 0) {
             want_tokens = true;
         } else if (strcmp(arg, "--cpu") == 0) {
@@ -139,7 +183,7 @@ int main(int argc, char **argv)
         else if (want_tokens)
             dump_tokens(input);
         else
-            assemble(input, cpu, want_code);
+            assemble(input, output, cpu, want_code);
     }
     return diag_error_count() ? 1 : 0;
 }

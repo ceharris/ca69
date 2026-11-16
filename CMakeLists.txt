@@ -51,6 +51,7 @@ enable_testing()
 add_subdirectory(src/common)
 add_subdirectory(src/ca69)
 add_subdirectory(src/ld69)
+add_subdirectory(src/od69)
 add_subdirectory(tests)
 
 if(CA69_LWASM_CHECK)

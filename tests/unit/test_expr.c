@@ -118,9 +118,12 @@ static bool mock_pc(void *ctx, int32_t *value)
     return syms.pc_known;
 }
 
-static const char *mock_name(void *ctx, uint32_t sym)
+static const char *mock_name(void *ctx, const Expr *leaf)
 {
     (void)ctx;
+    uint32_t sym = leaf->sym;
+    if (leaf->kind != EXPR_SYMBOL)
+        return NULL;
     return sym >= 1 && sym <= syms.count ? syms.names[sym - 1] : NULL;
 }
 
@@ -545,7 +548,16 @@ static void test_segment_leaves(void)
     expr_print(&sb, e, NULL, NULL);
     CHECK_STR_EQ(sb_cstr(&sb), "(+ seg#2 5)");
     sb_free(&sb);
+
+    /* Copies are deep. */
+    Expr *c = expr_copy(e);
     expr_free(e);
+    CHECK_INT_EQ(expr_eval(c, &env, true, &v), EVAL_OK);
+    CHECK_INT_EQ(v, 0x2005);
+    expr_print(&sb, c, NULL, NULL);
+    CHECK_STR_EQ(sb_cstr(&sb), "(+ seg#2 5)");
+    sb_free(&sb);
+    expr_free(c);
 }
 
 static void test_stops_at_end_of_expression(void)

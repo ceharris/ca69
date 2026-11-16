@@ -57,6 +57,17 @@ Expr *expr_binary(SrcPos pos, ExprOp op, Expr *left, Expr *right)
     return e;
 }
 
+Expr *expr_copy(const Expr *e)
+{
+    if (!e)
+        return NULL;
+    Expr *c = xmalloc(sizeof *c);
+    *c = *e;
+    c->left = expr_copy(e->left);
+    c->right = expr_copy(e->right);
+    return c;
+}
+
 void expr_free(Expr *e)
 {
     if (!e)
@@ -337,25 +348,24 @@ const char *expr_op_name(ExprOp op)
     return (unsigned)op < OP_COUNT && op_names[op] ? op_names[op] : "?";
 }
 
-void expr_print(StrBuf *out, const Expr *e, ExprSymbolName name, void *ctx)
+void expr_print(StrBuf *out, const Expr *e, ExprLeafName name, void *ctx)
 {
     switch (e->kind) {
     case EXPR_CONST:
         sb_printf(out, "%ld", (long)e->value);
         break;
-    case EXPR_SYMBOL: {
-        const char *s = name ? name(ctx, e->sym) : NULL;
+    case EXPR_SYMBOL:
+    case EXPR_SEGMENT: {
+        const char *s = name ? name(ctx, e) : NULL;
         if (s)
             sb_append(out, s);
         else
-            sb_printf(out, "sym#%lu", (unsigned long)e->sym);
+            sb_printf(out, "%s#%lu", e->kind == EXPR_SYMBOL ? "sym" : "seg",
+                      (unsigned long)e->sym);
         break;
     }
     case EXPR_PC:
         sb_appendc(out, '*');
-        break;
-    case EXPR_SEGMENT:
-        sb_printf(out, "seg#%lu", (unsigned long)e->sym);
         break;
     case EXPR_UNARY:
         sb_printf(out, "(%s ", expr_op_name(e->op));

@@ -4,6 +4,7 @@ add_library(ca69asm STATIC
     directive.c
     exprparse.c
     insn.c
+    objout.c
     scanner.c
     symtab.c
     tokreader.c)

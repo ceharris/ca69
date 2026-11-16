@@ -513,6 +513,32 @@ specification, `src/common/objfile.c` the implementation):
 - The encoder always writes all five sections, in id order; the string
   table starts with the empty string.
 
+What `ca69` writes (milestone 2, task 4; `src/ca69/objout.c`):
+
+- Segments that have bytes, or that an expression refers to (an empty
+  segment with an exported label), in the order the source first uses
+  them; `CODE` is left out when nothing is in it. Alignment is 1 and the
+  address size absolute until milestone 3.
+- Fixups the assembler marked `link`. Each expression is written as its
+  linear form when it has one (`(+ [CODE] 3)`, `(- g f)`), and otherwise
+  as a tree with `=` constants substituted and labels as segment +
+  offset.
+- Relative operands become `target - (segment + offset of the next
+  byte)`: `WRAP16` for 16-bit offsets, and for 8-bit ones `SBYTE` of
+  `((d + $8000) & $FFFF) - $8000`, so that they wrap around 64K as they
+  do when the assembler resolves them. (A 16-bit relative target is no
+  longer checked against -32768..65535 when the linker resolves it; the
+  offset is the same either way.)
+- Imports that an expression uses, in order of first use; unused
+  `.import`s are left out, as in ca65. Exports in the order the symbols
+  first appear in the source.
+- `ca69` writes nothing after an error, or with `--dump-code` or
+  `--dump-tokens`. Absolute code (`AsmOptions.absolute`, used by tests)
+  can't be written until `.org` exists.
+- `od69` prints an object with `obj_print` (`src/common/objprint.c`): one
+  line per segment, row of 16 bytes, fixup, import and export, with
+  expressions in prefix form, imports by name and segments as `[NAME]`.
+
 ### Linker (`ld69`)
 
 - ld65-style config: `MEMORY`, `SEGMENTS`, `FILES`, `SYMBOLS`.
@@ -710,7 +736,7 @@ and "Command lines"):
 | 1 | Relocatable values: labels are segment-relative; expressions evaluate to a constant or a relocatable value; same-segment differences, branches and `label,PCR` stay assembly-time constants; everything else becomes a fixup that keeps its expression. Still one segment. | merged (#12) |
 | 2 | Directives: a directive dispatcher in the statement parser, then `.segment` (each segment its own fragments and layout), `.import`, `.export`. | merged (#13) |
 | 3 | Object format: spec in `docs/OBJECT.md`; an in-memory model, writer and reader in `src/common/objfile`; expression trees and their evaluator move from `src/ca69` to `src/common` (the parser stays). Round-trip unit tests. | merged (#14) |
-| 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | next |
+| 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | in review |
 | 5 | `ld69` config parser: ld65 config syntax, `MEMORY` and `SEGMENTS` with the milestone 2 subset, errors with `file:line:col`. Unit tests. | — |
 | 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | — |
 | 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | — |
@@ -721,10 +747,10 @@ done at any point before 6.
 
 Notes for resuming:
 
-- `ca69 file` assembles relocatable code into one byte buffer per
-  segment and writes no output yet (the object format is task 4);
-  `--dump-code` shows each statement's segment, offset and bytes, with
-  `..` for bytes the linker fills in. The only directives are
+- `ca69 file` assembles relocatable code and writes `file.o` (or `-o
+  name`); `od69 file.o` prints it. `--dump-code` shows each statement's
+  segment, offset and bytes instead, with `..` for bytes the linker
+  fills in. The only directives are
   `.segment`, `.import` and `.export`: CPU, an absolute origin for
   `CODE` and the direct page are `AsmOptions` fields; the golden tests
   and most unit tests use absolute code, set from `@cpu`, `@org` and
@@ -733,8 +759,11 @@ Notes for resuming:
   golden files agree with lwasm everywhere (no `=!` overrides were
   needed). Forward references are relaxed (milestone 1, task 7): see
   "Instruction sizing and forward references".
-- **Next: milestone 2, task 4** (`ca69 -o` and `od69`). Task 5 (the
-  config parser) could also go next.
+- **Next: milestone 2, task 5** (the `ld69` config parser), once task 4
+  is merged.
+- Command-line tests that compare output use `ca69_output_test` in
+  `tests/CMakeLists.txt` (`tests/run_and_compare.cmake`); task 7's
+  end-to-end link tests can use it too.
 - The symbol table has one global scope; scoped names, cheap locals and
   unnamed labels report "not supported yet" (milestone 3).
 - `test_encoding` compares ca69 with the golden files in

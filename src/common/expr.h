@@ -79,6 +79,9 @@ Expr *expr_const(SrcPos pos, int32_t value);
 Expr *expr_symbol(SrcPos pos, uint32_t sym);
 Expr *expr_pc(SrcPos pos);
 Expr *expr_segment(SrcPos pos, uint32_t seg);
+
+/* A copy of a tree; NULL for NULL. */
+Expr *expr_copy(const Expr *e);
 Expr *expr_unary(SrcPos pos, ExprOp op, Expr *operand);
 Expr *expr_binary(SrcPos pos, ExprOp op, Expr *left, Expr *right);
 
@@ -158,14 +161,18 @@ EvalStatus expr_eval_value(const Expr *e, const ExprEnv *env, bool report, ExprV
  */
 EvalStatus expr_eval(const Expr *e, const ExprEnv *env, bool report, int32_t *value);
 
-/* Optional symbol naming for expr_print. */
-typedef const char *(*ExprSymbolName)(void *ctx, uint32_t sym);
+/*
+ * Optional naming of leaves for expr_print: the text for an EXPR_SYMBOL or
+ * EXPR_SEGMENT leaf, or NULL for the default.
+ */
+typedef const char *(*ExprLeafName)(void *ctx, const Expr *leaf);
 
 /*
  * Append a fully parenthesized prefix form, e.g. "(+ 1 (* 2 foo))".
- * Symbols print via `name` when given, otherwise as "sym#N".
+ * Symbols and segments print via `name` when given, otherwise as "sym#N"
+ * and "seg#N".
  */
-void expr_print(StrBuf *out, const Expr *e, ExprSymbolName name, void *ctx);
+void expr_print(StrBuf *out, const Expr *e, ExprLeafName name, void *ctx);
 
 /* The spelling of an operator, e.g. "+", ".lobyte", "neg". */
 const char *expr_op_name(ExprOp op);
