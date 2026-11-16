@@ -159,9 +159,11 @@ int main(int argc, char **argv)
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             usage(stdout);
+            free(dirs);
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("ca69 %s\n", CA69_VERSION_STRING);
+            free(dirs);
             return 0;
         } else if (strcmp(arg, "-o") == 0) {
             if (i + 1 < argc)
