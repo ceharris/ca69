@@ -84,11 +84,11 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   library so unit tests can link it: `scanner` (tokens), `tokreader` (token
   stream with lookahead), `expr` (expression trees and evaluation),
   `exprparse` (expression parser), `symtab` (symbol table), `asm`
-  (statements, fragments and layout, fixups), `insn` (instruction operands and
-  encoding).
+  (statements, segments, fragments and layout, fixups), `insn` (instruction
+  operands and encoding), `directive` (directives).
   `ca69 --dump-tokens file` prints the token stream and
-  `ca69 --dump-code file` the offset and bytes of each statement (`..` for
-  bytes the linker fills in).
+  `ca69 --dump-code file` the segment, offset and bytes of each statement
+  (`..` for bytes the linker fills in).
 - `src/ld69/` — the linker executable.
 - `tests/support/` — unit-test macros (`test.h`) and the golden-file reader.
 - `tests/unit/` — one executable per `test_*.c`, registered in

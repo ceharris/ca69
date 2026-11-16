@@ -2,8 +2,8 @@
 #define CA69_SYMTAB_H
 
 /*
- * Symbol table: a single global scope of labels and `=` constants (scopes,
- * cheap locals and unnamed labels come with milestone 3).
+ * Symbol table: a single global scope of labels, `=` constants and imported
+ * symbols (scopes, cheap locals and unnamed labels come with milestone 3).
  *
  * Symbols are referred to by handle (1, 2, ...), which is what expression
  * trees store. A reference to a name not defined yet creates an undefined
@@ -12,6 +12,10 @@
  * A constant whose expression can't be evaluated when it is defined (it
  * refers to symbols defined later) keeps the expression and is evaluated
  * when its value is first asked for.
+ *
+ * An imported symbol is defined in another module; like a segment's start
+ * (below), it evaluates to itself as a link-time base. An exported symbol
+ * must be defined in this file.
  *
  * In relocatable code, a label's address is known only as an offset from
  * the start of its segment, which is placed by the linker. Each segment
@@ -37,14 +41,17 @@ typedef enum SymKind {
     SYM_UNDEFINED, /* referenced but not (yet) defined */
     SYM_LABEL,     /* name: */
     SYM_EQUATE,    /* name = expr */
+    SYM_IMPORT,    /* .import name */
     SYM_SEGMENT    /* the start of a relocatable segment (hidden) */
 } SymKind;
 
 typedef struct Symbol {
     StrId name;
     SymKind kind;
-    SrcPos def_pos; /* where it was defined */
+    SrcPos def_pos; /* where it was defined (or imported) */
     SrcPos ref_pos; /* its first reference, if any */
+    bool exported;
+    SrcPos export_pos; /* its first .export */
     bool known;     /* value is set */
     int32_t value;
     uint32_t base;  /* a label in a relocatable segment: the segment's
@@ -54,6 +61,7 @@ typedef struct Symbol {
     bool failed;    /* evaluating expr reported an error */
     bool busy;      /* being evaluated (detects circular definitions) */
     uint32_t mark;  /* visit mark for dependency searches */
+    size_t seg;     /* a label: its segment (see asm.h) */
     bool located;   /* a label at an address known only after layout: */
     size_t frag;    /*   its fragment and offset (see asm.h) */
     size_t frag_offset;
@@ -95,6 +103,18 @@ const char *symtab_name(const SymTab *t, uint32_t handle);
 Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos);
 
 /*
+ * Import `name`, at `pos`. Importing a symbol twice is allowed; one that
+ * is defined in this file or exported is reported as an error.
+ */
+void symtab_import(SymTab *t, StrId name, const SrcPos *pos);
+
+/*
+ * Export `name`, at `pos`. Exporting an imported symbol is reported as an
+ * error; symtab_check reports exported symbols that are never defined.
+ */
+void symtab_export(SymTab *t, StrId name, const SrcPos *pos);
+
+/*
  * A new label that can't be found by name (such as the address of a
  * statement for '*'). `name` is used only in messages.
  */
@@ -121,8 +141,9 @@ bool symtab_value(SymTab *t, uint32_t handle, int32_t *value);
 ExprEnv symtab_env(SymTab *t);
 
 /*
- * Report every undefined symbol (at its first reference) and every
- * constant that can't be evaluated. Call once all input has been read.
+ * Report every undefined symbol (at its first reference, or its .export)
+ * and every constant that can't be evaluated. Call once all input has
+ * been read.
  */
 void symtab_check(SymTab *t);
 

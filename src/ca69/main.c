@@ -22,7 +22,7 @@ static void usage(FILE *out)
           "  -V, --version    Show the version and exit\n"
           "\n"
           "Debugging options:\n"
-          "  --dump-code      Print the offset and bytes of each statement\n"
+          "  --dump-code      Print the segment, offset and bytes of each statement\n"
           "  --dump-tokens    Print the tokens of the input file and exit\n",
           out);
 }
@@ -58,8 +58,8 @@ static void dump_tokens(const char *path)
 
 /*
  * Assemble a file. Until the object format exists (later in milestone 2)
- * there is no output file; --dump-code prints "line: offset bytes" per
- * statement, with ".." for bytes the linker fills in.
+ * there is no output file; --dump-code prints "line: segment offset bytes"
+ * per statement, with ".." for bytes the linker fills in.
  */
 static void assemble(const char *path, Cpu cpu, bool dump)
 {
@@ -78,13 +78,15 @@ static void assemble(const char *path, Cpu cpu, bool dump)
         StrBuf line = STRBUF_INIT;
         for (size_t i = 0; i < a.nstmts; i++) {
             const AsmStmt *st = &a.stmts[i];
+            const AsmSegment *sg = &a.segs[st->seg];
             sb_clear(&line);
-            sb_printf(&line, "%lu: %04X", (unsigned long)st->pos.line, (unsigned)st->addr);
+            sb_printf(&line, "%lu: %s %04X", (unsigned long)st->pos.line,
+                      strpool_str(&a.pool, sg->name), (unsigned)st->addr);
             for (size_t j = 0; j < st->len; j++) {
-                if (asm_linked_byte(&a, st->offset + j))
+                if (asm_linked_byte(&a, st->seg, st->offset + j))
                     sb_append(&line, " ..");
                 else
-                    sb_printf(&line, " %02x", a.code[st->offset + j]);
+                    sb_printf(&line, " %02x", sg->code[st->offset + j]);
             }
             puts(sb_cstr(&line));
         }

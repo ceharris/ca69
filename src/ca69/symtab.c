@@ -80,14 +80,57 @@ Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos)
     if (h == 0)
         h = add_symbol(t, name);
     Symbol *s = symtab_get(t, h);
+    const char *n = strpool_str(t->pool, name);
+    if (s->kind == SYM_IMPORT) {
+        diag_error(pos, "'%s' is imported, so it can't be defined here", n);
+        diag_note(&s->def_pos, "'%s' was imported here", n);
+        return NULL;
+    }
     if (s->kind != SYM_UNDEFINED) {
-        diag_error(pos, "'%s' is already defined", strpool_str(t->pool, name));
-        diag_note(&s->def_pos, "'%s' was defined here", strpool_str(t->pool, name));
+        diag_error(pos, "'%s' is already defined", n);
+        diag_note(&s->def_pos, "'%s' was defined here", n);
         return NULL;
     }
     s->kind = kind;
     s->def_pos = *pos;
     return s;
+}
+
+void symtab_import(SymTab *t, StrId name, const SrcPos *pos)
+{
+    uint32_t h = symtab_find(t, name);
+    if (h == 0)
+        h = add_symbol(t, name);
+    Symbol *s = symtab_get(t, h);
+    const char *n = strpool_str(t->pool, name);
+    if (s->kind == SYM_IMPORT)
+        return;
+    if (s->kind != SYM_UNDEFINED) {
+        diag_error(pos, "'%s' is defined in this file, so it can't be imported", n);
+        diag_note(&s->def_pos, "'%s' was defined here", n);
+    } else if (s->exported) {
+        diag_error(pos, "'%s' is exported, so it can't be imported", n);
+        diag_note(&s->export_pos, "'%s' was exported here", n);
+    } else {
+        s->kind = SYM_IMPORT;
+        s->def_pos = *pos;
+    }
+}
+
+void symtab_export(SymTab *t, StrId name, const SrcPos *pos)
+{
+    uint32_t h = symtab_find(t, name);
+    if (h == 0)
+        h = add_symbol(t, name);
+    Symbol *s = symtab_get(t, h);
+    const char *n = strpool_str(t->pool, name);
+    if (s->kind == SYM_IMPORT) {
+        diag_error(pos, "'%s' is imported, so it can't be exported", n);
+        diag_note(&s->def_pos, "'%s' was imported here", n);
+    } else if (!s->exported) {
+        s->exported = true;
+        s->export_pos = *pos;
+    }
 }
 
 uint32_t symtab_add_hidden(SymTab *t, StrId name, const SrcPos *pos)
@@ -124,7 +167,7 @@ ExprEnv symtab_env(SymTab *t)
  */
 static EvalStatus evaluate(SymTab *t, Symbol *s, bool report, ExprValue *value)
 {
-    if (s->kind == SYM_SEGMENT) {
+    if (s->kind == SYM_SEGMENT || s->kind == SYM_IMPORT) {
         *value = expr_value_base((uint32_t)(s - t->syms) + 1, 0);
         return EVAL_OK;
     }
@@ -196,7 +239,12 @@ void symtab_check(SymTab *t)
 {
     for (size_t i = 0; i < t->count; i++) {
         Symbol *s = &t->syms[i];
-        if (s->kind == SYM_UNDEFINED)
+        if (s->kind != SYM_UNDEFINED)
+            continue;
+        if (s->exported)
+            diag_error(&s->export_pos, "exported symbol '%s' is never defined",
+                       strpool_str(t->pool, s->name));
+        else
             diag_error(&s->ref_pos, "undefined symbol '%s'", strpool_str(t->pool, s->name));
     }
     for (size_t i = 0; i < t->count; i++) {

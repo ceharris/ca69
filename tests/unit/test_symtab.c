@@ -220,6 +220,58 @@ static void test_relocatable_labels(void)
     teardown();
 }
 
+static void import_(const char *s, uint32_t line)
+{
+    SrcPos pos = at(line);
+    symtab_import(&tab, name(s), &pos);
+}
+
+static void export_(const char *s, uint32_t line)
+{
+    SrcPos pos = at(line);
+    symtab_export(&tab, name(s), &pos);
+}
+
+static void test_imports_and_exports(void)
+{
+    setup();
+    /* An imported symbol is a link-time base. */
+    uint32_t f = ref("f", 1);
+    import_("f", 2);
+    import_("f", 3); /* importing twice is fine */
+    ExprValue v;
+    CHECK_INT_EQ(symtab_eval(&tab, f, &v), EVAL_OK);
+    CHECK_INT_EQ(v.value, 0);
+    CHECK_INT_EQ(v.nterms, 1);
+    CHECK_INT_EQ(v.terms[0].base, f);
+    CHECK_INT_EQ(symtab_get(&tab, f)->def_pos.line, 2);
+    CHECK_INT_EQ(errors, 0);
+
+    CHECK(define("f", SYM_LABEL, 4) == NULL);
+    CHECK_STR_EQ(last_error, "'f' is imported, so it can't be defined here");
+    define("g", SYM_LABEL, 5);
+    import_("g", 6);
+    CHECK_STR_EQ(last_error, "'g' is defined in this file, so it can't be imported");
+    export_("f", 7);
+    CHECK_STR_EQ(last_error, "'f' is imported, so it can't be exported");
+    export_("h", 8);
+    import_("h", 9);
+    CHECK_STR_EQ(last_error, "'h' is exported, so it can't be imported");
+    CHECK_INT_EQ(errors, 4);
+
+    /* Exported symbols must be defined. */
+    errors = 0;
+    export_("g", 10);
+    export_("g", 11);
+    export_("never", 12);
+    symtab_check(&tab);
+    CHECK_INT_EQ(errors, 2); /* h and never */
+    CHECK_STR_EQ(last_error, "exported symbol 'never' is never defined");
+    CHECK(symtab_get(&tab, symtab_find(&tab, name("g")))->exported);
+    CHECK_INT_EQ(symtab_get(&tab, symtab_find(&tab, name("g")))->export_pos.line, 10);
+    teardown();
+}
+
 int main(void)
 {
     diag_set_program("test_symtab");
@@ -229,6 +281,7 @@ int main(void)
     RUN_TEST(test_undefined);
     RUN_TEST(test_circular);
     RUN_TEST(test_relocatable_labels);
+    RUN_TEST(test_imports_and_exports);
     free(last_error);
     return test_finish();
 }

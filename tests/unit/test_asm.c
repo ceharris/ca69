@@ -32,9 +32,24 @@ static void capture_sink(const Diag *d, void *ctx)
     }
 }
 
+/* Append a segment's code as "86 12 ...", with ".." for bytes the linker fills in. */
+static void append_code(StrBuf *sb, const Asm *a, size_t seg)
+{
+    const AsmSegment *sg = &a->segs[seg];
+    for (size_t i = 0; i < sg->ncode; i++) {
+        if (i)
+            sb_appendc(sb, ' ');
+        if (asm_linked_byte(a, seg, i))
+            sb_append(sb, "..");
+        else
+            sb_printf(sb, "%02x", sg->code[i]);
+    }
+}
+
 /*
- * Assemble `text` and return the code as "86 12 ...", with ".." for bytes
- * the linker fills in, or "error: <first message>".
+ * Assemble `text` and return the code of CODE as "86 12 ...", with ".."
+ * for bytes the linker fills in, followed by " | NAME: ..." for each other
+ * segment; or "error: <first message>".
  */
 static char *assemble_opt(const char *text, const AsmOptions *opt)
 {
@@ -55,13 +70,11 @@ static char *assemble_opt(const char *text, const AsmOptions *opt)
     if (!ok || errors) {
         sb_printf(&sb, "error: %s", first_error ? first_error : "(no message)");
     } else {
-        for (size_t i = 0; i < a.ncode; i++) {
-            if (i)
-                sb_appendc(&sb, ' ');
-            if (asm_linked_byte(&a, i))
-                sb_append(&sb, "..");
-            else
-                sb_printf(&sb, "%02x", a.code[i]);
+        append_code(&sb, &a, 0);
+        for (size_t i = 1; i < a.nsegs; i++) {
+            sb_printf(&sb, " | %s:%s", strpool_str(&a.pool, a.segs[i].name),
+                      a.segs[i].ncode ? " " : "");
+            append_code(&sb, &a, i);
         }
     }
     asm_free(&a);
@@ -241,7 +254,7 @@ static void test_statements(void)
     CHECK_ASM("label:", "");
     CHECK_ASM("foo", "error: unknown instruction 'foo'");
     CHECK_ASM("foo 1", "error: unknown instruction 'foo'");
-    CHECK_ASM(".byte 1", "error: directives are not supported yet ('.byte')");
+    CHECK_ASM(".byte 1", "error: unknown or unsupported directive '.byte'");
     CHECK_ASM("@local: nop", "error: cheap local labels are not supported yet");
     CHECK_ASM(": nop", "error: unnamed labels are not supported yet");
     CHECK_ASM("lda #@x", "error: cheap local labels are not supported yet");
@@ -694,7 +707,7 @@ static char *emit_known(OperandSize size, int32_t value, uint32_t pc, uint8_t fi
     AsmOptions opt = defaults();
     Asm a;
     asm_init(&a, &opt);
-    a.pc = pc;
+    a.segs[0].pc = pc;
     asm_emit_opcode(&a, first);
     SrcPos pos = { 1, 1, 1 };
     diag_set_sink(capture_sink, NULL);
@@ -704,8 +717,7 @@ static char *emit_known(OperandSize size, int32_t value, uint32_t pc, uint8_t fi
     if (errors) {
         sb_printf(&sb, "error: %s", first_error);
     } else {
-        for (size_t i = 0; i < a.ncode; i++)
-            sb_printf(&sb, i ? " %02x" : "%02x", a.code[i]);
+        append_code(&sb, &a, 0);
     }
     asm_free(&a);
     return sb_detach(&sb);
@@ -921,15 +933,111 @@ static void test_relocatable(void)
     CHECK_INT_EQ(a.nstmts, 3);
     CHECK_INT_EQ(a.stmts[1].addr, 1);
     CHECK_INT_EQ(a.stmts[2].addr, 4);
-    CHECK_INT_EQ(a.nfixups, 1);
-    CHECK(a.fixups[0].link);
-    CHECK_INT_EQ(a.fixups[0].size, OSIZE_WORD);
-    CHECK_INT_EQ(a.fixups[0].offset, 2);
+    CHECK_INT_EQ(a.segs[0].nfixups, 1);
+    CHECK(a.segs[0].fixups[0].link);
+    CHECK_INT_EQ(a.segs[0].fixups[0].size, OSIZE_WORD);
+    CHECK_INT_EQ(a.segs[0].fixups[0].offset, 2);
     asm_free(&a);
 
     /* A segment can't be larger than the address space. */
     CHECK_PREFIX(with_nops("", 65536, ""), &r, "12 12");
     CHECK_PREFIX(with_nops("", 65537, ""), &r, "error: segment 'CODE' is larger than 64K");
+}
+
+static void test_segments(void)
+{
+    AsmOptions r;
+    asm_default_options(&r);
+
+    /* Each segment has its own code; switching back continues it. */
+    CHECK_ASM_OPT("nop\n.segment \"DATA\"\nlda #1\n.segment \"CODE\"\nswi", &r,
+                  "12 3f | DATA: 86 01");
+    CHECK_ASM_OPT(".SEGMENT \"DATA\"\nnop\n.Segment \"BSS\"", &r, " | DATA: 12 | BSS:");
+    CHECK_ASM_OPT("l: nop\n.segment \"DATA\"\nnop\n.segment \"CODE\"\nbra l", &r,
+                  "12 20 fd | DATA: 12");
+    /* A label before .segment is in the segment it was in. */
+    CHECK_ASM_OPT("nop\nl: .segment \"DATA\"\nnop\n.segment \"CODE\"\nbra l", &r,
+                  "12 20 fe | DATA: 12");
+
+    /* Addresses in another segment are known only at link time. */
+    CHECK_ASM_OPT("jsr d\n.segment \"DATA\"\nd: rts", &r, "bd .. .. | DATA: 39");
+    CHECK_ASM_OPT("bra d\n.segment \"DATA\"\nd: rts", &r, "20 .. | DATA: 39");
+    CHECK_ASM_OPT("leax t,pcr\n.segment \"DATA\"\nt: rts", &r, "30 8d .. .. | DATA: 39");
+    CHECK_ASM_OPT("ldb #d-c\nc: nop\n.segment \"DATA\"\nd:", &r, "c6 .. 12 | DATA:");
+
+    /* Segments are laid out separately, but together. */
+    char *text = with_nops("leax t,pcr\n.segment \"DATA\"\n", 200, ".segment \"CODE\"\nt: nop");
+    CHECK_PREFIX(text, &r, "30 8c 00 12 | DATA: 12");
+    CHECK_ASM_OPT("lda #size\n.segment \"DATA\"\ns: lda fwd\ne:\n.segment \"CODE\"\n"
+                  "size = e - s\nfwd = $1234",
+                  &r, "86 03 | DATA: b6 12 34");
+
+    /* With absolute CODE, other segments are relocatable. */
+    AsmOptions abs = defaults();
+    abs.org = 0x1000;
+    CHECK_ASM_OPT("jsr d\n.segment \"DATA\"\nd: rts", &abs, "bd .. .. | DATA: 39");
+    CHECK_ASM_OPT("jsr c\n.segment \"DATA\"\nrts\n.segment \"CODE\"\nc: rts", &abs,
+                  "bd 10 03 39 | DATA: 39");
+
+    /* Statements record their segment. */
+    Asm a;
+    asm_init(&a, &r);
+    const char *src = "nop\n.segment \"DATA\"\nswi\nswi2\n";
+    CHECK(asm_assemble(&a, "<test>", src, strlen(src)));
+    CHECK_INT_EQ(a.nstmts, 3);
+    CHECK_INT_EQ(a.stmts[0].seg, 0);
+    CHECK_INT_EQ(a.stmts[1].seg, 1);
+    CHECK_INT_EQ(a.stmts[2].seg, 1);
+    CHECK_INT_EQ(a.stmts[2].addr, 1);
+    asm_free(&a);
+
+    CHECK_ASM_OPT(".segment DATA", &r,
+                  "error: expected segment name (a string), found identifier 'DATA'");
+    CHECK_ASM_OPT(".segment", &r, "error: expected segment name (a string), found end of line");
+    CHECK_ASM_OPT(".segment \"1X\"", &r, "error: '1X' is not a valid segment name");
+    CHECK_ASM_OPT(".segment \"\"", &r, "error: '' is not a valid segment name");
+    CHECK_ASM_OPT(".segment \"D-1\"", &r, "error: 'D-1' is not a valid segment name");
+    CHECK_ASM_OPT(".segment \"DP\": direct", &r, "error: segment attributes are not supported yet");
+    CHECK_ASM_OPT(".segment \"A\" \"B\"", &r, "error: expected end of line, found string");
+    CHECK_PREFIX(with_nops(".segment \"DATA\"\n", 65537, ""), &r,
+                 "error: segment 'DATA' is larger than 64K");
+}
+
+static void test_imports_and_exports(void)
+{
+    AsmOptions r;
+    asm_default_options(&r);
+
+    /* Imported symbols are known only at link time. */
+    CHECK_ASM_OPT(".import f\njsr f", &r, "bd .. ..");
+    CHECK_ASM_OPT(".import f\nlda f,x", &r, "a6 89 .. ..");
+    CHECK_ASM_OPT(".import f\nbra f", &r, "20 ..");
+    CHECK_ASM_OPT(".import f\nleax f,pcr", &r, "30 8d .. ..");
+    CHECK_ASM_OPT(".import f, g\nldd #g-f", &r, "cc .. ..");
+    CHECK_ASM_OPT(".import f\nldd #f-f", &r, "cc 00 00");
+    CHECK_ASM_OPT(".import f\nx = f + 1\nlda x,x", &r, "a6 89 .. ..");
+    CHECK_ASM_OPT("jsr f\n.import f", &r, "bd .. ..");
+    CHECK_ASM_OPT(".IMPORT f\n.Import f\njsr f", &r, "bd .. ..");
+    AsmOptions abs = defaults();
+    CHECK_ASM_OPT(".import f\njsr f", &abs, "bd .. ..");
+
+    CHECK_ASM_OPT(".import f\nf: nop", &r, "error: 'f' is imported, so it can't be defined here");
+    CHECK_ASM_OPT("f = 1\n.import f", &r,
+                  "error: 'f' is defined in this file, so it can't be imported");
+    CHECK_ASM_OPT(".import", &r, "error: expected symbol name, found end of line");
+    CHECK_ASM_OPT(".import f,", &r, "error: expected symbol name, found end of line");
+    CHECK_ASM_OPT(".import 1", &r, "error: expected symbol name, found integer 1");
+    CHECK_ASM_OPT(".import f g", &r, "error: expected end of line, found identifier 'g'");
+
+    /* Exported symbols must be defined in the file. */
+    CHECK_ASM_OPT(".export l\nl: nop", &r, "12");
+    CHECK_ASM_OPT(".export l, m\nl: nop\nm = 5", &r, "12");
+    CHECK_ASM_OPT("l: .export l", &r, "");
+    CHECK_ASM_OPT(".export nowhere", &r, "error: exported symbol 'nowhere' is never defined");
+    CHECK_ASM_OPT(".import f\n.export f", &r, "error: 'f' is imported, so it can't be exported");
+    CHECK_ASM_OPT(".export f\n.import f", &r, "error: 'f' is exported, so it can't be imported");
+
+    CHECK_ASM_OPT(".foo", &r, "error: unknown or unsupported directive '.foo'");
 }
 
 int main(void)
@@ -960,6 +1068,8 @@ int main(void)
     RUN_TEST(test_address_overflow);
     RUN_TEST(test_operand_sizes);
     RUN_TEST(test_relocatable);
+    RUN_TEST(test_segments);
+    RUN_TEST(test_imports_and_exports);
     free(first_error);
     free(first_warning);
     return test_finish();

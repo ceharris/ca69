@@ -366,6 +366,32 @@ How it works (milestone 2, task 1; `expr.c`, `symtab.c`, `asm.c`):
   a linker assertion in milestone 3; until then it isn't checked.
 - `*` in relocatable code is always a hidden label at the statement.
 
+Segments and directives (milestone 2, task 2; `asm.c`, `directive.c`,
+`symtab.c`):
+
+- Each segment (`AsmSegment`) has its own code, fragments, fixups and
+  program counter. `CODE` is the first, absolute when `AsmOptions` say
+  so; segments created by `.segment` are relocatable. Statements and
+  labels record their segment. A relative operand is known when
+  assembling only if its target is in the operand's own segment.
+- Layout relaxes all segments in one loop rather than one segment after
+  another, since a constant used in one segment can depend on the sizes
+  of instructions in another (`size = e - s` with `s` and `e` in DATA,
+  used by `lda #size` in CODE).
+- Directives are case-insensitive and dispatched by name from a table in
+  `directive.c`; any other `.name` at the start of a statement is
+  "unknown or unsupported directive". A label before a directive belongs
+  to the segment current before it, so `l: .segment "DATA"` defines `l`
+  in the old segment, as in ca65.
+- Segment names are identifiers (a letter or `_`, then letters, digits
+  and `_`), as in ca65 and in ld65 config files.
+- An imported symbol (`SYM_IMPORT`) is a link-time base, like a segment's
+  start, so `jsr f` takes the extended form and `g - f` is left for the
+  linker. Importing twice is allowed (as in ca65). Errors: importing a
+  symbol that is defined or exported, defining or exporting one that is
+  imported, and exporting one that is never defined. An exported
+  symbol may be any label or `=` constant, whatever its value.
+
 **Absolute code.** `AsmOptions.org` stays, as an option that makes
 the default segment absolute at that address; golden tests, unit tests
 and `--dump-code` keep using it. The `ca69` command line produces only
@@ -658,7 +684,7 @@ and "Command lines"):
 | Task | Work | Status |
 |---|---|---|
 | 1 | Relocatable values: labels are segment-relative; expressions evaluate to a constant or a relocatable value; same-segment differences, branches and `label,PCR` stay assembly-time constants; everything else becomes a fixup that keeps its expression. Still one segment. | merged (#12) |
-| 2 | Directives: a directive dispatcher in the statement parser, then `.segment` (each segment its own fragments and layout), `.import`, `.export`. | next |
+| 2 | Directives: a directive dispatcher in the statement parser, then `.segment` (each segment its own fragments and layout), `.import`, `.export`. | in review |
 | 3 | Object format: spec in `docs/OBJECT.md`; an in-memory model, writer and reader in `src/common/objfile`; expression trees and their evaluator move from `src/ca69` to `src/common` (the parser stays). Round-trip unit tests. | — |
 | 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | — |
 | 5 | `ld69` config parser: ld65 config syntax, `MEMORY` and `SEGMENTS` with the milestone 2 subset, errors with `file:line:col`. Unit tests. | — |
@@ -671,20 +697,20 @@ done at any point before 6.
 
 Notes for resuming:
 
-- `ca69 file` assembles relocatable code (one segment, `CODE`) into a
-  byte buffer and writes no output yet (the object format is task 4);
-  `--dump-code` shows offsets and bytes, with `..` for bytes the linker
-  fills in. There are no directives yet: CPU, absolute origin and direct
-  page are `AsmOptions` fields; the golden tests and most unit tests use
-  absolute code, set from `@cpu`, `@org` and `@setdp`.
+- `ca69 file` assembles relocatable code into one byte buffer per
+  segment and writes no output yet (the object format is task 4);
+  `--dump-code` shows each statement's segment, offset and bytes, with
+  `..` for bytes the linker fills in. The only directives are
+  `.segment`, `.import` and `.export`: CPU, an absolute origin for
+  `CODE` and the direct page are `AsmOptions` fields; the golden tests
+  and most unit tests use absolute code, set from `@cpu`, `@org` and
+  `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the
   golden files agree with lwasm everywhere (no `=!` overrides were
-  needed). Forward references are relaxed (milestone 1, task 7): see "Instruction
-  sizing and forward references".
-- **Next: milestone 2, task 2** (`.segment`, `.import`, `.export`).
-- Layout places one block of code, at an absolute origin or at offset 0
-  of the relocatable segment. With `.segment` (task 2), each segment
-  will be laid out separately.
+  needed). Forward references are relaxed (milestone 1, task 7): see
+  "Instruction sizing and forward references".
+- **Next: milestone 2, task 3** (the object format library), once task
+  2 is merged. Task 5 (the config parser) could also go next.
 - The symbol table has one global scope; scoped names, cheap locals and
   unnamed labels report "not supported yet" (milestone 3).
 - `test_encoding` compares ca69 with the golden files in
