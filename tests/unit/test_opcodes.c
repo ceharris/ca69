@@ -34,7 +34,7 @@ static void test_entries_are_consistent(void)
                 test_fail_(__FILE__, __LINE__, "'%s' is not lower case", op->name);
         }
         CHECK(opcode_find(op->name) == op);
-        if (op->kind == OPND_MEMORY) {
+        if (op->kind == OPND_MEMORY || op->kind == OPND_IMM_MEMORY) {
             bool any = false;
             for (int m = 0; m < MEM_MODE_COUNT; m++) {
                 if (op->mem[m] != OPCODE_NONE) {
@@ -46,7 +46,8 @@ static void test_entries_are_consistent(void)
             }
             if (!any)
                 test_fail_(__FILE__, __LINE__, "'%s' has no addressing modes", op->name);
-            bool has_imm = op->mem[MEM_IMM] != OPCODE_NONE;
+            /* aim and friends: an immediate byte, but no immediate mode. */
+            bool has_imm = op->mem[MEM_IMM] != OPCODE_NONE || op->kind == OPND_IMM_MEMORY;
             if (has_imm != (op->imm_size != 0))
                 test_fail_(__FILE__, __LINE__, "'%s': immediate size doesn't match its modes",
                            op->name);
@@ -94,6 +95,24 @@ static void test_lookup(void)
     CHECK_INT_EQ(op->mem[MEM_DIR], 0x119C);
 }
 
+static void test_6309(void)
+{
+    const Opcode *op = opcode_find("ldq");
+    CHECK(op != NULL);
+    CHECK_INT_EQ(op->cpu, CPU_6309);
+    CHECK_INT_EQ(op->imm_size, 4);
+    CHECK_INT_EQ(op->mem[MEM_IMM], 0xCD);
+    CHECK_INT_EQ(op->mem[MEM_DIR], 0x10DC);
+    CHECK_INT_EQ(opcode_find("lda")->cpu, CPU_6809);
+    CHECK_INT_EQ(opcode_find("aim")->kind, OPND_IMM_MEMORY);
+    CHECK_INT_EQ(opcode_find("aim")->mem[MEM_IDX], 0x62);
+    CHECK_INT_EQ(opcode_find("band")->kind, OPND_BIT);
+    CHECK_INT_EQ(opcode_find("tfm")->base, 0x1138);
+    CHECK_INT_EQ(opcode_find("addr")->kind, OPND_REG_PAIR);
+    CHECK_INT_EQ(opcode_find("divd")->imm_size, 1);
+    CHECK_INT_EQ(opcode_find("muld")->imm_size, 2);
+}
+
 static void test_aliases(void)
 {
     const Opcode *a = opcode_find("asl");
@@ -103,6 +122,7 @@ static void test_aliases(void)
     CHECK_INT_EQ(opcode_find("blo")->base, opcode_find("bcs")->base);
     CHECK_INT_EQ(opcode_find("lbhs")->base, opcode_find("lbcc")->base);
     CHECK_INT_EQ(opcode_find("lblo")->base, opcode_find("lbcs")->base);
+    CHECK_INT_EQ(opcode_find("asld")->base, opcode_find("lsld")->base);
 }
 
 int main(void)
@@ -110,6 +130,7 @@ int main(void)
     RUN_TEST(test_table_is_sorted_and_unique);
     RUN_TEST(test_entries_are_consistent);
     RUN_TEST(test_lookup);
+    RUN_TEST(test_6309);
     RUN_TEST(test_aliases);
     return test_finish();
 }

@@ -17,6 +17,7 @@ static void usage(FILE *out)
     fputs("Usage: ca69 [options] file\n"
           "\n"
           "Options:\n"
+          "  --cpu CPU        Target CPU: 6809 (default) or 6309\n"
           "  -h, --help       Show this help and exit\n"
           "  -V, --version    Show the version and exit\n"
           "\n"
@@ -59,7 +60,7 @@ static void dump_tokens(const char *path)
  * Assemble a file. Until the object format exists (milestone 2) there is
  * no output file; --dump-code prints "line: address bytes" per statement.
  */
-static void assemble(const char *path, bool dump)
+static void assemble(const char *path, Cpu cpu, bool dump)
 {
     StrBuf src = STRBUF_INIT;
     if (!read_file(path, &src)) {
@@ -69,6 +70,7 @@ static void assemble(const char *path, bool dump)
 
     AsmOptions opt;
     asm_default_options(&opt);
+    opt.cpu = cpu;
     Asm a;
     asm_init(&a, &opt);
     if (asm_assemble(&a, path, sb_cstr(&src), src.len) && dump) {
@@ -94,6 +96,7 @@ int main(int argc, char **argv)
     const char *input = NULL;
     bool want_tokens = false;
     bool want_code = false;
+    Cpu cpu = CPU_6809;
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
@@ -104,6 +107,14 @@ int main(int argc, char **argv)
             return 0;
         } else if (strcmp(arg, "--dump-tokens") == 0) {
             want_tokens = true;
+        } else if (strcmp(arg, "--cpu") == 0) {
+            const char *name = i + 1 < argc ? argv[++i] : NULL;
+            if (name && strcmp(name, "6809") == 0)
+                cpu = CPU_6809;
+            else if (name && strcmp(name, "6309") == 0)
+                cpu = CPU_6309;
+            else
+                diag_error(NULL, "--cpu needs 6809 or 6309");
         } else if (strcmp(arg, "--dump-code") == 0) {
             want_code = true;
         } else if (arg[0] == '-' && arg[1] != '\0') {
@@ -121,7 +132,7 @@ int main(int argc, char **argv)
         else if (want_tokens)
             dump_tokens(input);
         else
-            assemble(input, want_code);
+            assemble(input, cpu, want_code);
     }
     return diag_error_count() ? 1 : 0;
 }

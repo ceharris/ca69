@@ -1,0 +1,59 @@
+# 6309 indexed addressing: W as the index register, and E, F and W as
+# accumulator offsets. Offsets from W are always 16 bits.
+
+@cpu 6309
+@org $1000
+
+lda ,w                  => a6 8f
+lda >0,w                => a6 af 00 00
+lda >5,w                => a6 af 00 05
+lda >-1,w               => a6 af ff ff
+lda >$7fff,w            => a6 af 7f ff
+lda >$ffff,w            => a6 af ff ff
+lda ,w++                => a6 cf
+lda ,--w                => a6 ef
+lda [,w]                => a6 90
+lda [>0,w]              => a6 b0 00 00
+lda [>$1234,w]          => a6 b0 12 34
+lda [,w++]              => a6 d0
+lda [,--w]              => a6 f0
+ldq ,w                  => 10 ec 8f
+stw >2,w                => 10 a7 af 00 02
+leax ,w++               => 30 cf
+leay [,--w]             => 31 f0
+cmps >$10,w             => 11 ac af 00 10
+
+lda e,x                 => a6 87
+lda f,x                 => a6 8a
+lda w,x                 => a6 8e
+lda [e,x]               => a6 97
+lda [f,x]               => a6 9a
+lda [w,x]               => a6 9e
+lda e,y                 => a6 a7
+lda f,y                 => a6 aa
+lda w,y                 => a6 ae
+lda [e,y]               => a6 b7
+lda [f,y]               => a6 ba
+lda [w,y]               => a6 be
+lda e,u                 => a6 c7
+lda f,u                 => a6 ca
+lda w,u                 => a6 ce
+lda [e,u]               => a6 d7
+lda [f,u]               => a6 da
+lda [w,u]               => a6 de
+lda e,s                 => a6 e7
+lda f,s                 => a6 ea
+lda w,s                 => a6 ee
+lda [e,s]               => a6 f7
+lda [f,s]               => a6 fa
+lda [w,s]               => a6 fe
+
+# Illegal forms.
+lda <5,w                => error
+lda <<5,w               => error
+lda ,w+                 => error
+lda ,-w                 => error
+lda [,w+]               => error
+lda a,w                 => error
+lda e,pcr               => error
+lda w,w                 => error

@@ -370,8 +370,8 @@ static void test_indexed_errors(void)
 {
     CHECK_ASM("lda ,pc", "error: PC-relative addressing needs an offset");
     CHECK_ASM("lda ,pcr", "error: PC-relative addressing needs an offset");
-    CHECK_ASM("lda ,pc+", "error: auto-increment and auto-decrement need X, Y, U or S");
-    CHECK_ASM("lda ,--pcr", "error: auto-increment and auto-decrement need X, Y, U or S");
+    CHECK_ASM("lda ,pc+", "error: PC can't be auto-incremented or auto-decremented");
+    CHECK_ASM("lda ,--pcr", "error: PC can't be auto-incremented or auto-decremented");
     CHECK_ASM("lda a,pc", "error: an accumulator offset needs X, Y, U or S");
     CHECK_ASM("lda 1,x+", "error: auto-increment and auto-decrement can't have an offset");
     CHECK_ASM("lda b,-x", "error: auto-increment and auto-decrement can't have an offset");
@@ -484,9 +484,159 @@ static void test_register_pairs(void)
     CHECK_ASM("tfr a", "error: expected ',', found end of line");
     CHECK_ASM("tfr a,z", "error: expected register (A, B, D, CC, DP, X, Y, U, S or PC), found "
                          "identifier 'z'");
-    CHECK_ASM("tfr w,d", "error: expected register");
+    CHECK_ASM("tfr w,d", "error: 'w' is a 6309 register");
+    CHECK_ASM("tfr 0,a", "error: the zero register ('0') is a 6309 register");
     CHECK_ASM("tfr #1,a", "error: expected register");
     CHECK_ASM("tfr a,b,x", "error: expected end of line, found ','");
+}
+
+static AsmOptions cpu6309(void)
+{
+    AsmOptions opt = defaults();
+    opt.cpu = CPU_6309;
+    return opt;
+}
+
+static void test_6309_instructions(void)
+{
+    AsmOptions opt = cpu6309();
+    CHECK_ASM_OPT("ldq #$12345678", &opt, "cd 12 34 56 78");
+    CHECK_ASM_OPT("ldq #-1", &opt, "cd ff ff ff ff");
+    CHECK_ASM_OPT("ldq #big\nbig = $01020304", &opt, "cd 01 02 03 04");
+    CHECK_ASM_OPT("ldq >$1234", &opt, "10 fc 12 34");
+    CHECK_ASM_OPT("stq <$40", &opt, "10 dd 40");
+    CHECK_ASM_OPT("lde #1", &opt, "11 86 01");
+    CHECK_ASM_OPT("ldf $40", &opt, "11 d6 40");
+    CHECK_ASM_OPT("ldw #$1234", &opt, "10 86 12 34");
+    CHECK_ASM_OPT("divd #3", &opt, "11 8d 03");
+    CHECK_ASM_OPT("divd #$100", &opt, "error: value 256 doesn't fit in 8 bits");
+    CHECK_ASM_OPT("muld #$1234", &opt, "11 8f 12 34");
+    CHECK_ASM_OPT("SEXW", &opt, "14");
+    CHECK_ASM_OPT("pshsw", &opt, "10 38");
+    CHECK_ASM_OPT("clrf", &opt, "11 5f");
+    CHECK_ASM_OPT("bitmd #$80", &opt, "11 3c 80");
+    CHECK_ASM_OPT("ste #1", &opt, "error: 'ste' doesn't allow immediate addressing");
+    /* On a 6309, its mnemonics are instructions, not symbol names. */
+    CHECK_ASM_OPT("addr = 5", &opt, "error: expected register");
+
+    /* On a 6809, 6309 instructions are errors, but their names can be symbols. */
+    CHECK_ASM("ldq #1", "error: 'ldq' is a 6309 instruction");
+    CHECK_ASM("sexw", "error: 'sexw' is a 6309 instruction");
+    CHECK_ASM("addr = 5\nlda #addr", "86 05");
+    CHECK_ASM("ldq: nop\nldx #ldq", "12 8e 00 00");
+}
+
+static void test_6309_registers(void)
+{
+    AsmOptions opt = cpu6309();
+    /* Inter-register postbytes with the 6309's codes. */
+    CHECK_ASM_OPT("tfr w,d", &opt, "1f 60");
+    CHECK_ASM_OPT("tfr v,x", &opt, "1f 71");
+    CHECK_ASM_OPT("tfr e,f", &opt, "1f ef");
+    CHECK_ASM_OPT("tfr 0,a", &opt, "1f c8");
+    CHECK_ASM_OPT("exg W,V", &opt, "1e 67");
+    CHECK_ASM_OPT("addr a,b", &opt, "10 30 89");
+    CHECK_ASM_OPT("cmpr x,y", &opt, "10 37 12");
+    CHECK_ASM_OPT("subr 0,w", &opt, "10 32 c6");
+    CHECK_ASM_OPT("tfr q,d", &opt, "error: expected register (A, B, D, E, F, W, CC, DP, X, Y, U, "
+                                   "S, V, PC or 0)");
+    CHECK_ASM_OPT("pshs w", &opt, "error: expected register");
+
+    /* Indexed from W: no offset or 16 bits, and auto-increment/decrement by 2. */
+    CHECK_ASM_OPT("lda ,w", &opt, "a6 8f");
+    CHECK_ASM_OPT("lda 0,w", &opt, "a6 8f");
+    CHECK_ASM_OPT("lda 5,W", &opt, "a6 af 00 05");
+    CHECK_ASM_OPT("lda >0,w", &opt, "a6 af 00 00");
+    CHECK_ASM_OPT("lda b16:5,w", &opt, "a6 af 00 05");
+    CHECK_ASM_OPT("lda off,w\noff = 1", &opt, "a6 af 00 01");
+    CHECK_ASM_OPT("lda ,w++", &opt, "a6 cf");
+    CHECK_ASM_OPT("lda ,--w", &opt, "a6 ef");
+    CHECK_ASM_OPT("lda [,w]", &opt, "a6 90");
+    CHECK_ASM_OPT("lda [0,w]", &opt, "a6 90");
+    CHECK_ASM_OPT("lda [5,w]", &opt, "a6 b0 00 05");
+    CHECK_ASM_OPT("lda [,w++]", &opt, "a6 d0");
+    CHECK_ASM_OPT("lda [,--w]", &opt, "a6 f0");
+    CHECK_ASM_OPT("lda <5,w", &opt, "error: an offset from W is always 16 bits");
+    CHECK_ASM_OPT("lda <<5,w", &opt, "error: an offset from W is always 16 bits");
+    CHECK_ASM_OPT("lda ,w+", &opt, "error: W can only be auto-incremented or auto-decremented "
+                                   "by 2");
+    CHECK_ASM_OPT("lda ,-w", &opt, "error: W can only be auto-incremented");
+    CHECK_ASM_OPT("lda a,w", &opt, "error: an accumulator offset needs X, Y, U or S");
+    CHECK_ASM_OPT("lda ,z", &opt, "error: expected index register (X, Y, U, S, W, PC or PCR)");
+
+    /* E, F and W accumulator offsets. */
+    CHECK_ASM_OPT("lda e,x", &opt, "a6 87");
+    CHECK_ASM_OPT("lda f,y", &opt, "a6 aa");
+    CHECK_ASM_OPT("lda w,u", &opt, "a6 ce");
+    CHECK_ASM_OPT("lda [e,s]", &opt, "a6 f7");
+    CHECK_ASM_OPT("lda [f,x]", &opt, "a6 9a");
+    CHECK_ASM_OPT("lda [w,x]", &opt, "a6 9e");
+
+    /* On a 6809, W is reported as a 6309 register, and E, F and W before a
+       comma are symbols. */
+    CHECK_ASM("lda ,w", "error: 'w' is a 6309 register");
+    CHECK_ASM("e = 3\nlda e,x", "a6 03");
+}
+
+static void test_6309_memory_and_bits(void)
+{
+    AsmOptions opt = cpu6309();
+    opt.org = 0x1000;
+    /* aim/oim/eim/tim: opcode, immediate byte, then the address. */
+    CHECK_ASM_OPT("aim #$3f,4,u", &opt, "62 3f 44");
+    CHECK_ASM_OPT("oim #$12,$40", &opt, "01 12 40");
+    CHECK_ASM_OPT("oim #$12,<$1240", &opt, "01 12 40");
+    CHECK_ASM_OPT("oim #$12,>$40", &opt, "71 12 00 40");
+    CHECK_ASM_OPT("eim #1,$1234", &opt, "75 01 12 34");
+    CHECK_ASM_OPT("tim #1,[,x]", &opt, "6b 01 94");
+    CHECK_ASM_OPT("tim #1,[$1234]", &opt, "6b 01 9f 12 34");
+    CHECK_ASM_OPT("aim #mask,$40\nmask = 3", &opt, "02 03 40");
+    /* The PC-relative offset is still from the end of the instruction. */
+    CHECK_ASM_OPT("oim #1,$1010,pcr", &opt, "61 01 8c 0c");
+    CHECK_ASM_OPT("oim #1,>$1010,pcr", &opt, "61 01 8d 00 0b");
+    CHECK_ASM_OPT("oim #$100,$40", &opt, "error: value 256 doesn't fit in 8 bits");
+    CHECK_ASM_OPT("aim", &opt, "error: 'aim' needs an operand");
+    CHECK_ASM_OPT("aim $40", &opt, "error: 'aim' needs an immediate value and an address");
+    CHECK_ASM_OPT("aim #1", &opt, "error: expected ',', found end of line");
+    CHECK_ASM_OPT("aim #1,#2", &opt, "error: expected expression, found '#'");
+
+    /* Bit operations: register, source bit, destination bit, direct address. */
+    CHECK_ASM_OPT("band a,5,1,$40", &opt, "11 30 69 40");
+    CHECK_ASM_OPT("ldbt cc,7,0,$40", &opt, "11 36 38 40");
+    CHECK_ASM_OPT("stbt B,0,7,<$1234", &opt, "11 37 87 34");
+    CHECK_ASM_OPT("bor a,1,2,dp:$40", &opt, "11 32 4a 40");
+    CHECK_ASM_OPT("band a,1,1,fwd\nfwd = $40", &opt, "11 30 49 40");
+    CHECK_ASM_OPT("band a,5,1,$1240", &opt,
+                  "error: address $1240 is not in the direct page ($0000-$00FF)");
+    CHECK_ASM_OPT("band a,1,1,fwd\nfwd = $1240", &opt, "error: address $1240 is not in the direct page");
+    CHECK_ASM_OPT("band a,5,1,>$40", &opt, "error: 'band' only has direct addressing");
+    CHECK_ASM_OPT("band a,5,1,b8:$40", &opt, "error: 'band' only has direct addressing");
+    CHECK_ASM_OPT("band a,8,1,$40", &opt, "error: a bit number must be a constant from 0 to 7");
+    CHECK_ASM_OPT("band a,n,1,$40\nn = 1", &opt, "error: a bit number must be a constant");
+    CHECK_ASM_OPT("band x,1,1,$40", &opt, "error: expected register (CC, A or B), found "
+                                          "identifier 'x'");
+    CHECK_ASM_OPT("band a,1,1", &opt, "error: expected ',', found end of line");
+    CHECK_ASM_OPT("band", &opt, "error: 'band' needs a register, two bit numbers and an address");
+    AsmOptions page = opt;
+    page.setdp = true;
+    page.dp_page = 0x12;
+    CHECK_ASM_OPT("band a,5,1,$1240", &page, "11 30 69 40");
+
+    /* tfm: four forms, and only D, X, Y, U and S. */
+    CHECK_ASM_OPT("tfm x+,y+", &opt, "11 38 12");
+    CHECK_ASM_OPT("tfm x-,y-", &opt, "11 39 12");
+    CHECK_ASM_OPT("tfm x+,y", &opt, "11 3a 12");
+    CHECK_ASM_OPT("tfm x,y+", &opt, "11 3b 12");
+    CHECK_ASM_OPT("TFM D+,S+", &opt, "11 38 04");
+    CHECK_ASM_OPT("tfm x,y", &opt, "error: tfm's forms are r0+,r1+  r0-,r1-  r0+,r1  and r0,r1+");
+    CHECK_ASM_OPT("tfm x+,y-", &opt, "error: tfm's forms are");
+    CHECK_ASM_OPT("tfm pc+,x+", &opt, "error: expected register (D, X, Y, U or S), found "
+                                      "identifier 'pc'");
+    CHECK_ASM_OPT("tfm x+", &opt, "error: expected ',', found end of line");
+    CHECK_ASM_OPT("tfm", &opt, "error: 'tfm' needs two registers");
+
+    CHECK_ASM("aim #1,$40", "error: 'aim' is a 6309 instruction");
+    CHECK_ASM("tfm x+,y+", "error: 'tfm' is a 6309 instruction");
 }
 
 static void test_positions(void)
@@ -619,6 +769,9 @@ int main(void)
     RUN_TEST(test_branches);
     RUN_TEST(test_register_lists);
     RUN_TEST(test_register_pairs);
+    RUN_TEST(test_6309_instructions);
+    RUN_TEST(test_6309_registers);
+    RUN_TEST(test_6309_memory_and_bits);
     RUN_TEST(test_positions);
     RUN_TEST(test_statement_records);
     RUN_TEST(test_address_overflow);

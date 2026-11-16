@@ -28,7 +28,14 @@ All tools share a common library (`src/common`).
 - Instruction operands use Motorola/Hitachi syntax (`lda ,x+`, `ldd [$10,y]`,
   `pshs a,b,x`, 6309 `tfm`, bit-manipulation instructions, etc.).
 - CPU selection: `.setcpu "6809"` / `.setcpu "6309"` and a `--cpu` command-line
-  option. 6309-only instructions and registers are rejected in 6809 mode.
+  option (`--cpu` exists; `.setcpu` comes with the other directives in
+  milestone 3). 6309-only instructions and registers are rejected in 6809
+  mode.
+- As in ca65, only the selected CPU's mnemonics and register names are
+  reserved. On a 6809, the 6309's mnemonics can be symbol names (`addr`),
+  and so can E, F and W before a comma in an indexed operand (`e,x` is a
+  symbol offset). Where only a register can appear (`tfr w,d`, `,w`), a
+  6309 register on a 6809 is reported as one.
 
 ### Meaning of `<` and `>`, and forcing operand sizes
 
@@ -117,6 +124,22 @@ operators, and are the only way to force sizes in byte mode:
 - `tfr`/`exg` accept registers of different sizes. The programming
   reference documents the result on the 6809 and the 6309 (they differ),
   and lwasm accepts them too.
+
+### 6309 operands
+
+- `aim`, `oim`, `eim` and `tim` separate the immediate value from the
+  address with a comma: `aim #$3f,4,u`. The programming reference uses
+  `;`, which starts a comment in ca65 syntax (lwasm accepts both).
+- Bit operations are written `band r,sBit,dBit,addr`, as in the
+  programming reference. Bit numbers must be constants from 0 to 7, known
+  when the line is read. The address is always direct; an unforced
+  address must be in the assumed direct page (it is an error otherwise,
+  as in lwasm), while `<addr` keeps the low byte like any forced direct
+  operand.
+- Offsets from W are always 16 bits (the only form the CPU has); a zero
+  offset uses `,W`, and `<`/`<<` on a W offset are errors.
+- The zero register is written `0` in register pairs (`tfr 0,a`); it is
+  encoded as $C (the CPU also treats $D as zero).
 
 ### Direct page segments (analog of ca65 zeropage)
 
@@ -208,8 +231,8 @@ get the smallest form without being forced by hand.
 
 - A line is `[label:] [mnemonic [operand]]` or `name = expression`
   (`:=` is accepted too). As in ca65, an identifier at the start of a line
-  that is a mnemonic is always an instruction, so mnemonics can't be used
-  as label names. Mnemonics are case-insensitive; symbol names are not.
+  that is a mnemonic of the selected CPU is always an instruction, so
+  those mnemonics can't be used as label names. Mnemonics are case-insensitive; symbol names are not.
 - A `=` constant whose expression refers to symbols defined later keeps
   the expression and is evaluated when first needed; circular definitions
   are errors. `*` in it means the address of the defining statement.
@@ -394,8 +417,8 @@ PRs #2/#3 (GitHub Actions CI).
 | 3 | Opcode tables; a statement parser reading `label: mnemonic operand`; 6809 inherent, immediate, direct and extended modes; first golden-file comparisons with lwasm | merged (#6) |
 | 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | merged (#7) |
 | 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | merged (#8) |
-| 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | **next** |
-| 7 | Relaxation of forward references (sizable fragments and the layout pass) | planned |
+| 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | **in review** (#9) |
+| 7 | Relaxation of forward references (sizable fragments and the layout pass) | next |
 
 Notes for resuming:
 
@@ -404,18 +427,16 @@ Notes for resuming:
   bytes. There are no directives yet: CPU, origin and direct page are
   `AsmOptions` fields, which the golden tests set from `@cpu`, `@org` and
   `@setdp`.
-- Every 6809 instruction and operand form is assembled. For task 6, the
-  6309 instructions go into the opcode table (`src/common/opcodes.c`)
-  with `cpu = CPU_6309`; `asm.c` already rejects them on the 6809 with
-  "is a 6309 instruction". The register tables in `insn.c`
-  (`pair_registers`, `index_registers`, `accumulators`) need the 6309
-  registers, accepted only when `opt.cpu` is `CPU_6309`; `ldq #` needs a
-  32-bit immediate (`imm_size` 4, currently "not supported yet").
+- Every 6809 and 6309 instruction and operand form is assembled, and the
+  golden files agree with lwasm everywhere (no `=!` overrides were
+  needed). What remains of milestone 1 is task 7, relaxation: today sizes
+  are decided when an instruction is read (`choose_offset_size`,
+  `direct_or_extended` in `insn.c`), and forward references are patched
+  from `Asm.fixups` once the source has been read.
 - The symbol table has one global scope; scoped names, cheap locals and
   unnamed labels report "not supported yet" (milestone 3).
 - `test_encoding` compares ca69 with the golden files in
-  `CA69_ENCODING_FILES`; add each new golden file there. `smoke.gold`
-  stays out until the 6309 instructions are supported.
+  `CA69_ENCODING_FILES`; add each new golden file there.
 
 ## Open questions
 
