@@ -104,6 +104,20 @@ operators, and are the only way to force sizes in byte mode:
   PC-relative operand without an offset, and `[<addr]` (there is no
   direct-page indirect mode; `[addr]` and `[>addr]` are extended indirect).
 
+### Branches and register operands
+
+- A branch's offset is from the end of the instruction. Long branches
+  reach any address by wrapping around 64K. Size operators and prefixes
+  on a branch target are errors, since `bra` and `lbra` are separate
+  instructions.
+- Push/pull lists take CC, A, B, D, DP, X, Y, U or S, and PC in any order,
+  or an immediate postbyte (`pshs #$16`), as lwasm does. A stack's own
+  pointer (`pshs s`) is an error. A register listed twice, or A or B with
+  D, is a warning: harmless, but probably a mistake.
+- `tfr`/`exg` accept registers of different sizes. The programming
+  reference documents the result on the 6809 and the 6309 (they differ),
+  and lwasm accepts them too.
+
 ### Direct page segments (analog of ca65 zeropage)
 
 - A segment may be declared with the direct address size:
@@ -379,8 +393,8 @@ PRs #2/#3 (GitHub Actions CI).
 | 2 | Token reader, expression parser and evaluator (`tokreader`, `expr`, `exprparse`) | merged (#5) |
 | 3 | Opcode tables; a statement parser reading `label: mnemonic operand`; 6809 inherent, immediate, direct and extended modes; first golden-file comparisons with lwasm | merged (#6) |
 | 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | merged (#7) |
-| 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | **next** |
-| 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | planned |
+| 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | **in review** |
+| 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | next |
 | 7 | Relaxation of forward references (sizable fragments and the layout pass) | planned |
 
 Notes for resuming:
@@ -390,18 +404,18 @@ Notes for resuming:
   bytes. There are no directives yet: CPU, origin and direct page are
   `AsmOptions` fields, which the golden tests set from `@cpu`, `@org` and
   `@setdp`.
-- The opcode table (`src/common/opcodes.c`) has every 6809 instruction
-  with all its opcodes, including branch and register forms; `insn.c`
-  reports "not supported yet" for those operands (`OPND_REL8/16`,
-  `OPND_REG_PAIR/LIST`). For task 5, branches can emit their offset with
-  `asm_emit_operand` and `OSIZE_REL8` / `OSIZE_REL16`, which already
-  compute the offset from the end of the operand (with fixups for forward
-  references) and report out-of-range targets.
+- Every 6809 instruction and operand form is assembled. For task 6, the
+  6309 instructions go into the opcode table (`src/common/opcodes.c`)
+  with `cpu = CPU_6309`; `asm.c` already rejects them on the 6809 with
+  "is a 6309 instruction". The register tables in `insn.c`
+  (`pair_registers`, `index_registers`, `accumulators`) need the 6309
+  registers, accepted only when `opt.cpu` is `CPU_6309`; `ldq #` needs a
+  32-bit immediate (`imm_size` 4, currently "not supported yet").
 - The symbol table has one global scope; scoped names, cheap locals and
   unnamed labels report "not supported yet" (milestone 3).
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there. `smoke.gold`
-  stays out until branches and 6309 are supported.
+  stays out until the 6309 instructions are supported.
 
 ## Open questions
 
