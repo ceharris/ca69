@@ -552,6 +552,128 @@ static bool branch(Asm *a, const Opcode *op)
     return true;
 }
 
+/* ---- Register operands ---- */
+
+typedef struct RegName {
+    const char *name;
+    uint8_t code;
+} RegName;
+
+/* Look up the current token in a register table; NULL if it isn't one. */
+static const RegName *find_register(Asm *a, const RegName *regs, size_t n)
+{
+    const Token *t = asm_cur(a);
+    if (t->kind != TOK_IDENT)
+        return NULL;
+    const char *name = strpool_str(&a->pool, t->str);
+    for (size_t i = 0; i < n; i++) {
+        if (ieq(name, regs[i].name))
+            return &regs[i];
+    }
+    return NULL;
+}
+
+/* Push/pull postbyte bits. U and S share bit 6: the other stack's pointer. */
+static const RegName stack_registers[] = {
+    { "cc", 0x01 }, { "a", 0x02 }, { "b", 0x04 }, { "d", 0x06 }, { "dp", 0x08 },
+    { "x", 0x10 },  { "y", 0x20 }, { "u", 0x40 }, { "s", 0x40 }, { "pc", 0x80 },
+};
+
+/*
+ * pshs/puls/pshu/pulu: a list of registers, or an immediate postbyte
+ * (`pshs #$16`). The U-stack instructions have bit 1 of the opcode set.
+ */
+static bool register_list(Asm *a, const Opcode *op)
+{
+    if (at_end_of_line(a)) {
+        diag_error(&asm_cur(a)->pos, "'%s' needs a register list", op->name);
+        return false;
+    }
+    if (cur_is(a, TOK_HASH)) {
+        asm_advance(a);
+        SrcPos epos = asm_cur(a)->pos;
+        Expr *e = asm_parse_expr(a);
+        if (!e)
+            return false;
+        asm_emit_opcode(a, op->base);
+        asm_emit_operand(a, OSIZE_BYTE, e, &epos);
+        return true;
+    }
+
+    const char *own_stack = (op->base & 0x02) ? "u" : "s";
+    uint8_t mask = 0;
+    for (;;) {
+        const RegName *r =
+            find_register(a, stack_registers, sizeof stack_registers / sizeof stack_registers[0]);
+        if (!r) {
+            asm_expected(a, "register (CC, A, B, D, DP, X, Y, U, S or PC)");
+            return false;
+        }
+        const Token *t = asm_cur(a);
+        if (ieq(r->name, own_stack)) {
+            diag_error(&t->pos, "'%s' can't push or pull %c, its own stack pointer", op->name,
+                       own_stack[0] - 'a' + 'A');
+            return false;
+        }
+        if (mask & r->code)
+            diag_warning(&t->pos, "'%s' is already in the register list",
+                         strpool_str(&a->pool, t->str));
+        mask |= r->code;
+        asm_advance(a);
+        if (!cur_is(a, TOK_COMMA))
+            break;
+        asm_advance(a);
+    }
+    asm_emit_opcode(a, op->base);
+    asm_emit_byte(a, mask);
+    return true;
+}
+
+/* Transfer/exchange register codes (MC6809 datasheet). */
+static const RegName pair_registers[] = {
+    { "d", 0x0 }, { "x", 0x1 }, { "y", 0x2 },  { "u", 0x3 },  { "s", 0x4 },
+    { "pc", 0x5 }, { "a", 0x8 }, { "b", 0x9 }, { "cc", 0xA }, { "dp", 0xB },
+};
+
+static bool pair_register(Asm *a, uint8_t *code)
+{
+    const RegName *r =
+        find_register(a, pair_registers, sizeof pair_registers / sizeof pair_registers[0]);
+    if (!r) {
+        asm_expected(a, "register (A, B, D, CC, DP, X, Y, U, S or PC)");
+        return false;
+    }
+    *code = r->code;
+    asm_advance(a);
+    return true;
+}
+
+/*
+ * tfr/exg r0,r1: postbyte with r0 in the high nibble and r1 in the low.
+ * Registers of different sizes are allowed; the programming reference
+ * documents what each CPU does with them.
+ */
+static bool register_pair(Asm *a, const Opcode *op)
+{
+    if (at_end_of_line(a)) {
+        diag_error(&asm_cur(a)->pos, "'%s' needs two registers", op->name);
+        return false;
+    }
+    uint8_t r0, r1;
+    if (!pair_register(a, &r0))
+        return false;
+    if (!cur_is(a, TOK_COMMA)) {
+        asm_expected(a, "','");
+        return false;
+    }
+    asm_advance(a);
+    if (!pair_register(a, &r1))
+        return false;
+    asm_emit_opcode(a, op->base);
+    asm_emit_byte(a, (uint8_t)(r0 << 4 | r1));
+    return true;
+}
+
 bool insn_assemble(Asm *a, const Opcode *op)
 {
     switch (op->kind) {
@@ -568,8 +690,9 @@ bool insn_assemble(Asm *a, const Opcode *op)
     case OPND_REL16:
         return branch(a, op);
     case OPND_REG_PAIR:
+        return register_pair(a, op);
     case OPND_REG_LIST:
-        return not_supported_yet(&asm_cur(a)->pos, "a register operand");
+        return register_list(a, op);
     }
     return false;
 }

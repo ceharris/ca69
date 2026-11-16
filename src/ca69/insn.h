@@ -4,10 +4,9 @@
 /*
  * Instruction operands: parsing and encoding.
  *
- * Supported so far: inherent, immediate, direct, extended and indexed
- * addressing (including PC-relative and extended indirect) and relative
- * branches. Register operands come in a later PR and are reported as not
- * supported yet.
+ * Every 6809 operand form: inherent, immediate, direct, extended and
+ * indexed addressing (including PC-relative and extended indirect),
+ * relative branches, register lists (pshs) and register pairs (tfr).
  */
 
 #include <stdbool.h>

@@ -234,7 +234,6 @@ static void test_statements(void)
     CHECK_ASM(": nop", "error: unnamed labels are not supported yet");
     CHECK_ASM("lda #@x", "error: cheap local labels are not supported yet");
     CHECK_ASM("123", "error: expected instruction, found integer 123");
-    CHECK_ASM("tfr a,b", "error: a register operand is not supported yet");
     /* Not yet supported operand kinds. */
     /* Errors are reported once per line, and assembly continues. */
     CHECK_ASM("lda #1 2 3\nfoo", "error: expected end of line");
@@ -438,6 +437,58 @@ static void test_branches(void)
     CHECK_ASM("bra 1,x", "error: expected end of line, found ','");
 }
 
+static void test_register_lists(void)
+{
+    CHECK_ASM("pshs a,b", "34 06");
+    CHECK_ASM("pshs d", "34 06");
+    CHECK_ASM("PULS A,B", "35 06");
+    CHECK_ASM("pshs x,a", "34 12"); /* the order of the list doesn't matter */
+    CHECK_ASM("pshs cc,a,b,dp,x,y,u,pc", "34 ff");
+    CHECK_ASM("pulu cc,a,b,dp,x,y,s,pc", "37 ff");
+    CHECK_ASM("pshu s", "36 40");
+    CHECK_ASM("puls pc", "35 80");
+    CHECK_ASM("pshs #$ff", "34 ff");
+    CHECK_ASM("pshs #mask\nmask = $16", "34 16");
+    CHECK_INT_EQ(warnings, 0);
+
+    /* Duplicates are harmless but probably mistakes. */
+    CHECK_ASM("pshs a,a", "34 02");
+    CHECK_INT_EQ(warnings, 1);
+    CHECK_STR_EQ(first_warning, "'a' is already in the register list");
+    CHECK_ASM("pshs d,b", "34 06");
+    CHECK_INT_EQ(warnings, 1);
+
+    CHECK_ASM("pshs s", "error: 'pshs' can't push or pull S, its own stack pointer");
+    CHECK_ASM("pulu u", "error: 'pulu' can't push or pull U, its own stack pointer");
+    CHECK_ASM("pshs", "error: 'pshs' needs a register list");
+    CHECK_ASM("pshs a,", "error: expected register (CC, A, B, D, DP, X, Y, U, S or PC), found "
+                         "end of line");
+    CHECK_ASM("pshs a b", "error: expected end of line, found identifier 'b'");
+    CHECK_ASM("pshs w", "error: expected register");
+    CHECK_ASM("pshs #$100", "error: value 256 doesn't fit in 8 bits");
+}
+
+static void test_register_pairs(void)
+{
+    CHECK_ASM("tfr a,b", "1f 89");
+    CHECK_ASM("exg d,x", "1e 01");
+    CHECK_ASM("tfr x,y", "1f 12");
+    CHECK_ASM("tfr cc,dp", "1f ab");
+    CHECK_ASM("tfr x,pc", "1f 15");
+    CHECK_ASM("TFR S,U", "1f 43");
+    /* Registers of different sizes are allowed (the result is documented). */
+    CHECK_ASM("tfr a,x", "1f 81");
+    CHECK_ASM("exg dp,d", "1e b0");
+
+    CHECK_ASM("tfr", "error: 'tfr' needs two registers");
+    CHECK_ASM("tfr a", "error: expected ',', found end of line");
+    CHECK_ASM("tfr a,z", "error: expected register (A, B, D, CC, DP, X, Y, U, S or PC), found "
+                         "identifier 'z'");
+    CHECK_ASM("tfr w,d", "error: expected register");
+    CHECK_ASM("tfr #1,a", "error: expected register");
+    CHECK_ASM("tfr a,b,x", "error: expected end of line, found ','");
+}
+
 static void test_positions(void)
 {
     AsmOptions opt = defaults();
@@ -566,6 +617,8 @@ int main(void)
     RUN_TEST(test_pc_relative);
     RUN_TEST(test_indexed_errors);
     RUN_TEST(test_branches);
+    RUN_TEST(test_register_lists);
+    RUN_TEST(test_register_pairs);
     RUN_TEST(test_positions);
     RUN_TEST(test_statement_records);
     RUN_TEST(test_address_overflow);
