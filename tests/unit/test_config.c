@@ -1,0 +1,289 @@
+/* Tests for the linker config parser (src/ld69/config). */
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "common/diag.h"
+#include "common/strbuf.h"
+#include "ld69/config.h"
+#include "test.h"
+
+/* Diagnostics as "line:col: message" lines; notes start with "note: ". */
+static StrBuf messages;
+
+static void capture_sink(const Diag *d, void *ctx)
+{
+    (void)ctx;
+    if (messages.len)
+        sb_appendc(&messages, '\n');
+    sb_printf(&messages, "%u:%u: %s%s", (unsigned)d->pos.line, (unsigned)d->pos.col,
+              d->severity == DIAG_NOTE ? "note: " : "", d->message);
+}
+
+static Config cfg;
+
+/* Parse `text` into cfg; the diagnostics are in `messages`. */
+static bool parse(const char *text)
+{
+    config_free(&cfg);
+    config_init(&cfg);
+    sb_clear(&messages);
+    diag_set_sink(capture_sink, NULL);
+    bool ok = config_parse(&cfg, "test.cfg", text, strlen(text));
+    diag_set_sink(NULL, NULL);
+    return ok;
+}
+
+/* The diagnostics for a config that must fail to parse. */
+static const char *errors(const char *text)
+{
+    if (parse(text))
+        return "(parsed without errors)";
+    return sb_cstr(&messages);
+}
+
+static const char *mem_name(size_t i)
+{
+    return strpool_str(&cfg.pool, cfg.mems[i].name);
+}
+
+static const char *seg_name(size_t i)
+{
+    return strpool_str(&cfg.pool, cfg.segs[i].name);
+}
+
+static void test_example(void)
+{
+    CHECK(parse("MEMORY {\n"
+                "    ROM: start = $8000, size = $8000, file = %O, fill = yes, fillval = $FF;\n"
+                "}\n"
+                "SEGMENTS {\n"
+                "    CODE: load = ROM, type = ro;\n"
+                "    DATA: load = ROM, type = rw, align = $100, optional = yes;\n"
+                "}\n"));
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    CHECK_INT_EQ(cfg.nmems, 1);
+    CHECK_STR_EQ(mem_name(0), "ROM");
+    CHECK_INT_EQ(cfg.mems[0].pos.line, 2);
+    CHECK_INT_EQ(cfg.mems[0].pos.col, 5);
+    CHECK_INT_EQ(cfg.mems[0].start, 0x8000);
+    CHECK_INT_EQ(cfg.mems[0].size, 0x8000);
+    CHECK_INT_EQ(cfg.mems[0].file, CFG_FILE_OUTPUT);
+    CHECK(cfg.mems[0].fill);
+    CHECK_INT_EQ(cfg.mems[0].fillval, 0xFF);
+    CHECK(!cfg.mems[0].writable);
+
+    CHECK_INT_EQ(cfg.nsegs, 2);
+    CHECK_STR_EQ(seg_name(0), "CODE");
+    CHECK_INT_EQ(cfg.segs[0].load, 0);
+    CHECK(!cfg.segs[0].writable);
+    CHECK_INT_EQ(cfg.segs[0].align, 1);
+    CHECK(!cfg.segs[0].optional);
+    CHECK_STR_EQ(seg_name(1), "DATA");
+    CHECK_INT_EQ(cfg.segs[1].load, 0);
+    CHECK(cfg.segs[1].writable);
+    CHECK_INT_EQ(cfg.segs[1].align, 0x100);
+    CHECK(cfg.segs[1].optional);
+    CHECK(!cfg.segs[1].has_start);
+    CHECK(!cfg.segs[1].define);
+
+    CHECK_INT_EQ(config_find_segment(&cfg, "DATA"), 1);
+    CHECK_INT_EQ(config_find_segment(&cfg, "data"), -1);
+    CHECK_INT_EQ(config_find_memory(&cfg, "ROM"), 0);
+}
+
+static void test_defaults(void)
+{
+    CHECK(parse("MEMORY { RAM: start = 0, size = 256; }\n"
+                "SEGMENTS { CODE: load = RAM; }\n"));
+    const CfgMemory *m = &cfg.mems[0];
+    CHECK_INT_EQ(m->file, CFG_FILE_OUTPUT);
+    CHECK(!m->fill);
+    CHECK_INT_EQ(m->fillval, 0);
+    CHECK(!m->writable);
+    const CfgSegment *s = &cfg.segs[0];
+    CHECK(!s->writable);
+    CHECK_INT_EQ(s->align, 1);
+    CHECK(!s->has_start);
+    CHECK(!s->optional);
+    CHECK(!s->define);
+}
+
+static void test_values(void)
+{
+    CHECK(parse("memory {\n"
+                "  A: start = 4096 size = %100000000 file = \"a.bin\" type = rw;\n"
+                "  B: start = $ff00, size = $100, file = \"\", fill = no;\n"
+                "}\n"
+                "segments {\n"
+                "  X: load = B, start = $FF10, define = yes, optional = false;\n"
+                "  Y: load = A, Type = RW, Align = 1, Optional = TRUE;\n"
+                "}\n"));
+    CHECK_INT_EQ(cfg.mems[0].start, 4096);
+    CHECK_INT_EQ(cfg.mems[0].size, 256);
+    CHECK_INT_EQ(cfg.mems[0].file, CFG_FILE_NAMED);
+    CHECK_STR_EQ(strpool_str(&cfg.pool, cfg.mems[0].file_name), "a.bin");
+    CHECK(cfg.mems[0].writable);
+    CHECK_INT_EQ(cfg.mems[1].start, 0xFF00);
+    CHECK_INT_EQ(cfg.mems[1].file, CFG_FILE_NONE);
+    CHECK(!cfg.mems[1].fill);
+    CHECK_INT_EQ(cfg.segs[0].load, 1);
+    CHECK(cfg.segs[0].has_start);
+    CHECK_INT_EQ(cfg.segs[0].start, 0xFF10);
+    CHECK(cfg.segs[0].define);
+    CHECK(!cfg.segs[0].optional);
+    CHECK_INT_EQ(cfg.segs[1].load, 0);
+    CHECK(cfg.segs[1].writable);
+    CHECK(cfg.segs[1].optional);
+}
+
+/* Comments, repeated sections, and areas defined after their segments. */
+static void test_layout(void)
+{
+    CHECK(parse("# a comment\n"
+                "SEGMENTS { CODE: load = ROM; }   # another\n"
+                "MEMORY { ROM: start = $C000, size = $4000; }\n"
+                "SEGMENTS {\n"
+                "    DATA: load = RAM;\n"
+                "}\n"
+                "MEMORY {}\n"
+                "MEMORY { RAM: start = 0, size = $1000; }"));
+    CHECK_INT_EQ(cfg.nmems, 2);
+    CHECK_STR_EQ(mem_name(1), "RAM");
+    CHECK_INT_EQ(cfg.nsegs, 2);
+    CHECK_INT_EQ(cfg.segs[0].load, 0);
+    CHECK_INT_EQ(cfg.segs[1].load, 1);
+
+    CHECK(parse(""));
+    CHECK_INT_EQ(cfg.nmems, 0);
+    CHECK_INT_EQ(cfg.nsegs, 0);
+    CHECK(parse("\r\n  # only a comment"));
+}
+
+/* The largest areas and values that fit. */
+static void test_limits(void)
+{
+    CHECK(parse("MEMORY { ALL: start = 0, size = $10000; TOP: start = $FFFF, size = 1;\n"
+                "         NONE: start = $FFFF, size = 0; }\n"
+                "SEGMENTS { S: load = ALL, align = $10000, start = $FFFF; }"));
+    CHECK_INT_EQ(cfg.mems[0].size, 0x10000);
+    CHECK_INT_EQ(cfg.segs[0].align, 0x10000);
+
+    CHECK_STR_EQ(errors("MEMORY { M: start = $10000, size = 0; }"),
+                 "1:21: start must be at most $FFFF");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = $10001; }"),
+                 "1:31: size must be at most $10000");
+    CHECK_STR_EQ(errors("MEMORY { M: start = $8000, size = $8001; }"),
+                 "1:10: memory area 'M' ends past $FFFF");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, fillval = 256; }"),
+                 "1:44: fillval must be at most $FF");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
+                        "SEGMENTS { A: load = M, align = 3; B: load = M, align = 0;\n"
+                        "           C: load = M, align = $20000; }"),
+                 "2:33: align must be a power of two\n"
+                 "2:57: align must be a power of two\n"
+                 "3:33: align must be at most $10000");
+    CHECK_STR_EQ(errors("MEMORY { M: start = $FFFFFFFF, size = 0; }"),
+                 "1:21: start must be at most $FFFF");
+    CHECK_STR_EQ(errors("MEMORY { M: start = $100000000, size = 0; }"),
+                 "1:21: number is too large");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 4294967296, size = 0; }"),
+                 "1:21: number is too large");
+}
+
+static void test_missing_and_duplicate(void)
+{
+    CHECK_STR_EQ(errors("MEMORY {\n  A: size = 1;\n  B: start = 1;\n  C: ;\n}"),
+                 "2:3: memory area 'A' needs a start\n"
+                 "3:3: memory area 'B' needs a size\n"
+                 "4:3: memory area 'C' needs a start and a size");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
+                        "SEGMENTS { CODE: type = ro; }"),
+                 "2:12: segment 'CODE' needs a load area (load = ...)");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
+                        "SEGMENTS { CODE: load = m; DATA: load = RAM; }"),
+                 "2:25: there is no memory area 'm'\n"
+                 "2:41: there is no memory area 'RAM'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
+                        "MEMORY { M: start = 1, size = 1; }"),
+                 "2:10: memory area 'M' is defined twice\n"
+                 "1:10: note: the first definition is here");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
+                        "SEGMENTS { S: load = M; M: load = M; S: load = M; }"),
+                 "2:38: segment 'S' is defined twice\n"
+                 "2:12: note: the first definition is here");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, start = 1, size = 1; }"),
+                 "1:24: 'start' is given twice");
+}
+
+static void test_unsupported(void)
+{
+    CHECK_STR_EQ(errors("FILES { %O: format = bin; }"), "1:1: the FILES section is not supported yet");
+    CHECK_STR_EQ(errors("\n  symbols {}"), "2:3: the symbols section is not supported yet");
+    CHECK_STR_EQ(errors("MEMORY {}\nSTUFF {}"), "2:1: unknown section 'STUFF'");
+    /* Attributes are reported, and parsing goes on. */
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, bank = 2, colour = red; }\n"
+                        "SEGMENTS { S: load = M, run = M, offset = 4, type = bss; }"),
+                 "1:34: memory area attribute 'bank' is not supported yet\n"
+                 "1:44: unknown memory area attribute 'colour'\n"
+                 "2:25: segment attribute 'run' is not supported yet\n"
+                 "2:34: segment attribute 'offset' is not supported yet\n"
+                 "2:53: segment type 'bss' is not supported yet");
+}
+
+static void test_syntax_errors(void)
+{
+    /* Parsing stops at the first syntax error. */
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1 }"),
+                 "1:33: expected an attribute or ';', found '}'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1;"),
+                 "1:33: expected a memory area name or '}', found the end of the file");
+    CHECK_STR_EQ(errors("MEMORY M: start = 0;"), "1:8: expected '{', found 'M'");
+    CHECK_STR_EQ(errors("MEMORY { M start = 0; }"), "1:12: expected ':', found 'start'");
+    CHECK_STR_EQ(errors("MEMORY { M: start 0; }"), "1:19: expected '=', found '0'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = ROM; }"), "1:21: expected a number, found 'ROM'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, fill = 1; }"),
+                 "1:41: expected yes or no, found '1'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, type = rx; }"),
+                 "1:41: expected ro or rw, found 'rx'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, file = out; }"),
+                 "1:41: expected a file name or %O, found 'out'");
+    CHECK_STR_EQ(errors("SEGMENTS { S: load = \"M\"; }"),
+                 "1:22: expected a memory area name, found a string");
+    CHECK_STR_EQ(errors("SEGMENTS { 3: load = M; }"),
+                 "1:12: expected a segment name or '}', found '3'");
+    CHECK_STR_EQ(errors("{}"), "1:1: expected MEMORY or SEGMENTS, found '{'");
+    CHECK_STR_EQ(errors("MEMORY { M: colour = ; }"),
+                 "1:13: unknown memory area attribute 'colour'\n"
+                 "1:22: expected a value, found ';'");
+}
+
+static void test_token_errors(void)
+{
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, file = \"a.bin; }"),
+                 "1:41: unterminated string");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0x10; }"), "1:22: invalid digit 'x' in a number");
+    CHECK_STR_EQ(errors("MEMORY { M: start = $12G4; }"), "1:24: invalid digit 'G' in a number");
+    CHECK_STR_EQ(errors("MEMORY { M: start = %102; }"), "1:24: invalid digit '2' in a number");
+    CHECK_STR_EQ(errors("MEMORY { M: start = $; }"), "1:21: expected digits after '$'");
+    CHECK_STR_EQ(errors("MEMORY { M: file = %Ox; }"), "1:21: invalid digit 'O' in a number");
+    CHECK_STR_EQ(errors("MEMORY { M: start = -1; }"), "1:21: unexpected character '-'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = \x01; }"),
+                 "1:21: unexpected character (byte $01)");
+}
+
+int main(void)
+{
+    RUN_TEST(test_example);
+    RUN_TEST(test_defaults);
+    RUN_TEST(test_values);
+    RUN_TEST(test_layout);
+    RUN_TEST(test_limits);
+    RUN_TEST(test_missing_and_duplicate);
+    RUN_TEST(test_unsupported);
+    RUN_TEST(test_syntax_errors);
+    RUN_TEST(test_token_errors);
+    config_free(&cfg);
+    sb_free(&messages);
+    return test_finish();
+}
