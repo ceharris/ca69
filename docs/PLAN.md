@@ -570,6 +570,28 @@ SEGMENTS {
   from ROM to RAM), `offset`, `align_load`, `bank`, `FILES` (output
   format, milestone 4) and `FEATURES`.
 
+How the config is read (milestone 2, task 5; `src/ld69/config.c`):
+
+- As in ld65, section, attribute and keyword names (`MEMORY`, `start`,
+  `yes`, `ro`) are matched ignoring case; memory area and segment names
+  are not. Commas between attributes are optional, `#` starts a
+  comment, and strings have no escapes. Booleans are `yes`/`no` (or
+  `true`/`false`).
+- A section may appear more than once, and a segment may name a memory
+  area defined later in the file (ld65 requires `MEMORY` first).
+- `start` and `size` are required for a memory area and `load` for a
+  segment. A memory area must fit in 64K: `start` at most `$FFFF`,
+  `start + size` at most `$10000`. `fillval` is at most `$FF`; `align`
+  is a power of two up to `$10000`. Without `file` an area goes to the
+  output file, as with `%O`.
+- Parsing stops at the first syntax error. Everything else (values out
+  of range, a missing or repeated attribute, an unknown load area, a
+  name defined twice, an ld65 section, attribute or `bss` type not
+  supported yet) is reported and parsing goes on, so one run shows every
+  such problem.
+- Whether a segment's `start` lies in its area, and the interaction of
+  `start` with `align`, are placement checks (task 6).
+
 **Placement and output.** Segments are placed in the order
 `SEGMENTS` lists them within each memory area; pieces of a segment from
 several objects are concatenated in command-line order, each aligned to
@@ -737,7 +759,7 @@ and "Command lines"):
 | 2 | Directives: a directive dispatcher in the statement parser, then `.segment` (each segment its own fragments and layout), `.import`, `.export`. | merged (#13) |
 | 3 | Object format: spec in `docs/OBJECT.md`; an in-memory model, writer and reader in `src/common/objfile`; expression trees and their evaluator move from `src/ca69` to `src/common` (the parser stays). Round-trip unit tests. | merged (#14) |
 | 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | merged (#15) |
-| 5 | `ld69` config parser: ld65 config syntax, `MEMORY` and `SEGMENTS` with the milestone 2 subset, errors with `file:line:col`. Unit tests. | — |
+| 5 | `ld69` config parser: ld65 config syntax, `MEMORY` and `SEGMENTS` with the milestone 2 subset, errors with `file:line:col`. Unit tests. | in review |
 | 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | — |
 | 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | — |
 
@@ -759,7 +781,11 @@ Notes for resuming:
   golden files agree with lwasm everywhere (no `=!` overrides were
   needed). Forward references are relaxed (milestone 1, task 7): see
   "Instruction sizing and forward references".
-- **Next: milestone 2, task 5** (the `ld69` config parser).
+- `ld69 -C config [-o file] file.o...` reads the configuration into a
+  `Config` (`src/ld69/config.h`) and then reports that linking isn't
+  implemented.
+- **Next: milestone 2, task 6** (linking without imports), once task 5
+  is merged.
 - Command-line tests that compare output use `ca69_output_test` in
   `tests/CMakeLists.txt` (`tests/run_and_compare.cmake`); task 7's
   end-to-end link tests can use it too.
