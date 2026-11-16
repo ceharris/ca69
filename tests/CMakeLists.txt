@@ -87,6 +87,42 @@ add_test(NAME ca69_assembly_error COMMAND ca69 ${CMAKE_CURRENT_SOURCE_DIR}/data/
 set_tests_properties(ca69_assembly_error PROPERTIES
     PASS_REGULAR_EXPRESSION "error.s:2:14: error: value 256 doesn't fit in 8 bits")
 
+# .include and .incbin: files next to the including file, then -I.
+set(INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/data/include)
+add_test(NAME ca69_include
+    COMMAND ca69 --dump-code -I ${INCLUDE_DIR}/other ${INCLUDE_DIR}/main.s)
+set_tests_properties(ca69_include PROPERTIES
+    PASS_REGULAR_EXPRESSION "^3: CODE 0000 86 42\r?\n4: CODE 0002 01 02 03 04\r?\n5: CODE 0006 02 03\r?\n6: CODE 0008 04\r?\n2: CODE 0009 10 3f\r?\n2: CODE 000B 11 3f\r?\n5: CODE 000D 3f\r?\n8: CODE 000E 12\r?\n$")
+add_test(NAME ca69_include_needs_dir COMMAND ca69 --dump-code ${INCLUDE_DIR}/main.s)
+set_tests_properties(ca69_include_needs_dir PROPERTIES
+    PASS_REGULAR_EXPRESSION "inc/nested.inc:4:18: error: include file 'other.inc' not found")
+# Errors in errors.s, one test per message.
+function(ca69_include_error name regex)
+    add_test(NAME ca69_include_${name} COMMAND ca69 --dump-code ${INCLUDE_DIR}/errors.s)
+    set_tests_properties(ca69_include_${name} PROPERTIES PASS_REGULAR_EXPRESSION "${regex}")
+endfunction()
+ca69_include_error(missing "errors.s:2:18: error: include file 'nope.inc' not found")
+ca69_include_error(incbin_start
+    "errors.s:3:34: error: the start must be from 0 to 4 \\(the file has 4 bytes\\), not 5")
+ca69_include_error(incbin_size
+    "errors.s:4:37: error: the size must be from 0 to 3 \\(the file has 4 bytes\\), not 4")
+ca69_include_error(error_inside "inc/bad.inc:2:14: error: value 300 doesn't fit in 8 bits")
+ca69_include_error(trailing "errors.s:6:33: error: expected end of line")
+ca69_include_error(recursive "inc/self.inc:2:18: error: includes are nested more than 32 deep")
+ca69_include_error(incbin_missing "errors.s:8:17: error: file 'missing.bin' not found")
+add_test(NAME ca69_include_dir_needs_value COMMAND ca69 ${INCLUDE_DIR}/main.s -I)
+set_tests_properties(ca69_include_dir_needs_value PROPERTIES
+    PASS_REGULAR_EXPRESSION "-I needs a directory")
+
+# --feature lt_gt_bytes, as .feature.
+add_test(NAME ca69_feature_option
+    COMMAND ca69 --feature lt_gt_bytes --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/feature.s)
+set_tests_properties(ca69_feature_option PROPERTIES
+    PASS_REGULAR_EXPRESSION "^2: CODE 0000 86 34\r?\n$")
+add_test(NAME ca69_feature_unknown COMMAND ca69 --feature dollar_in_identifiers x.s)
+set_tests_properties(ca69_feature_unknown PROPERTIES
+    PASS_REGULAR_EXPRESSION "feature 'dollar_in_identifiers' is not supported")
+
 # --cpu selects the 6309.
 add_test(NAME ca69_cpu_6309
     COMMAND ca69 --cpu 6309 --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/6309.s)

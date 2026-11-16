@@ -1,7 +1,23 @@
 #include "ca69/directive.h"
 
+#include <stdlib.h>
+#include <string.h>
+
 #include "ca69/scanner.h"
 #include "common/diag.h"
+#include "common/fileio.h"
+#include "common/mem.h"
+
+/* Compare a name, ignoring case, with a lower-case one. */
+static bool same_name(const char *text, const char *lower)
+{
+    for (; *text && *lower; text++, lower++) {
+        char c = *text >= 'A' && *text <= 'Z' ? (char)(*text - 'A' + 'a') : *text;
+        if (c != *lower)
+            return false;
+    }
+    return *text == *lower;
+}
 
 /* A directive's handler; the current token is the first after its name. */
 typedef bool (*DirectiveFn)(Asm *a);
@@ -254,6 +270,144 @@ static bool dir_align(Asm *a)
     return true;
 }
 
+/* ---- Input files and modes ---- */
+
+/*
+ * A file name (a string) for .include or .incbin, found on the search
+ * path; NULL after reporting an error. Caller frees.
+ */
+static char *file_arg(Asm *a, const char *what)
+{
+    const Token *t = asm_cur(a);
+    if (t->kind != TOK_STRING) {
+        asm_expected(a, "file name (a string)");
+        return NULL;
+    }
+    const char *name = strpool_str(&a->pool, t->str);
+    char *path = input_find(&a->input, a->opt.include_dirs, a->opt.ninclude_dirs, name);
+    if (!path)
+        diag_error(&t->pos, "%s '%s' not found", what, name);
+    asm_advance(a);
+    return path;
+}
+
+/* .include "file": read the file's lines next */
+static bool dir_include(Asm *a)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    char *path = file_arg(a, "include file");
+    if (!path)
+        return false;
+    /*
+     * The rest of the line must be empty; the included file's tokens come
+     * after its end. (Nothing has looked past it yet.)
+     */
+    TokenKind k = asm_cur(a)->kind;
+    if (k != TOK_EOL && k != TOK_EOF) {
+        free(path);
+        return true; /* the caller reports what follows */
+    }
+    if (a->input.depth >= INPUT_MAX_DEPTH) {
+        diag_error(&pos, "includes are nested more than %d deep", INPUT_MAX_DEPTH);
+        free(path);
+        return false;
+    }
+    StrBuf text = STRBUF_INIT;
+    bool ok = read_file(path, &text);
+    if (ok)
+        input_push(&a->input, path, sb_cstr(&text), text.len);
+    sb_free(&text);
+    free(path);
+    return ok;
+}
+
+/* .incbin "file"[, start[, size]]: the file's bytes */
+static bool dir_incbin(Asm *a)
+{
+    char *path = file_arg(a, "file");
+    if (!path)
+        return false;
+    StrBuf data = STRBUF_INIT;
+    bool ok = read_file(path, &data);
+    free(path);
+    size_t start = 0, size = data.len;
+    for (int i = 0; ok && i < 2 && asm_cur(a)->kind == TOK_COMMA; i++) {
+        asm_advance(a);
+        SrcPos at = asm_cur(a)->pos;
+        int32_t v;
+        size_t limit = i == 0 ? data.len : data.len - start;
+        if (!constant_arg(a, i == 0 ? "the start" : "the size", &v)) {
+            ok = false;
+        } else if (v < 0 || (uint32_t)v > limit) {
+            diag_error(&at, "the %s must be from 0 to %lu (the file has %lu bytes), not %ld",
+                       i == 0 ? "start" : "size", (unsigned long)limit,
+                       (unsigned long)data.len, (long)v);
+            ok = false;
+        } else if (i == 0) {
+            start = (size_t)v;
+            size = data.len - start;
+        } else {
+            size = (size_t)v;
+        }
+    }
+    if (ok) {
+        const uint8_t *bytes = (const uint8_t *)sb_cstr(&data);
+        for (size_t i = 0; i < size; i++)
+            asm_emit_byte(a, bytes[start + i]);
+    }
+    sb_free(&data);
+    return ok;
+}
+
+/* .setcpu "6809" or "6309" */
+static bool dir_setcpu(Asm *a)
+{
+    const Token *t = asm_cur(a);
+    if (t->kind != TOK_STRING) {
+        asm_expected(a, "CPU name (a string)");
+        return false;
+    }
+    const char *name = strpool_str(&a->pool, t->str);
+    if (strcmp(name, "6809") == 0) {
+        a->opt.cpu = CPU_6809;
+    } else if (strcmp(name, "6309") == 0) {
+        a->opt.cpu = CPU_6309;
+    } else {
+        diag_error(&t->pos, "unknown CPU '%s' (use \"6809\" or \"6309\")", name);
+        return false;
+    }
+    asm_advance(a);
+    return true;
+}
+
+/* .feature name [+|-][, ...]: only lt_gt_bytes */
+static bool dir_feature(Asm *a)
+{
+    for (;;) {
+        const Token *t = asm_cur(a);
+        if (t->kind != TOK_IDENT) {
+            asm_expected(a, "feature name");
+            return false;
+        }
+        const char *name = strpool_str(&a->pool, t->str);
+        if (!same_name(name, "lt_gt_bytes")) {
+            diag_error(&t->pos, "feature '%s' is not supported (only lt_gt_bytes is)", name);
+            return false;
+        }
+        asm_advance(a);
+        bool on = true;
+        if (asm_cur(a)->kind == TOK_PLUS || asm_cur(a)->kind == TOK_MINUS) {
+            on = asm_cur(a)->kind == TOK_PLUS;
+            asm_advance(a);
+        }
+        a->opt.lt_gt_bytes = on;
+        a->ep.lt_gt_bytes = on;
+        if (asm_cur(a)->kind != TOK_COMMA)
+            return true;
+        asm_advance(a);
+    }
+}
+
 static const struct {
     const char *name; /* lower case */
     DirectiveFn fn;
@@ -266,24 +420,17 @@ static const struct {
     { ".dbyt", dir_word },
     { ".dword", dir_dword },
     { ".export", dir_export },
+    { ".feature", dir_feature },
     { ".hibytes", dir_hibytes },
     { ".import", dir_import },
+    { ".incbin", dir_incbin },
+    { ".include", dir_include },
     { ".lobytes", dir_lobytes },
     { ".res", dir_res },
     { ".segment", dir_segment },
+    { ".setcpu", dir_setcpu },
     { ".word", dir_word },
 };
-
-/* Compare a directive name, ignoring case, with a lower-case one. */
-static bool same_name(const char *text, const char *lower)
-{
-    for (; *text && *lower; text++, lower++) {
-        char c = *text >= 'A' && *text <= 'Z' ? (char)(*text - 'A' + 'a') : *text;
-        if (c != *lower)
-            return false;
-    }
-    return *text == *lower;
-}
 
 bool directive_assemble(Asm *a)
 {

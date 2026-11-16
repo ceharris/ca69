@@ -28,6 +28,15 @@ bool read_file(const char *path, StrBuf *out)
     return ok;
 }
 
+bool file_exists(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    fclose(f);
+    return true;
+}
+
 bool write_file(const char *path, const void *data, size_t len)
 {
     errno = 0;

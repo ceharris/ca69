@@ -27,10 +27,9 @@ All tools share a common library (`src/common`).
 - Directives, expressions, macros, and symbol rules follow ca65.
 - Instruction operands use Motorola/Hitachi syntax (`lda ,x+`, `ldd [$10,y]`,
   `pshs a,b,x`, 6309 `tfm`, bit-manipulation instructions, etc.).
-- CPU selection: `.setcpu "6809"` / `.setcpu "6309"` and a `--cpu` command-line
-  option (`--cpu` exists; `.setcpu` comes with the other directives in
-  milestone 3). 6309-only instructions and registers are rejected in 6809
-  mode.
+- CPU selection: `.setcpu "6809"` / `.setcpu "6309"` (from where it
+  appears) and a `--cpu` command-line option. 6309-only instructions and
+  registers are rejected in 6809 mode.
 - As in ca65, only the selected CPU's mnemonics and register names are
   reserved. On a 6809, the 6309's mnemonics can be symbol names (`addr`),
   and so can E, F and W before a comma in an indexed operand (`e,x` is a
@@ -459,6 +458,32 @@ milestone 3 includes `.include`/`.incbin` with `-I`, `.setcpu`,
 in `ld69`, `.export name = expr`, and `.error`/`.warning`/`.out` with
 `-D name[=value]`.
 
+**Input files** (milestone 3, task 4; checked with ca65 2.19):
+
+- `.include "file"` reads the file's lines next; `.incbin "file"[,
+  start[, size]]` emits its bytes, from `start` (0 to its length) for
+  `size` bytes (to its end by default); both must be constants known
+  when the line is read.
+- A file name that isn't absolute is looked for in the directory of
+  each file being read, innermost first, then in each `-I` directory
+  (`--include-dir`) in order, as ca65 does. The working directory isn't
+  searched unless it is one of those. ca65 has a separate
+  `--bin-include-dir` for `.incbin`; `-I` serves both here (to be
+  revisited: see "Open questions").
+- Names starting with `./` or `../` get no special treatment: they are
+  searched like any other relative name, so `./x.inc` isn't tied to the
+  including file's directory (if it isn't there, the search goes on) and
+  neither is ever relative to the working directory. ca69 and ca65 2.19
+  were checked to agree on the same file tree (review of #23).
+- Includes may be nested 32 deep, which stops a file that includes
+  itself (ca65 runs out of open files instead).
+- Each file is read whole, and its tokens come from a stack of
+  scanners under the token reader (`src/ca69/input.c`); a file's end
+  returns to the file that included it.
+- `.feature` takes a list, `name [+|-]`, as ca65 does; only
+  `lt_gt_bytes` is known, and other ca65 features are reported as not
+  supported. `--feature lt_gt_bytes` sets it from the start.
+
 **Data directives.**
 
 - `.byte` (`.byt`): values from -128 to 255 (`BYTE` fixups); a string
@@ -850,9 +875,10 @@ How symbols are resolved (milestone 2, task 7; `src/ld69/link.c`):
 
 ### Command lines
 
-- `ca69 [-o file.o] file.s`: the default output is the input name with
-  its extension replaced by `.o`, as in ca65. Command-line tests write
-  into the build tree.
+- `ca69 [-o file.o] [--cpu CPU] [--feature NAME] [-I dir]... file.s`:
+  the default output is the input name with its extension replaced by
+  `.o`, as in ca65. `-I` has the long form `--include-dir`, as in ca65.
+  Command-line tests write into the build tree.
 - `ld69 -C config [-o file] file.o...`: `-o` names `%O` (default
   `a.out`, as in ld65). `-m` (map file) and `-Ln` come in milestone 4.
 - `od69 file.o...`.
@@ -1053,9 +1079,11 @@ Notes for resuming:
   fills in, and `(N bytes uninitialized)` for reserved space. The
   directives are `.segment`, `.import`, `.export`, the data directives
   (milestone 3, task 1) and `.res`/`.align` (task 2). Cheap locals
-  and unnamed labels work (task 3; `symtab.c`). CPU, an absolute origin for `CODE` and the direct page are
-  `AsmOptions` fields; the golden tests and most unit tests use absolute
-  code, set from `@cpu`, `@org` and `@setdp`.
+  and unnamed labels work (task 3; `symtab.c`), as do `.include`,
+  `.incbin`, `.setcpu` and `.feature` (task 4; `input.c`). An absolute
+  origin for `CODE` and the direct page are still only `AsmOptions`
+  fields; the golden tests and most unit tests use absolute code, set
+  from `@cpu`, `@org` and `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the
   golden files agree with lwasm everywhere (no `=!` overrides were
   needed). Forward references are relaxed (milestone 1, task 7): see
@@ -1077,3 +1105,7 @@ Notes for resuming:
 ## Open questions
 
 - Which label-file formats to support (MAME, XRoar, generic).
+- A separate search option for `.incbin`, like ca65's
+  `--bin-include-dir`. `-I` serves both `.include` and `.incbin` for
+  now, but a real build is unlikely to keep binaries in the same
+  directories as its sources (raised in review of #23).

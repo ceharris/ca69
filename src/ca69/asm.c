@@ -125,6 +125,7 @@ void asm_free(Asm *a)
     }
     free(a->segs);
     free(a->stmts);
+    input_free(&a->input);
     symtab_free(&a->syms);
     strpool_free(&a->pool);
     memset(a, 0, sizeof *a);
@@ -1022,14 +1023,15 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
 {
     unsigned errors_before = diag_error_count();
 
-    Scanner scanner;
-    scanner_init(&scanner, &a->pool, srcfile_add(name), text, len);
-    tokreader_init(&a->in, scanner_token_source, &scanner);
+    input_init(&a->input, &a->pool);
+    input_push(&a->input, name, text, len);
+    tokreader_init(&a->in, input_token_source, &a->input);
     ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a };
     a->ep = ep;
 
     while (asm_cur(a)->kind != TOK_EOF)
         statement(a);
+    input_free(&a->input);
 
     layout(a);
     symtab_check(&a->syms);

@@ -87,8 +87,9 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   the 6809/6309 opcode table (`opcodes`), expression trees and their
   evaluation (`expr`), object files (`objfile`).
 - `src/ca69/` — the assembler. Everything but `main.c` is in the `ca69asm`
-  library so unit tests can link it: `scanner` (tokens), `tokreader` (token
-  stream with lookahead), `exprparse` (expression parser), `symtab` (symbol
+  library so unit tests can link it: `scanner` (tokens), `input` (the
+  stack of files being read, and finding included files), `tokreader`
+  (token stream with lookahead), `exprparse` (expression parser), `symtab` (symbol
   table), `asm` (statements, segments, fragments and layout, fixups), `insn`
   (instruction operands and encoding), `directive` (directives), `objout`
   (the object file for an assembled source).
