@@ -79,11 +79,11 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
 - `src/common/` — shared library (`ca69common`): allocation helpers (`mem`),
   string buffer (`strbuf`), string interning (`strpool`), source positions and
   file table (`srcpos`), diagnostics (`diag`), file reading (`fileio`),
-  the 6809/6309 opcode table (`opcodes`).
+  the 6809/6309 opcode table (`opcodes`), expression trees and their
+  evaluation (`expr`).
 - `src/ca69/` — the assembler. Everything but `main.c` is in the `ca69asm`
   library so unit tests can link it: `scanner` (tokens), `tokreader` (token
-  stream with lookahead), `expr` (expression trees and evaluation),
-  `exprparse` (expression parser), `symtab` (symbol table), `asm`
+  stream with lookahead), `exprparse` (expression parser), `symtab` (symbol table), `asm`
   (statements, segments, fragments and layout, fixups), `insn` (instruction
   operands and encoding), `directive` (directives).
   `ca69 --dump-tokens file` prints the token stream and

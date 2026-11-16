@@ -31,7 +31,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "ca69/expr.h"
+#include "common/expr.h"
 #include "ca69/exprparse.h"
 #include "ca69/symtab.h"
 #include "ca69/tokreader.h"
