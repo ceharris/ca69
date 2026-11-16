@@ -267,6 +267,80 @@ static void test_statement_records(void)
     asm_free(&a);
 }
 
+/* Emit one operand with a known value at `pc`; returns the code or "error: ...". */
+static char *emit_known(OperandSize size, int32_t value, uint32_t pc, uint8_t first)
+{
+    errors = 0;
+    free(first_error);
+    first_error = NULL;
+    AsmOptions opt = defaults();
+    Asm a;
+    asm_init(&a, &opt);
+    a.pc = pc;
+    asm_emit_opcode(&a, first);
+    SrcPos pos = { 1, 1, 1 };
+    diag_set_sink(capture_sink, NULL);
+    asm_emit_operand(&a, size, expr_const(pos, value), &pos);
+    diag_set_sink(NULL, NULL);
+    StrBuf sb = STRBUF_INIT;
+    if (errors) {
+        sb_printf(&sb, "error: %s", first_error);
+    } else {
+        for (size_t i = 0; i < a.ncode; i++)
+            sb_printf(&sb, i ? " %02x" : "%02x", a.code[i]);
+    }
+    asm_free(&a);
+    return sb_detach(&sb);
+}
+
+static void check_emit_(OperandSize size, int32_t value, uint32_t pc, uint8_t first,
+                        const char *expect, int line)
+{
+    char *got = emit_known(size, value, pc, first);
+    bool match = strncmp(expect, "error: ", 7) == 0
+                     ? strncmp(got, "error: ", 7) == 0 && strstr(got, expect + 7) != NULL
+                     : strcmp(got, expect) == 0;
+    if (!match)
+        test_fail_(__FILE__, line, "size %d, value %ld: got \"%s\", expected \"%s\"", (int)size,
+                   (long)value, got, expect);
+    free(got);
+}
+
+#define CHECK_EMIT(size, value, pc, first, expect) \
+    check_emit_((size), (value), (pc), (first), (expect), __LINE__)
+
+static void test_operand_sizes(void)
+{
+    CHECK_EMIT(OSIZE_SBYTE, 127, 0, 0x88, "88 7f");
+    CHECK_EMIT(OSIZE_SBYTE, -128, 0, 0x88, "88 80");
+    CHECK_EMIT(OSIZE_SBYTE, 128, 0, 0x88, "error: offset 128 doesn't fit in 8 bits (-128 to 127)");
+    CHECK_EMIT(OSIZE_SBYTE, -129, 0, 0x88, "error: offset -129 doesn't fit in 8 bits");
+
+    /* A 5-bit offset goes into the low bits of the postbyte just emitted. */
+    CHECK_EMIT(OSIZE_OFFSET5, 15, 0, 0x20, "2f");
+    CHECK_EMIT(OSIZE_OFFSET5, -16, 0, 0x20, "30");
+    CHECK_EMIT(OSIZE_OFFSET5, -1, 0, 0x60, "7f");
+    CHECK_EMIT(OSIZE_OFFSET5, 16, 0, 0x20, "error: offset 16 doesn't fit in 5 bits (-16 to 15)");
+    CHECK_EMIT(OSIZE_OFFSET5, -17, 0, 0x20, "error: offset -17 doesn't fit in 5 bits");
+
+    /* Relative offsets are from the end of the operand: pc + 1 + size. */
+    CHECK_EMIT(OSIZE_REL8, 0x1002, 0x1000, 0x8c, "8c 00");
+    CHECK_EMIT(OSIZE_REL8, 0x1002 + 127, 0x1000, 0x8c, "8c 7f");
+    CHECK_EMIT(OSIZE_REL8, 0x1002 - 128, 0x1000, 0x8c, "8c 80");
+    CHECK_EMIT(OSIZE_REL8, 0x1002 + 128, 0x1000, 0x8c,
+               "error: target is 128 bytes away, which doesn't fit in an 8-bit offset");
+    CHECK_EMIT(OSIZE_REL8, 0x1002 - 129, 0x1000, 0x8c, "error: target is -129 bytes away");
+    CHECK_EMIT(OSIZE_REL16, 0x1003, 0x1000, 0x8d, "8d 00 00");
+    CHECK_EMIT(OSIZE_REL16, 0x2000, 0x1000, 0x8d, "8d 0f fd");
+    CHECK_EMIT(OSIZE_REL16, 0x0000, 0x1000, 0x8d, "8d ef fd");
+    /* Offsets wrap around the 64K address space. */
+    CHECK_EMIT(OSIZE_REL16, 0xF000, 0x1000, 0x8d, "8d df fd");
+    CHECK_EMIT(OSIZE_REL8, 0x0010, 0xFFF0, 0x8c, "8c 1e");
+    CHECK_EMIT(OSIZE_REL8, 0xFFF0, 0x0010, 0x8c, "8c de");
+    CHECK_EMIT(OSIZE_REL16, -1, 0x1000, 0x8d, "8d ef fc");
+    CHECK_EMIT(OSIZE_REL16, 0x10000, 0x1000, 0x8d, "error: value 65536 doesn't fit in 16 bits");
+}
+
 static void test_address_overflow(void)
 {
     AsmOptions opt = defaults();
@@ -290,6 +364,7 @@ int main(void)
     RUN_TEST(test_positions);
     RUN_TEST(test_statement_records);
     RUN_TEST(test_address_overflow);
+    RUN_TEST(test_operand_sizes);
     free(first_error);
     return test_finish();
 }
