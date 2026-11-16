@@ -1,0 +1,177 @@
+/* Tests for object output (objout): what ca69 writes for a source. */
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "ca69/objout.h"
+#include "common/diag.h"
+#include "common/mem.h"
+#include "test.h"
+
+static char *first_error;
+
+static void capture_sink(const Diag *d, void *ctx)
+{
+    (void)ctx;
+    if (d->severity >= DIAG_ERROR && !first_error)
+        first_error = xstrdup(d->message);
+}
+
+/* The object for `text`, as obj_print describes it, or "error: <message>". */
+static char *object_of(const char *text, const AsmOptions *opt)
+{
+    free(first_error);
+    first_error = NULL;
+    Asm a;
+    asm_init(&a, opt);
+    ObjFile obj;
+    obj_init(&obj);
+    diag_set_sink(capture_sink, NULL);
+    bool ok = asm_assemble(&a, "t.s", text, strlen(text)) && objout_build(&a, &obj);
+    diag_set_sink(NULL, NULL);
+    StrBuf sb = STRBUF_INIT;
+    if (ok && !first_error) {
+        /* The object survives encoding, too. */
+        StrBuf enc = STRBUF_INIT;
+        ObjFile back;
+        obj_init(&back);
+        if (obj_encode(&obj, &enc) &&
+            obj_decode(&back, "t.o", (const uint8_t *)sb_cstr(&enc), enc.len))
+            obj_print(&sb, &back);
+        else
+            sb_append(&sb, "error: doesn't encode");
+        obj_free(&back);
+        sb_free(&enc);
+    } else {
+        sb_printf(&sb, "error: %s", first_error ? first_error : "(no message)");
+    }
+    obj_free(&obj);
+    asm_free(&a);
+    return sb_detach(&sb);
+}
+
+static void check_object_(const char *text, const char *expect, int line)
+{
+    AsmOptions opt;
+    asm_default_options(&opt);
+    char *got = object_of(text, &opt);
+    if (strcmp(got, expect) != 0)
+        test_fail_(__FILE__, line, "'%s':\ngot:\n%sexpected:\n%s", text, got, expect);
+    free(got);
+}
+
+#define CHECK_OBJECT(text, expect) check_object_((text), (expect), __LINE__)
+
+static void test_segments(void)
+{
+    CHECK_OBJECT("nop", "segment CODE: absolute, align 1, 1 bytes\n"
+                        "  0000: 12\n");
+    /* Segments without bytes or references aren't written. */
+    CHECK_OBJECT("", "");
+    CHECK_OBJECT(".segment \"DATA\"\nnop\n.segment \"BSS\"",
+                 "segment DATA: absolute, align 1, 1 bytes\n"
+                 "  0000: 12\n");
+    /* An empty segment is written when something refers to it. */
+    CHECK_OBJECT(".export e\n.segment \"BSS\"\ne:",
+                 "segment BSS: absolute, align 1, 0 bytes\n"
+                 "export e: absolute = [BSS]  at t.s:3:1\n");
+    /* Code known when assembling has no fixups. */
+    CHECK_OBJECT("l: bra l\nldb #e-l\ne:",
+                 "segment CODE: absolute, align 1, 4 bytes\n"
+                 "  0000: 20 fe c6 04\n");
+}
+
+static void test_fixups(void)
+{
+    CHECK_OBJECT("jsr l\nl: rts", "segment CODE: absolute, align 1, 4 bytes\n"
+                                  "  0000: bd 00 00 39\n"
+                                  "  fixup 0001 WORD = (+ [CODE] 3)  at t.s:1:5\n");
+    CHECK_OBJECT("lda #.hibyte(l)\nl:", "segment CODE: absolute, align 1, 2 bytes\n"
+                                        "  0000: 86 00\n"
+                                        "  fixup 0001 BYTE = (.hibyte (+ [CODE] 2))  at t.s:1:6\n");
+    CHECK_OBJECT("lda <l\nl: nop", "segment CODE: absolute, align 1, 3 bytes\n"
+                                   "  0000: 96 00 12\n"
+                                   "  fixup 0001 DIRECT = (+ [CODE] 2)  at t.s:1:6\n");
+    CHECK_OBJECT("ldd #l*2-1\nl:", "segment CODE: absolute, align 1, 3 bytes\n"
+                                   "  0000: cc 00 00\n"
+                                   "  fixup 0001 WORD = (+ (* [CODE] 2) 5)  at t.s:1:6\n");
+    CHECK_OBJECT("ldd #-l\nl:", "segment CODE: absolute, align 1, 3 bytes\n"
+                                "  0000: cc 00 00\n"
+                                "  fixup 0001 WORD = (- (neg [CODE]) 3)  at t.s:1:6\n");
+
+    /* Relative operands are offsets from the next byte; 8-bit ones wrap. */
+    CHECK_OBJECT("nop\nbra d\n.segment \"DATA\"\nd: rts",
+                 "segment CODE: absolute, align 1, 3 bytes\n"
+                 "  0000: 12 20 00\n"
+                 "  fixup 0002 SBYTE = (- (& (+ (- (- [DATA] [CODE]) 3) 32768) 65535) 32768)"
+                 "  at t.s:2:5\n"
+                 "segment DATA: absolute, align 1, 1 bytes\n"
+                 "  0000: 39\n");
+    CHECK_OBJECT("lbra $1000", "segment CODE: absolute, align 1, 3 bytes\n"
+                               "  0000: 16 00 00\n"
+                               "  fixup 0001 WRAP16 = (+ (neg [CODE]) 4093)  at t.s:1:6\n");
+}
+
+static void test_imports_and_exports(void)
+{
+    CHECK_OBJECT(".import f\njsr f", "segment CODE: absolute, align 1, 3 bytes\n"
+                                     "  0000: bd 00 00\n"
+                                     "  fixup 0001 WORD = f  at t.s:2:5\n"
+                                     "import f: absolute  at t.s:1:9\n");
+    CHECK_OBJECT(".import f\nlda f+2,x", "segment CODE: absolute, align 1, 4 bytes\n"
+                                         "  0000: a6 89 00 00\n"
+                                         "  fixup 0002 WORD = (+ f 2)  at t.s:2:5\n"
+                                         "import f: absolute  at t.s:1:9\n");
+    CHECK_OBJECT(".import f\nlda <<f,x", "segment CODE: absolute, align 1, 2 bytes\n"
+                                         "  0000: a6 00\n"
+                                         "  fixup 0001 OFFSET5 = f  at t.s:2:7\n"
+                                         "import f: absolute  at t.s:1:9\n");
+    /* Imports are numbered in order of first use; unused ones are left out. */
+    CHECK_OBJECT(".import f, g, unused\nldd #g-f", "segment CODE: absolute, align 1, 3 bytes\n"
+                                                   "  0000: cc 00 00\n"
+                                                   "  fixup 0001 WORD = (- g f)  at t.s:2:6\n"
+                                                   "import g: absolute  at t.s:1:12\n"
+                                                   "import f: absolute  at t.s:1:9\n");
+    CHECK_OBJECT(".import f\nlbra f", "segment CODE: absolute, align 1, 3 bytes\n"
+                                      "  0000: 16 00 00\n"
+                                      "  fixup 0001 WRAP16 = (- (- f [CODE]) 3)  at t.s:2:6\n"
+                                      "import f: absolute  at t.s:1:9\n");
+    /* = constants are substituted. */
+    CHECK_OBJECT(".import f\nh = .hibyte(f)\nlda #h", "segment CODE: absolute, align 1, 2 bytes\n"
+                                                      "  0000: 86 00\n"
+                                                      "  fixup 0001 BYTE = (.hibyte f)  at t.s:3:6\n"
+                                                      "import f: absolute  at t.s:1:9\n");
+
+    CHECK_OBJECT(".export s, e, k\ns: nop\ne:\nk = e - s",
+                 "segment CODE: absolute, align 1, 1 bytes\n"
+                 "  0000: 12\n"
+                 "export s: absolute = [CODE]  at t.s:2:1\n"
+                 "export e: absolute = (+ [CODE] 1)  at t.s:3:1\n"
+                 "export k: absolute = 1  at t.s:4:1\n");
+    CHECK_OBJECT(".import f\n.export g\ng = f + 1", "import f: absolute  at t.s:1:9\n"
+                                                    "export g: absolute = (+ f 1)  at t.s:3:1\n");
+}
+
+static void test_absolute_code(void)
+{
+    AsmOptions opt;
+    asm_default_options(&opt);
+    opt.absolute = true;
+    char *got = object_of("nop", &opt);
+    CHECK_STR_EQ(got, "error: absolute code can't be written to an object file yet");
+    free(got);
+    got = object_of("", &opt); /* nothing to write */
+    CHECK_STR_EQ(got, "");
+    free(got);
+}
+
+int main(void)
+{
+    diag_set_program("test_objout");
+    RUN_TEST(test_segments);
+    RUN_TEST(test_fixups);
+    RUN_TEST(test_imports_and_exports);
+    RUN_TEST(test_absolute_code);
+    free(first_error);
+    return test_finish();
+}
