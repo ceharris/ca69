@@ -65,3 +65,16 @@ set_tests_properties(ca69_dump_code PROPERTIES
 add_test(NAME ca69_assembly_error COMMAND ca69 ${CMAKE_CURRENT_SOURCE_DIR}/data/error.s)
 set_tests_properties(ca69_assembly_error PROPERTIES
     PASS_REGULAR_EXPRESSION "error.s:2:14: error: value 256 doesn't fit in 8 bits")
+
+# --cpu selects the 6309.
+add_test(NAME ca69_cpu_6309
+    COMMAND ca69 --cpu 6309 --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/6309.s)
+set_tests_properties(ca69_cpu_6309 PROPERTIES
+    PASS_REGULAR_EXPRESSION "^2: 0000 cd 12 34 56 78\r?\n$")
+add_test(NAME ca69_cpu_6809_rejects_6309
+    COMMAND ca69 --cpu 6809 ${CMAKE_CURRENT_SOURCE_DIR}/data/6309.s)
+set_tests_properties(ca69_cpu_6809_rejects_6309 PROPERTIES
+    PASS_REGULAR_EXPRESSION "6309.s:2:9: error: 'ldq' is a 6309 instruction")
+add_test(NAME ca69_cpu_unknown COMMAND ca69 --cpu 6502 ${CMAKE_CURRENT_SOURCE_DIR}/data/6309.s)
+set_tests_properties(ca69_cpu_unknown PROPERTIES
+    PASS_REGULAR_EXPRESSION "--cpu needs 6809 or 6309")

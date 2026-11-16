@@ -489,6 +489,42 @@ static void test_register_pairs(void)
     CHECK_ASM("tfr a,b,x", "error: expected end of line, found ','");
 }
 
+static AsmOptions cpu6309(void)
+{
+    AsmOptions opt = defaults();
+    opt.cpu = CPU_6309;
+    return opt;
+}
+
+static void test_6309_instructions(void)
+{
+    AsmOptions opt = cpu6309();
+    CHECK_ASM_OPT("ldq #$12345678", &opt, "cd 12 34 56 78");
+    CHECK_ASM_OPT("ldq #-1", &opt, "cd ff ff ff ff");
+    CHECK_ASM_OPT("ldq #big\nbig = $01020304", &opt, "cd 01 02 03 04");
+    CHECK_ASM_OPT("ldq >$1234", &opt, "10 fc 12 34");
+    CHECK_ASM_OPT("stq <$40", &opt, "10 dd 40");
+    CHECK_ASM_OPT("lde #1", &opt, "11 86 01");
+    CHECK_ASM_OPT("ldf $40", &opt, "11 d6 40");
+    CHECK_ASM_OPT("ldw #$1234", &opt, "10 86 12 34");
+    CHECK_ASM_OPT("divd #3", &opt, "11 8d 03");
+    CHECK_ASM_OPT("divd #$100", &opt, "error: value 256 doesn't fit in 8 bits");
+    CHECK_ASM_OPT("muld #$1234", &opt, "11 8f 12 34");
+    CHECK_ASM_OPT("SEXW", &opt, "14");
+    CHECK_ASM_OPT("pshsw", &opt, "10 38");
+    CHECK_ASM_OPT("clrf", &opt, "11 5f");
+    CHECK_ASM_OPT("bitmd #$80", &opt, "11 3c 80");
+    CHECK_ASM_OPT("ste #1", &opt, "error: 'ste' doesn't allow immediate addressing");
+    /* On a 6309, its mnemonics are instructions, not symbol names. */
+    CHECK_ASM_OPT("addr = 5", &opt, "error: expected register");
+
+    /* On a 6809, 6309 instructions are errors, but their names can be symbols. */
+    CHECK_ASM("ldq #1", "error: 'ldq' is a 6309 instruction");
+    CHECK_ASM("sexw", "error: 'sexw' is a 6309 instruction");
+    CHECK_ASM("addr = 5\nlda #addr", "86 05");
+    CHECK_ASM("ldq: nop\nldx #ldq", "12 8e 00 00");
+}
+
 static void test_positions(void)
 {
     AsmOptions opt = defaults();
@@ -619,6 +655,7 @@ int main(void)
     RUN_TEST(test_branches);
     RUN_TEST(test_register_lists);
     RUN_TEST(test_register_pairs);
+    RUN_TEST(test_6309_instructions);
     RUN_TEST(test_positions);
     RUN_TEST(test_statement_records);
     RUN_TEST(test_address_overflow);

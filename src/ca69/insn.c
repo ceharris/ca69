@@ -280,15 +280,14 @@ static bool immediate(Asm *a, const Opcode *op)
         diag_error(&pos, "'%s' doesn't allow immediate addressing", op->name);
         return false;
     }
-    if (op->imm_size > 2)
-        return not_supported_yet(&pos, "a 32-bit immediate operand");
     asm_advance(a);
     SrcPos epos = asm_cur(a)->pos;
     Expr *e = asm_parse_expr(a);
     if (!e)
         return false;
     asm_emit_opcode(a, op->mem[MEM_IMM]);
-    asm_emit_operand(a, op->imm_size == 1 ? OSIZE_BYTE : OSIZE_WORD, e, &epos);
+    OperandSize size = op->imm_size == 1 ? OSIZE_BYTE : op->imm_size == 2 ? OSIZE_WORD : OSIZE_LONG;
+    asm_emit_operand(a, size, e, &epos);
     return true;
 }
 
@@ -693,6 +692,10 @@ bool insn_assemble(Asm *a, const Opcode *op)
         return register_pair(a, op);
     case OPND_REG_LIST:
         return register_list(a, op);
+    case OPND_IMM_MEMORY:
+    case OPND_BIT:
+    case OPND_TFM:
+        return not_supported_yet(&asm_cur(a)->pos, "this 6309 operand");
     }
     return false;
 }

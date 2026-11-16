@@ -25,8 +25,14 @@ typedef enum OperandKind {
     OPND_MEMORY,   /* some of immediate, direct, indexed, extended */
     OPND_REL8,     /* 8-bit relative branch (bra) */
     OPND_REL16,    /* 16-bit relative branch (lbra) */
-    OPND_REG_PAIR, /* two registers (tfr, exg) */
-    OPND_REG_LIST  /* register list (pshs, puls) */
+    OPND_REG_PAIR, /* two registers (tfr, exg, addr) */
+    OPND_REG_LIST, /* register list (pshs, puls) */
+    OPND_IMM_MEMORY, /* 6309: immediate byte, then a direct, indexed or
+                        extended address (aim #$3f,4,u); uses mem[] */
+    OPND_BIT,      /* 6309: register bit and direct-page bit
+                      (band a,5,1,$40) */
+    OPND_TFM       /* 6309: tfm r0+,r1+; base is the r0+,r1+ opcode and
+                      the other forms follow it */
 } OperandKind;
 
 /* Addressing modes of an OPND_MEMORY instruction, indexing Opcode.mem. */
@@ -45,8 +51,9 @@ typedef struct Opcode {
     Cpu cpu;          /* the first CPU that has the instruction */
     OperandKind kind;
     uint8_t imm_size; /* OPND_MEMORY with MEM_IMM: operand bytes (1, 2 or 4) */
-    uint16_t base;    /* every kind except OPND_MEMORY */
-    uint16_t mem[MEM_MODE_COUNT]; /* OPND_MEMORY; OPCODE_NONE if absent */
+    uint16_t base;    /* every kind except OPND_MEMORY and OPND_IMM_MEMORY */
+    uint16_t mem[MEM_MODE_COUNT]; /* OPND_MEMORY, OPND_IMM_MEMORY;
+                                     OPCODE_NONE if absent */
 } Opcode;
 
 /*

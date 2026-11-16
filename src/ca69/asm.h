@@ -52,6 +52,7 @@ typedef struct AsmStmt {
 typedef enum OperandSize {
     OSIZE_BYTE,    /* 8 bits: -128 to 255 */
     OSIZE_WORD,    /* 16 bits: -32768 to 65535 */
+    OSIZE_LONG,    /* 32 bits: any value */
     OSIZE_DIRECT,  /* low byte of a 16-bit address in the direct page */
     OSIZE_SBYTE,   /* signed 8-bit offset: -128 to 127 */
     OSIZE_OFFSET5, /* signed 5-bit offset, -16 to 15, stored in the low 5

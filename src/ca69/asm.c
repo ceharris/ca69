@@ -165,6 +165,8 @@ static int operand_bytes(OperandSize size)
     case OSIZE_WORD:
     case OSIZE_REL16:
         return 2;
+    case OSIZE_LONG:
+        return 4;
     case OSIZE_OFFSET5:
         return 0;
     default:
@@ -191,6 +193,10 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
                           uint32_t base, const SrcPos *pos)
 {
     switch (size) {
+    case OSIZE_LONG:
+        for (int i = 0; i < 4; i++)
+            a->code[offset + (size_t)i] = (uint8_t)(((uint32_t)value >> (24 - 8 * i)) & 0xFF);
+        return true;
     case OSIZE_SBYTE:
         if (value < -128 || value > 127) {
             diag_error(pos, "offset %ld doesn't fit in 8 bits (-128 to 127)", (long)value);
@@ -358,6 +364,16 @@ static bool instruction(Asm *a)
     return insn_assemble(a, op);
 }
 
+/*
+ * Whether `t` names an instruction of the selected CPU. As in ca65, other
+ * CPUs' mnemonics (e.g. the 6309's `addr` on a 6809) can be symbol names.
+ */
+static bool is_mnemonic(Asm *a, const Token *t)
+{
+    const Opcode *op = opcode_find(strpool_str(&a->pool, t->str));
+    return op && op->cpu <= a->opt.cpu;
+}
+
 /* One line; the current token is its first. */
 static void statement(Asm *a)
 {
@@ -366,7 +382,7 @@ static void statement(Asm *a)
     Token first = *asm_cur(a);
     bool ok = true;
 
-    if (first.kind == TOK_IDENT && !opcode_find(strpool_str(&a->pool, first.str))) {
+    if (first.kind == TOK_IDENT && !is_mnemonic(a, &first)) {
         TokenKind next = asm_peek(a)->kind;
         if (next == TOK_COLON) {
             define_label(a, &first);
