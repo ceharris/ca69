@@ -261,6 +261,17 @@ How it works (milestone 1, task 7; `asm.c`):
   in about 1 program in 200. Decided in review of #10: accept this, with
   no shrink pass (which would need a guard against sizes oscillating); a
   forced `<` gives the short form where it matters.
+- A shrink pass remains possible later. Sizable instructions keep every
+  form and their expression until the code is placed, and nothing keeps
+  values that layout can still change, so it would be confined to
+  `layout()`: after the growth loop gives a correct layout, save each
+  sizable instruction's length, try smaller forms that fit, run growth
+  again, and keep the result only if it is consistent and smaller
+  (otherwise restore the saved lengths). To keep this possible, nothing
+  may act on layout-dependent values during a pass (no `.if` or `.res`
+  on them, as already decided), and termination must not rely on
+  anything but sizable instructions only growing (alignment padding
+  can already shrink).
 - Running past $FFFF because instructions grew is reported after layout,
   at the first statement that crosses it.
 
