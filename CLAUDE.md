@@ -83,17 +83,22 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   evaluation (`expr`), object files (`objfile`).
 - `src/ca69/` — the assembler. Everything but `main.c` is in the `ca69asm`
   library so unit tests can link it: `scanner` (tokens), `tokreader` (token
-  stream with lookahead), `exprparse` (expression parser), `symtab` (symbol table), `asm`
-  (statements, segments, fragments and layout, fixups), `insn` (instruction
-  operands and encoding), `directive` (directives).
+  stream with lookahead), `exprparse` (expression parser), `symtab` (symbol
+  table), `asm` (statements, segments, fragments and layout, fixups), `insn`
+  (instruction operands and encoding), `directive` (directives), `objout`
+  (the object file for an assembled source).
   `ca69 --dump-tokens file` prints the token stream and
   `ca69 --dump-code file` the segment, offset and bytes of each statement
   (`..` for bytes the linker fills in).
 - `src/ld69/` — the linker executable.
+- `src/od69/` — the object file dumper (`od69 file.o...`).
 - `tests/support/` — unit-test macros (`test.h`) and the golden-file reader.
 - `tests/unit/` — one executable per `test_*.c`, registered in
   `tests/CMakeLists.txt` with `ca69_unit_test(name [LIBS ...] [ARGS ...])`.
-- `tests/data/` — input files for command-line tests.
+- `tests/data/` — input files and expected output for command-line tests.
+  Tests that compare output use `ca69_output_test` (`tests/CMakeLists.txt`),
+  which runs `tests/run_and_compare.cmake` on copies of the sources in the
+  build tree.
 - `tests/golden/` — golden instruction-encoding files; format in its README.
   `test_encoding` compares ca69 with the files listed in
   `CA69_ENCODING_FILES` (`tests/CMakeLists.txt`).
