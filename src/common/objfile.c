@@ -61,6 +61,7 @@ void obj_free(ObjFile *obj)
         for (size_t j = 0; j < s->nfixups; j++)
             expr_free(s->fixups[j].expr);
         free(s->fixups);
+        free(s->runs);
         free(s->data);
     }
     free(obj->segs);
@@ -82,16 +83,44 @@ static size_t add_segment(ObjFile *obj, StrId name, ObjAddrSize addrsize, uint32
     s->addrsize = addrsize;
     s->align = align;
     s->size = size;
-    s->data = xmalloc(size ? size : 1);
-    if (size)
-        memcpy(s->data, data, size);
-    return obj->nsegs++;
+    s->data = xcalloc(size ? size : 1, 1);
+    size_t seg = obj->nsegs++;
+    if (data)
+        obj_add_run(obj, seg, 0, data, size);
+    return seg;
 }
 
 size_t obj_add_segment(ObjFile *obj, const char *name, ObjAddrSize addrsize, uint32_t align,
                        const uint8_t *data, uint32_t size)
 {
     return add_segment(obj, strpool_intern(&obj->pool, name), addrsize, align, data, size);
+}
+
+void obj_add_run(ObjFile *obj, size_t seg, uint32_t offset, const uint8_t *data, uint32_t len)
+{
+    ObjSegment *s = &obj->segs[seg];
+    if (len == 0)
+        return;
+    memcpy(s->data + offset, data, len);
+    ObjRun *last = s->nruns ? &s->runs[s->nruns - 1] : NULL;
+    if (last && last->offset + last->len == offset) {
+        last->len += len;
+        return;
+    }
+    s->runs = xgrow(s->runs, &s->runs_cap, s->nruns + 1, sizeof *s->runs);
+    s->runs[s->nruns].offset = offset;
+    s->runs[s->nruns].len = len;
+    s->nruns++;
+}
+
+bool obj_initialized(const ObjSegment *s, uint32_t offset, uint32_t len)
+{
+    for (size_t i = 0; i < s->nruns; i++) {
+        const ObjRun *r = &s->runs[i];
+        if (offset >= r->offset && (uint64_t)offset + len <= (uint64_t)r->offset + r->len)
+            return true;
+    }
+    return false;
 }
 
 void obj_add_fixup(ObjFile *obj, size_t seg, uint32_t offset, ObjFixupKind kind, Expr *expr,
@@ -275,7 +304,13 @@ static void encode_segments(Encoder *e, StrBuf *out)
         put_u16(out, 0);
         put_u32(out, s->align);
         put_u32(out, s->size);
-        sb_appendn(out, (const char *)s->data, s->size);
+        put_u32(out, (uint32_t)s->nruns);
+        for (size_t j = 0; j < s->nruns; j++) {
+            const ObjRun *r = &s->runs[j];
+            put_u32(out, r->offset);
+            put_u32(out, r->len);
+            sb_appendn(out, (const char *)s->data + r->offset, r->len);
+        }
         put_u32(out, (uint32_t)s->nfixups);
         for (size_t j = 0; j < s->nfixups; j++) {
             const ObjFixup *f = &s->fixups[j];
@@ -626,9 +661,9 @@ static void decode_fixups(Decoder *d, size_t seg)
             bad(d, "fixup kind %u is unknown", kind);
             return;
         }
-        if ((uint64_t)offset + obj_fixup_width((ObjFixupKind)kind) > s->size) {
-            bad(d, "a fixup at offset %lu is outside segment '%s'", (unsigned long)offset,
-                strpool_str(&d->obj->pool, s->name));
+        if (!obj_initialized(s, offset, obj_fixup_width((ObjFixupKind)kind))) {
+            bad(d, "a fixup at offset %lu is outside the initialized bytes of segment '%s'",
+                (unsigned long)offset, strpool_str(&d->obj->pool, s->name));
             return;
         }
         Expr *e = get_expr(d, &pos, 1);
@@ -638,10 +673,43 @@ static void decode_fixups(Decoder *d, size_t seg)
     }
 }
 
+/* The initialized bytes of segment `seg`. */
+static void decode_runs(Decoder *d, size_t seg)
+{
+    ObjSegment *s = &d->obj->segs[seg];
+    const char *name = strpool_str(&d->obj->pool, s->name);
+    uint32_t n = get_count(d, 9);
+    uint32_t end = 0; /* of the last run */
+    for (uint32_t i = 0; i < n && !d->failed; i++) {
+        uint32_t offset = get_u32(d);
+        uint32_t len = get_u32(d);
+        if (d->failed)
+            return;
+        if (len == 0) {
+            bad(d, "segment '%s' has an empty run of bytes", name);
+            return;
+        }
+        if (offset < end) {
+            bad(d, "the runs of bytes in segment '%s' are out of order or overlap", name);
+            return;
+        }
+        if ((uint64_t)offset + len > s->size) {
+            bad(d, "a run of bytes at offset %lu is outside segment '%s'", (unsigned long)offset,
+                name);
+            return;
+        }
+        if (!have(d, len))
+            return;
+        obj_add_run(d->obj, seg, offset, d->p, len);
+        d->p += len;
+        end = offset + len;
+    }
+}
+
 static void decode_segments(Decoder *d)
 {
     ObjFile *obj = d->obj;
-    uint32_t n = get_count(d, 20);
+    uint32_t n = get_count(d, 24);
     d->nsegs = n;
     for (uint32_t i = 0; i < n && !d->failed; i++) {
         StrId name = get_name(d, "a segment");
@@ -672,10 +740,8 @@ static void decode_segments(Decoder *d)
             bad(d, "segment '%s' is larger than 64K", s);
             return;
         }
-        if (!have(d, len))
-            return;
-        size_t seg = add_segment(obj, name, size, align, d->p, len);
-        d->p += len;
+        size_t seg = add_segment(obj, name, size, align, NULL, len);
+        decode_runs(d, seg);
         decode_fixups(d, seg);
     }
 }

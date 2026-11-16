@@ -5,8 +5,9 @@
  * Object files: an in-memory model, and its encoding (docs/OBJECT.md).
  *
  * An object holds the segments of one assembled source file (their bytes,
- * and fixups for the values the linker fills in), the symbols it imports,
- * and the symbols it exports with their values.
+ * which may be uninitialized, and fixups for the values the linker fills
+ * in), the symbols it imports, and the symbols it exports with their
+ * values.
  *
  * Expressions are ordinary Expr trees (common/expr.h) whose leaves are
  * constants, imports (EXPR_SYMBOL, `sym` an index into `imports`) and
@@ -55,13 +56,23 @@ typedef struct ObjFixup {
     Expr *expr;        /* owned */
 } ObjFixup;
 
+/* `len` initialized bytes of a segment, from `offset`. */
+typedef struct ObjRun {
+    uint32_t offset;
+    uint32_t len;      /* never 0 */
+} ObjRun;
+
 typedef struct ObjSegment {
     StrId name;        /* in ObjFile.pool */
     ObjAddrSize addrsize;
     uint32_t align;    /* a power of two */
-    uint8_t *data;     /* `size` bytes; owned */
+    uint8_t *data;     /* `size` bytes, 0 where uninitialized; owned */
     uint32_t size;
-    ObjFixup *fixups;
+    ObjRun *runs;      /* the initialized bytes: in order, neither
+                          overlapping nor adjacent */
+    size_t nruns;
+    size_t runs_cap;
+    ObjFixup *fixups;  /* each in a run */
     size_t nfixups;
     size_t fixups_cap;
 } ObjSegment;
@@ -95,9 +106,24 @@ typedef struct ObjFile {
 void obj_init(ObjFile *obj);
 void obj_free(ObjFile *obj);
 
-/* Add a segment with a copy of `size` bytes of `data`; returns its index. */
+/*
+ * Add a segment of `size` bytes; returns its index. With `data`, they are
+ * a copy of it, all initialized; with NULL, all are uninitialized, and
+ * obj_add_run gives some of them values.
+ */
 size_t obj_add_segment(ObjFile *obj, const char *name, ObjAddrSize addrsize, uint32_t align,
                        const uint8_t *data, uint32_t size);
+
+/*
+ * Initialize `len` bytes of segment `seg` from `offset` with a copy of
+ * `data`. Runs are added in order: `offset` is at or after the end of the
+ * last run (one that starts there extends it), and the bytes lie within
+ * the segment. Nothing happens if `len` is 0.
+ */
+void obj_add_run(ObjFile *obj, size_t seg, uint32_t offset, const uint8_t *data, uint32_t len);
+
+/* Whether the `len` bytes of `s` from `offset` are all initialized. */
+bool obj_initialized(const ObjSegment *s, uint32_t offset, uint32_t len);
 
 /* Add a fixup to segment `seg`; takes ownership of `expr`. */
 void obj_add_fixup(ObjFile *obj, size_t seg, uint32_t offset, ObjFixupKind kind, Expr *expr,
@@ -133,7 +159,8 @@ bool obj_decode(ObjFile *obj, const char *name, const uint8_t *data, size_t len)
 
 /*
  * Append a readable description of an object (what od69 prints): one line
- * per segment, row of bytes, fixup, import and export. Expressions are in
+ * per segment, row of bytes, range of uninitialized bytes, fixup, import
+ * and export. Expressions are in
  * prefix form, with imports by name and segments as [NAME].
  */
 void obj_print(StrBuf *out, const ObjFile *obj);
