@@ -228,9 +228,12 @@ bool objout_build(Asm *a, ObjFile *obj)
             b.failed = true;
             break;
         }
-        b.seg_of[i] = 1 + (uint32_t)obj_add_segment(obj, strpool_str(&a->pool, sg->name),
-                                                    OBJ_ADDR_ABSOLUTE, 1, sg->code,
-                                                    (uint32_t)sg->ncode);
+        size_t seg = obj_add_segment(obj, strpool_str(&a->pool, sg->name), OBJ_ADDR_ABSOLUTE,
+                                     sg->align, NULL, (uint32_t)sg->ncode);
+        for (size_t j = 0; j < sg->nruns; j++)
+            obj_add_run(obj, seg, (uint32_t)sg->runs[j].offset, sg->code + sg->runs[j].offset,
+                        (uint32_t)sg->runs[j].len);
+        b.seg_of[i] = 1 + (uint32_t)seg;
     }
     for (size_t i = 0; i < b.nimports && !b.failed; i++) {
         const Symbol *s = symtab_get(&a->syms, b.imports[i]);

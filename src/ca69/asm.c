@@ -39,12 +39,36 @@ static void push_frag(AsmSegment *sg)
     sg->cur_frag = sg->nfrags++;
 }
 
-/* Record the length of the current fragment, if its bytes are fixed. */
+/* Record the length of the current fragment, if it holds code as it is assembled. */
 static void close_frag(AsmSegment *sg)
 {
     Frag *f = &sg->frags[sg->cur_frag];
-    if (!f->sizable)
+    if (f->kind == FRAG_CODE)
         f->len = sg->ncode - f->offset;
+}
+
+/*
+ * Add a fragment of another kind than FRAG_CODE, `len` bytes long for
+ * now, followed by a new FRAG_CODE fragment for the bytes after it.
+ * Returns its index.
+ */
+static size_t add_frag(AsmSegment *sg, FragKind kind, size_t len)
+{
+    close_frag(sg);
+    push_frag(sg);
+    size_t i = sg->cur_frag;
+    sg->frags[i].kind = kind;
+    sg->frags[i].len = len;
+    sg->pc += (uint32_t)len;
+    push_frag(sg);
+    return i;
+}
+
+/* Whether a fragment's bytes are initialized. */
+static bool frag_initialized(const Frag *f)
+{
+    return f->kind == FRAG_CODE || f->kind == FRAG_SIZABLE ||
+           (f->kind == FRAG_ALIGN && f->fill >= 0);
 }
 
 /* Add a segment; returns its index. */
@@ -56,6 +80,7 @@ static size_t add_segment(Asm *a, StrId name, bool absolute, uint16_t org)
     sg->name = name;
     sg->absolute = absolute;
     sg->org = org;
+    sg->align = 1;
     if (!absolute)
         sg->base = symtab_add_segment(&a->syms, name);
     sg->pc = origin(sg);
@@ -95,6 +120,7 @@ void asm_free(Asm *a)
         }
         free(sg->fixups);
         free(sg->frags);
+        free(sg->runs);
         free(sg->code);
     }
     free(a->segs);
@@ -152,12 +178,12 @@ static void skip_line(Asm *a)
 
 /*
  * Whether the current segment's pc and a->stmt_pc are real addresses:
- * true until the segment's first sizable instruction, whose size isn't
- * known until layout, and after layout.
+ * true until the segment's first fragment whose length isn't known until
+ * layout, and after layout.
  */
 static bool addresses_known(Asm *a)
 {
-    return cur_seg(a)->nsizable == 0 || a->laid_out;
+    return cur_seg(a)->nvariable == 0 || a->laid_out;
 }
 
 /*
@@ -508,6 +534,16 @@ bool asm_linked_byte(const Asm *a, size_t seg, size_t offset)
     return false;
 }
 
+bool asm_initialized_byte(const Asm *a, size_t seg, size_t offset)
+{
+    const AsmSegment *sg = &a->segs[seg];
+    for (size_t i = 0; i < sg->nruns; i++) {
+        if (offset >= sg->runs[i].offset && offset - sg->runs[i].offset < sg->runs[i].len)
+            return true;
+    }
+    return false;
+}
+
 /* ---- Sizable instructions and layout ---- */
 
 static size_t form_len(const Sizable *s, const AsmForm *f)
@@ -603,15 +639,45 @@ void asm_emit_sizable(Asm *a, const AsmForm *forms, int nforms, Expr *imm,
         emit_form(a, &s, choose_form(a, &s, &v, sg->pc, 0));
         return;
     }
-    close_frag(sg);
-    push_frag(sg);
-    Frag *f = &sg->frags[sg->cur_frag];
-    f->sizable = true;
-    f->sz = s;
-    f->len = form_len(&s, &s.forms[0]);
-    sg->pc += (uint32_t)f->len;
-    sg->nsizable++;
-    push_frag(sg);
+    size_t i = add_frag(sg, FRAG_SIZABLE, form_len(&s, &s.forms[0]));
+    sg->frags[i].sz = s;
+    sg->nvariable++;
+}
+
+void asm_reserve(Asm *a, uint32_t count, int fill, const SrcPos *pos)
+{
+    AsmSegment *sg = cur_seg(a);
+    if (count == 0)
+        return;
+    if ((uint64_t)sg->pc + count > 0x10000)
+        overflow(a, sg, pos);
+    if (fill < 0) {
+        add_frag(sg, FRAG_SPACE, count);
+        return;
+    }
+    for (uint32_t i = 0; i < count; i++)
+        asm_emit_byte(a, (uint8_t)fill);
+}
+
+/* The padding from `addr` to a multiple of `align` (a power of two). */
+static uint32_t padding(uint32_t addr, uint32_t align)
+{
+    return (align - (addr & (align - 1))) & (align - 1);
+}
+
+void asm_align(Asm *a, uint32_t align, int fill, const SrcPos *pos)
+{
+    AsmSegment *sg = cur_seg(a);
+    if (align > sg->align)
+        sg->align = align;
+    if (addresses_known(a)) {
+        asm_reserve(a, padding(sg->pc, align), fill, pos);
+        return;
+    }
+    size_t i = add_frag(sg, FRAG_ALIGN, 0);
+    sg->frags[i].align = align;
+    sg->frags[i].fill = fill;
+    sg->nvariable++;
 }
 
 /*
@@ -624,8 +690,11 @@ static void assign_addresses(Asm *a)
         AsmSegment *sg = &a->segs[i];
         uint32_t addr = origin(sg);
         for (size_t j = 0; j < sg->nfrags; j++) {
-            sg->frags[j].addr = addr;
-            addr += (uint32_t)sg->frags[j].len;
+            Frag *f = &sg->frags[j];
+            f->addr = addr;
+            if (f->kind == FRAG_ALIGN)
+                f->len = padding(addr, f->align);
+            addr += (uint32_t)f->len;
         }
     }
     for (size_t i = 0; i < a->syms.count; i++) {
@@ -657,9 +726,10 @@ static bool relax(Asm *a, const AsmSegment *sg, Frag *f)
 
 /*
  * Lay out the code. Each sizable instruction starts at its smallest form;
- * any whose operand doesn't fit is enlarged, and the addresses are worked
- * out again, until nothing changes. Sizes only grow, so this ends. Then
- * every label's address is final.
+ * any whose operand doesn't fit is enlarged, and the addresses (and with
+ * them alignment padding) are worked out again, until nothing changes.
+ * Instructions only grow, so this ends. Then every label's address is
+ * final.
  *
  * Each segment has its own addresses, but they are laid out together: a
  * constant used by an instruction in one segment may depend on the sizes
@@ -676,7 +746,7 @@ static void layout(Asm *a)
         for (size_t i = 0; i < a->nsegs; i++) {
             AsmSegment *sg = &a->segs[i];
             for (size_t j = 0; j < sg->nfrags; j++) {
-                if (sg->frags[j].sizable && relax(a, sg, &sg->frags[j]))
+                if (sg->frags[j].kind == FRAG_SIZABLE && relax(a, sg, &sg->frags[j]))
                     grew = true;
             }
         }
@@ -693,32 +763,60 @@ static void layout(Asm *a)
     a->laid_out = true;
 }
 
-/* After layout: encode a segment's sizable instructions, and put its bytes in address order. */
+/* Add `len` initialized bytes at `offset` to a segment's runs. */
+static void add_run(AsmSegment *sg, size_t offset, size_t len)
+{
+    if (len == 0)
+        return;
+    AsmRun *last = sg->nruns ? &sg->runs[sg->nruns - 1] : NULL;
+    if (last && last->offset + last->len == offset) {
+        last->len += len;
+        return;
+    }
+    sg->runs = xgrow(sg->runs, &sg->runs_cap, sg->nruns + 1, sizeof *sg->runs);
+    sg->runs[sg->nruns].offset = offset;
+    sg->runs[sg->nruns].len = len;
+    sg->nruns++;
+}
+
+/*
+ * After layout: encode a segment's sizable instructions and filled
+ * alignment padding, put its bytes in address order (uninitialized ones
+ * 0), and list its runs of initialized bytes.
+ */
 static void place_segment(Asm *a, size_t seg)
 {
     a->cur_seg = seg;
     AsmSegment *sg = &a->segs[seg];
     for (size_t i = 0; i < sg->nfrags; i++) {
         Frag *f = &sg->frags[i];
-        if (!f->sizable)
+        if (f->kind != FRAG_SIZABLE && !(f->kind == FRAG_ALIGN && f->fill >= 0))
             continue;
         sg->cur_frag = i;
         sg->pc = f->addr;
+        f->offset = sg->ncode;
+        if (f->kind == FRAG_ALIGN) {
+            for (size_t j = 0; j < f->len; j++)
+                asm_emit_byte(a, (uint8_t)f->fill);
+            continue;
+        }
         int32_t v;
         bool known = eval_sizable(a, sg, &f->sz, &v) == EVAL_OK;
         int form = choose_form(a, &f->sz, known ? &v : NULL, f->addr, f->len);
-        f->offset = sg->ncode;
         emit_form(a, &f->sz, form);
     }
 
     const Frag *last = &sg->frags[sg->nfrags - 1];
     uint32_t end = last->addr + (uint32_t)last->len;
     size_t size = end - origin(sg);
-    uint8_t *code = xmalloc(size ? size : 1);
+    uint8_t *code = xcalloc(size ? size : 1, 1);
     for (size_t i = 0; i < sg->nfrags; i++) {
         Frag *f = &sg->frags[i];
+        if (!frag_initialized(f))
+            continue;
         if (f->len) /* sg->code is NULL if nothing was emitted */
             memcpy(code + (f->addr - origin(sg)), sg->code + f->offset, f->len);
+        add_run(sg, f->addr - origin(sg), f->len);
     }
     for (size_t i = 0; i < sg->nfixups; i++) {
         Fixup *x = &sg->fixups[i];
@@ -744,10 +842,10 @@ static void place_code(Asm *a)
         AsmSegment *sg = &a->segs[st->seg];
         const Frag *f = &sg->frags[st->frag];
         uint32_t addr = f->addr;
-        if (f->sizable)
-            st->len = f->len;
-        else
+        if (f->kind == FRAG_CODE)
             addr += (uint32_t)(st->offset - f->offset);
+        else
+            st->len = f->len;
         if (addr + st->len > 0x10000)
             overflow(a, sg, &st->pos);
         st->addr = (uint16_t)addr;
@@ -894,7 +992,7 @@ static void statement(Asm *a)
         s->pos = first.pos;
         s->seg = seg;
         if (sg->nfrags > nfrags) {
-            s->frag = nfrags; /* a sizable instruction */
+            s->frag = nfrags; /* a sizable instruction, or reserved space */
         } else {
             s->frag = sg->cur_frag;
             s->offset = start;

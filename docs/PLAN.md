@@ -318,6 +318,14 @@ How it works (milestone 1, task 7; `asm.c`):
   can already shrink).
 - Running past $FFFF because instructions grew is reported after layout,
   at the first statement that crosses it.
+- `.align` whose address isn't known when it is read (after a sizable
+  instruction) is a fragment too; each pass of layout works out its
+  padding from its address (milestone 3, task 2). The padding can
+  shrink as instructions before it grow, which doesn't affect
+  termination: only instructions growing makes layout repeat. `.res`
+  with a count known when it is read has a fixed length, so it is a
+  fragment only when uninitialized (its bytes aren't in the code).
+  After layout, each segment lists its runs of initialized bytes.
 
 ### Statements and operand values
 
@@ -591,14 +599,17 @@ read LWOBJ16 as an additional input format without constraining ours.
 zeros where fixups go) plus a list of fixups (offset, kind, expression,
 source position), not ld65's stream of literal/expression/fill
 fragments. Easier to write, dump and apply. A segment also records its
-name, alignment (1 until `.align` exists) and address size (absolute
-until direct segments exist).
+name, alignment (the largest `.align` in it, or 1) and address size
+(absolute until direct segments exist).
 
 Decided in review of #19: segments carry uninitialized space (`.res`
 and `.align` padding without a fill value). A segment is its size plus
 a list of initialized runs (offset, bytes); bytes in no run are
 uninitialized, and fixups lie in runs. Objects stay small however much
-`.res` there is. ca65 does the same with fill fragments.
+`.res` there is. ca65 does the same with fill fragments. Adjacent runs
+are joined when they are added, so `od69` shows each stretch of
+initialized bytes once, and uninitialized ranges as `XXXX-YYYY:
+uninitialized` (milestone 3, task 2).
 
 **Fixup kinds.** The linker knows only where a value goes and what
 range it accepts:
@@ -728,9 +739,9 @@ SEGMENTS {
 - `MEMORY`: `start`, `size`, `file` (a string, or `%O` for `-o`'s
   name; `""` for no output), `fill`, `fillval`, `type` (accepted, `ro`
   or `rw`).
-- `SEGMENTS`: `load`, `type` (`ro`, `rw`; `bss` in milestone 3, and
-  no direct type: see "Direct page segments"), `align`, `start`,
-  `optional`, `define`.
+- `SEGMENTS`: `load`, `type` (`ro`, `rw` or `bss` (milestone 3, task
+  2), and no direct type: see "Direct page segments"), `align`,
+  `start`, `optional`, `define`.
 - Values are numbers (`$hex`, `%binary`, decimal) and names only;
   expressions and the `SYMBOLS` section come later, as do `run` (copying
   from ROM to RAM), `offset`, `align_load`, `bank`, `FILES` (output
@@ -752,9 +763,9 @@ How the config is read (milestone 2, task 5; `src/ld69/config.c`):
   output file, as with `%O`.
 - Parsing stops at the first syntax error. Everything else (values out
   of range, a missing or repeated attribute, an unknown load area, a
-  name defined twice, an ld65 section, attribute or `bss` type not
-  supported yet) is reported and parsing goes on, so one run shows every
-  such problem.
+  name defined twice, an ld65 section or attribute not supported yet)
+  is reported and parsing goes on, so one run shows every such
+  problem.
 - Whether a segment's `start` lies in its area, and the interaction of
   `start` with `align`, are placement checks (task 6).
 
@@ -1023,8 +1034,9 @@ Notes for resuming:
 - `ca69 file` assembles relocatable code and writes `file.o` (or `-o
   name`); `od69 file.o` prints it. `--dump-code` shows each statement's
   segment, offset and bytes instead, with `..` for bytes the linker
-  fills in. The directives are `.segment`, `.import`, `.export`
-  and the data directives (milestone 3, task 1): CPU, an absolute origin for `CODE` and the direct page are
+  fills in, and `(N bytes uninitialized)` for reserved space. The
+  directives are `.segment`, `.import`, `.export`, the data directives
+  (milestone 3, task 1) and `.res`/`.align` (task 2): CPU, an absolute origin for `CODE` and the direct page are
   `AsmOptions` fields; the golden tests and most unit tests use absolute
   code, set from `@cpu`, `@org` and `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the

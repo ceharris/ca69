@@ -78,6 +78,11 @@ add_test(NAME ca69_dump_code
     COMMAND ca69 --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/basic.s)
 set_tests_properties(ca69_dump_code PROPERTIES
     PASS_REGULAR_EXPRESSION "^3: CODE 0000 86 12\r?\n4: CODE 0002 96 34\r?\n5: CODE 0004 be \\.\\. \\.\\.\r?\n6: CODE 0007 10 3f\r?\n7: CODE 0009 12\r?\n$")
+# ... and the length of reserved space, which has no bytes to print.
+add_test(NAME ca69_dump_code_reserved
+    COMMAND ca69 --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/link/reserve.s)
+set_tests_properties(ca69_dump_code_reserved PROPERTIES
+    PASS_REGULAR_EXPRESSION "\n18: DATA 0000 \\(3 bytes uninitialized\\)\r?\n19: DATA 0003 \\.\\. ")
 add_test(NAME ca69_assembly_error COMMAND ca69 ${CMAKE_CURRENT_SOURCE_DIR}/data/error.s)
 set_tests_properties(ca69_assembly_error PROPERTIES
     PASS_REGULAR_EXPRESSION "error.s:2:14: error: value 256 doesn't fit in 8 bits")
@@ -131,7 +136,7 @@ ca69_output_test(od69_two_files od69-two.out
 # ld69 links objects into raw binary images (tests/link/*.bin, checked by
 # hand and against lwasm).
 set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
-foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg)
+foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg reserve.s reserve.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -167,6 +172,12 @@ ld69_link_test(ld69_link_data
     THEN $<TARGET_FILE:ca69> data.s
     THEN $<TARGET_FILE:ld69> --config data.cfg -o data.bin data.o
     THEN ${CMAKE_COMMAND} -E compare_files data.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/data.bin)
+# Reserved space, alignment and a bss segment.
+ld69_link_test(ld69_link_reserve
+    ${CMAKE_COMMAND} -E rm -f reserve.o reserve.bin
+    THEN $<TARGET_FILE:ca69> reserve.s
+    THEN $<TARGET_FILE:ld69> --config reserve.cfg -o reserve.bin reserve.o
+    THEN ${CMAKE_COMMAND} -E compare_files reserve.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/reserve.bin)
 # Nothing is written after an error: here, imports nothing exports.
 ld69_link_test(ld69_link_unresolved
     ${CMAKE_COMMAND} -E rm -f unresolved.bin

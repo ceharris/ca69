@@ -164,11 +164,89 @@ static bool dir_asciiz(Asm *a)
     return true;
 }
 
+/* ---- Reserved space ---- */
+
+/*
+ * An argument whose value must be a constant known when the line is
+ * read; false after reporting an error.
+ */
+static bool constant_arg(Asm *a, const char *what, int32_t *value)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    Expr *e = asm_parse_expr(a);
+    if (!e)
+        return false;
+    EvalStatus st = asm_eval(a, e, value);
+    expr_free(e);
+    if (st != EVAL_OK) {
+        diag_error(&pos, "%s must be a constant known at this point", what);
+        return false;
+    }
+    return true;
+}
+
+/* An optional fill value, 0 to 255, after a comma; -1 without one. */
+static bool fill_arg(Asm *a, int *fill)
+{
+    *fill = -1;
+    if (asm_cur(a)->kind != TOK_COMMA)
+        return true;
+    asm_advance(a);
+    SrcPos pos = asm_cur(a)->pos;
+    int32_t v;
+    if (!constant_arg(a, "the fill value", &v))
+        return false;
+    if (v < 0 || v > 255) {
+        diag_error(&pos, "the fill value must be from 0 to 255, not %ld", (long)v);
+        return false;
+    }
+    *fill = (int)v;
+    return true;
+}
+
+/* .res count[, fill]: `count` bytes, uninitialized without `fill` */
+static bool dir_res(Asm *a)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    int32_t count;
+    int fill;
+    if (!constant_arg(a, "the count", &count))
+        return false;
+    if (count < 0 || count > 0x10000) {
+        diag_error(&pos, "the count must be from 0 to 65536, not %ld", (long)count);
+        return false;
+    }
+    if (!fill_arg(a, &fill))
+        return false;
+    asm_reserve(a, (uint32_t)count, fill, &pos);
+    return true;
+}
+
+/* .align n[, fill]: pad to a multiple of n, a power of two */
+static bool dir_align(Asm *a)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    int32_t n;
+    int fill;
+    if (!constant_arg(a, "the alignment", &n))
+        return false;
+    if (n < 1 || n > 0x10000 || (n & (n - 1)) != 0) {
+        diag_error(&pos, "the alignment must be a power of two from 1 to $10000, not %ld",
+                   (long)n);
+        return false;
+    }
+    if (!fill_arg(a, &fill))
+        return false;
+    asm_align(a, (uint32_t)n, fill, &pos);
+    return true;
+}
+
 static const struct {
     const char *name; /* lower case */
     DirectiveFn fn;
 } directives[] = {
     { ".addr", dir_word },
+    { ".align", dir_align },
     { ".asciiz", dir_asciiz },
     { ".byt", dir_byte },
     { ".byte", dir_byte },
@@ -178,6 +256,7 @@ static const struct {
     { ".hibytes", dir_hibytes },
     { ".import", dir_import },
     { ".lobytes", dir_lobytes },
+    { ".res", dir_res },
     { ".segment", dir_segment },
     { ".word", dir_word },
 };
