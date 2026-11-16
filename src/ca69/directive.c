@@ -45,16 +45,16 @@ static bool valid_segment_name(const char *s)
 /* ---- Segments and symbols ---- */
 
 /*
- * An address size after a ':' (the current token): `direct` or
- * `absolute`, in any case.
+ * An address size after a ':' (the current token): `direct` (or `dp`) or
+ * `absolute` (or `abs`), in any case.
  */
 static bool size_attribute(Asm *a, SymAddrSize *size)
 {
     const Token *t = asm_cur(a);
     const char *name = t->kind == TOK_IDENT ? strpool_str(&a->pool, t->str) : "";
-    if (same_name(name, "direct")) {
+    if (same_name(name, "direct") || same_name(name, "dp")) {
         *size = SYM_SIZE_DIRECT;
-    } else if (same_name(name, "absolute")) {
+    } else if (same_name(name, "absolute") || same_name(name, "abs")) {
         *size = SYM_SIZE_ABSOLUTE;
     } else {
         asm_expected(a, "address size (direct or absolute)");

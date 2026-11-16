@@ -1058,6 +1058,11 @@ static void test_direct_symbols(void)
     CHECK_ASM_OPT(".import v: direct\nlda v", &r, "96 ..");
     CHECK_ASM_OPT(".import v: DIRECT, w\nlda v\nlda w", &r, "96 .. b6 .. ..");
     CHECK_ASM_OPT(".import v: absolute\nlda v", &r, "b6 .. ..");
+    CHECK_ASM_OPT(".import v: dp, w: DP, x: abs, y: ABS\nlda v\nlda w\nlda x\nlda y", &r,
+                  "96 .. 96 .. b6 .. .. b6 .. ..");
+    CHECK_ASM_OPT(".segment \"DP\": dp\nv: .res 1\n.segment \"CODE\"\nlda v", &r,
+                  "96 .. | DP: --");
+    CHECK_ASM_OPT(".segment \"DATA\": abs\n.segment \"DATA\": absolute", &r, " | DATA:");
     CHECK_ASM_OPT(".segment \"DP\": direct\nv: .res 1\n.segment \"CODE\"\nlda v", &r,
                   "96 .. | DP: --");
     CHECK_ASM_OPT("lda v\n.segment \"DP\": direct\nv: .res 1", &r, "96 .. | DP: --");

@@ -206,8 +206,9 @@ In `ca69` (milestone 3, task 8; checked with ca65 2.19; `symtab.c`,
   `.global` declare nothing; `.exportdp` and `.globaldp`, direct. A
   `name: direct` or `name: absolute` in any of these lists overrides the
   directive's default, as in ca65 (`.importdp m: absolute` is absolute).
-  The size names are case-insensitive; ca65's `zp`, `abs` and so on
-  aren't accepted. Declaring a symbol both sizes is an error naming
+  The size names are case-insensitive, with `dp` and `abs` as short
+  forms (review of #27); ca65's `zp`, `zeropage` and so on aren't
+  accepted. Declaring a symbol both sizes is an error naming
   both declarations.
 - An export's address size is the declared one, or else its value's
   (absolute if none). Exporting as direct a symbol whose value is
