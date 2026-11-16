@@ -1134,8 +1134,8 @@ and "Command lines"):
 | 4 | Input files and modes: a stack of input sources under the token reader; `.include`, `.incbin`, `-I`; `.setcpu`; `.feature lt_gt_bytes` and `--feature`. | merged (#23) |
 | 5 | Conditionals: `.if`, `.elseif`, `.else`, `.endif`, `.ifdef`, `.ifndef`, `.ifconst`; `.defined()`, `.const()`; `.error`, `.warning`, `.out`; `-D`. | merged (#24) |
 | 6 | Macros: `.macro`/`.endmacro`, parameters, `.local`, `.exitmacro`, `.paramcount`, `.ifblank`/`.ifnblank`/`.blank()`; an expansion is another input source, replaying stored tokens. | merged (#25) |
-| 7 | `.org` and `.reloc`: absolute regions inside a segment, written to object files; `AsmOptions.absolute` becomes an implicit `.org`. | next |
-| 8 | Address sizes in `ca69`: `.segment "NAME": direct`, `.importdp`, `.exportdp`, `.globaldp`, `.global`, `name: direct` in their lists, `.export name = expr`; direct addressing for direct symbols; address sizes written to objects. | — |
+| 7 | `.org` and `.reloc`: absolute regions inside a segment, written to object files; `AsmOptions.absolute` becomes an implicit `.org`. | merged (#26) |
+| 8 | Address sizes in `ca69`: `.segment "NAME": direct`, `.importdp`, `.exportdp`, `.globaldp`, `.global`, `name: direct` in their lists, `.export name = expr`; direct addressing for direct symbols; address sizes written to objects. | next |
 | 9 | Address sizes in `ld69`: the one-page rule for direct segments, consistent address sizes across objects, direct imports of absolute exports. | — |
 | 10 | Assertions: an assertions section in object files (`OBJECT.md`, `objfile`, `od69`); `.assert`; `ld69` checks assertions after placement. | — |
 | 11 | `.setdp`: both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references. The end-to-end Mk2 ROM test. Milestone 3 done. | — |
@@ -1180,7 +1180,7 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Next: milestone 3, task 7** (`.org` and `.reloc`).
+**Next: milestone 3, task 8** (address sizes in `ca69`).
 
 ## Open questions
 
