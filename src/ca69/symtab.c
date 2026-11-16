@@ -18,6 +18,8 @@ void symtab_free(SymTab *t)
         expr_free(t->syms[i].expr);
     free(t->syms);
     free(t->by_name);
+    free(t->local_by_name);
+    free(t->unnamed);
     memset(t, 0, sizeof *t);
 }
 
@@ -36,16 +38,22 @@ static uint32_t new_symbol(SymTab *t, StrId name)
     return (uint32_t)t->count;
 }
 
+/* Make a map from StrId to handle (`*map`, `*n` entries) hold `name`. */
+static void grow_map(uint32_t **map, size_t *n, StrId name)
+{
+    if (name < *n)
+        return;
+    size_t m = *n ? *n : 64;
+    while (m <= name)
+        m *= 2;
+    *map = xrealloc(*map, m * sizeof **map);
+    memset(*map + *n, 0, (m - *n) * sizeof **map);
+    *n = m;
+}
+
 static uint32_t add_symbol(SymTab *t, StrId name)
 {
-    if (name >= t->nby_name) {
-        size_t n = t->nby_name ? t->nby_name : 64;
-        while (n <= name)
-            n *= 2;
-        t->by_name = xrealloc(t->by_name, n * sizeof *t->by_name);
-        memset(t->by_name + t->nby_name, 0, (n - t->nby_name) * sizeof *t->by_name);
-        t->nby_name = n;
-    }
+    grow_map(&t->by_name, &t->nby_name, name);
     uint32_t handle = new_symbol(t, name);
     t->by_name[name] = handle;
     return handle;
@@ -74,13 +82,11 @@ const char *symtab_name(const SymTab *t, uint32_t handle)
     return strpool_str(t->pool, t->syms[handle - 1].name);
 }
 
-Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos)
+/* Define the symbol `h` as a label or constant, unless it is already defined. */
+static Symbol *define(SymTab *t, uint32_t h, SymKind kind, const SrcPos *pos)
 {
-    uint32_t h = symtab_find(t, name);
-    if (h == 0)
-        h = add_symbol(t, name);
     Symbol *s = symtab_get(t, h);
-    const char *n = strpool_str(t->pool, name);
+    const char *n = strpool_str(t->pool, s->name);
     if (s->kind == SYM_IMPORT) {
         diag_error(pos, "'%s' is imported, so it can't be defined here", n);
         diag_note(&s->def_pos, "'%s' was imported here", n);
@@ -94,6 +100,94 @@ Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos)
     s->kind = kind;
     s->def_pos = *pos;
     return s;
+}
+
+Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos)
+{
+    t->scope++; /* a new scope for cheap locals, even if this fails */
+    uint32_t h = symtab_find(t, name);
+    if (h == 0)
+        h = add_symbol(t, name);
+    return define(t, h, kind, pos);
+}
+
+/* The cheap local `name` in the current scope, created if need be; 0 if no scope. */
+static uint32_t local_symbol(SymTab *t, StrId name, const SrcPos *pos)
+{
+    if (t->scope == 0) {
+        diag_error(pos, "cheap local '%s' must come after a label or constant, which it "
+                   "belongs to", strpool_str(t->pool, name));
+        return 0;
+    }
+    grow_map(&t->local_by_name, &t->nlocal_by_name, name);
+    uint32_t h = t->local_by_name[name];
+    if (h == 0 || symtab_get(t, h)->scope != t->scope) {
+        h = new_symbol(t, name);
+        symtab_get(t, h)->scope = t->scope;
+        t->local_by_name[name] = h;
+    }
+    return h;
+}
+
+uint32_t symtab_ref_local(SymTab *t, StrId name, const SrcPos *pos)
+{
+    uint32_t h = local_symbol(t, name, pos);
+    if (h) {
+        Symbol *s = symtab_get(t, h);
+        if (s->ref_pos.line == 0)
+            s->ref_pos = *pos;
+    }
+    return h;
+}
+
+Symbol *symtab_define_local(SymTab *t, StrId name, SymKind kind, const SrcPos *pos)
+{
+    uint32_t h = local_symbol(t, name, pos);
+    return h ? define(t, h, kind, pos) : NULL;
+}
+
+/* Unnamed label `i` (0 for the first), created if need be. */
+static uint32_t unnamed_symbol(SymTab *t, size_t i)
+{
+    while (t->nunnamed <= i) {
+        uint32_t h = new_symbol(t, strpool_intern(t->pool, ":"));
+        symtab_get(t, h)->unnamed = true;
+        t->unnamed = xgrow(t->unnamed, &t->unnamed_cap, t->nunnamed + 1, sizeof *t->unnamed);
+        t->unnamed[t->nunnamed++] = h;
+    }
+    return t->unnamed[i];
+}
+
+uint32_t symtab_ref_unnamed(SymTab *t, int offset, const SrcPos *pos)
+{
+    size_t i;
+    if (offset < 0) {
+        size_t back = (size_t)-offset;
+        if (back > t->unnamed_defined) {
+            if (back == 1)
+                diag_error(pos, "there is no unnamed label before this reference");
+            else
+                diag_error(pos, "there aren't %lu unnamed labels before this reference",
+                           (unsigned long)back);
+            return 0;
+        }
+        i = t->unnamed_defined - back;
+    } else {
+        i = t->unnamed_defined + (size_t)offset - 1;
+    }
+    uint32_t h = unnamed_symbol(t, i);
+    Symbol *s = symtab_get(t, h);
+    if (s->ref_pos.line == 0) {
+        s->ref_pos = *pos;
+        s->unnamed_ref = offset;
+    }
+    return h;
+}
+
+Symbol *symtab_define_unnamed(SymTab *t, const SrcPos *pos)
+{
+    uint32_t h = unnamed_symbol(t, t->unnamed_defined++);
+    return define(t, h, SYM_LABEL, pos);
 }
 
 void symtab_import(SymTab *t, StrId name, const SrcPos *pos)
@@ -241,10 +335,19 @@ void symtab_check(SymTab *t)
         Symbol *s = &t->syms[i];
         if (s->kind != SYM_UNDEFINED)
             continue;
-        if (s->exported)
+        if (s->exported) {
             diag_error(&s->export_pos, "exported symbol '%s' is never defined",
                        strpool_str(t->pool, s->name));
-        else
+        } else if (s->unnamed) {
+            /* Labels that only fill the gap before one referred to have no reference. */
+            if (s->ref_pos.line == 0)
+                continue;
+            if (s->unnamed_ref == 1)
+                diag_error(&s->ref_pos, "there is no unnamed label after this reference");
+            else
+                diag_error(&s->ref_pos, "there aren't %d unnamed labels after this reference",
+                           s->unnamed_ref);
+        } else
             diag_error(&s->ref_pos, "undefined symbol '%s'", strpool_str(t->pool, s->name));
     }
     for (size_t i = 0; i < t->count; i++) {

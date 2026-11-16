@@ -260,9 +260,6 @@ static void test_statements(void)
     CHECK_ASM("foo", "error: unknown instruction 'foo'");
     CHECK_ASM("foo 1", "error: unknown instruction 'foo'");
     CHECK_ASM(".fcb 1", "error: unknown or unsupported directive '.fcb'");
-    CHECK_ASM("@local: nop", "error: cheap local labels are not supported yet");
-    CHECK_ASM(": nop", "error: unnamed labels are not supported yet");
-    CHECK_ASM("lda #@x", "error: cheap local labels are not supported yet");
     CHECK_ASM("123", "error: expected instruction, found integer 123");
     /* Not yet supported operand kinds. */
     /* Errors are reported once per line, and assembly continues. */
@@ -1226,6 +1223,59 @@ static void test_align(void)
     asm_free(&a);
 }
 
+static void test_cheap_locals(void)
+{
+    CHECK_ASM("g: nop\n@x: nop\nbra @x", "12 12 20 fd");
+    CHECK_ASM("g: bra @x\nnop\n@x: nop", "20 01 12 12");
+    /* Each label starts a new scope. */
+    CHECK_ASM("a: nop\n@x: nop\nb: nop\n@x: nop\nbra @x", "12 12 12 12 20 fd");
+    CHECK_ASM("a: bra @x\n@x: nop\nb: bra @x\nnop\n@x: nop", "20 00 12 20 01 12 12");
+    /* ... and so does a constant, but not an import. */
+    CHECK_ASM("g: bra @x\nc = 5\n@x: nop", "error: undefined symbol '@x'");
+    CHECK_INT_EQ(first_error_pos.line, 1);
+    CHECK_INT_EQ(errors, 1);
+    CHECK_ASM("g: bra @x\n.import f\n@x: nop", "20 00 12");
+    /* A cheap local can be a constant, which doesn't start a scope. */
+    CHECK_ASM("g:\n@x = 5\n@y: lda #@x\nbra @y", "86 05 20 fc");
+    /* A constant's expression is in the scope before it. */
+    CHECK_ASM("g:\n@x = 3\nc = @x\nlda #c", "86 03");
+    CHECK_ASM("g: lda fwd\n@x: bra @x\nfwd = $1234", "b6 12 34 20 fe");
+    /* Scopes don't depend on segments. */
+    CHECK_ASM("g: nop\n@x: nop\n.segment \"DATA\"\n.word @x", "12 12 | DATA: 00 01");
+    /* Unnamed labels don't start a scope. */
+    CHECK_ASM("g:\n@x: nop\n: nop\nbra @x", "12 12 20 fc");
+
+    CHECK_ASM("@x: nop", "error: cheap local '@x' must come after a label or constant, "
+                         "which it belongs to");
+    CHECK_ASM("lda #@x\ng:", "error: cheap local '@x' must come after a label or constant");
+    CHECK_ASM("g:\n@x: nop\n@x: nop", "error: '@x' is already defined");
+    CHECK_ASM("g:\n@x nop", "error: expected ':' or '=' after a cheap local");
+    CHECK_ASM("g:\n.export @x\n@x:", "error: cheap local '@x' can't be exported");
+    CHECK_ASM("g:\n.import f, @x", "error: cheap local '@x' can't be imported");
+}
+
+static void test_unnamed_labels(void)
+{
+    CHECK_ASM(": nop\nbra :-", "12 20 fd");
+    CHECK_ASM("bra :+\nnop\n: nop", "20 01 12 12");
+    /* ':-' includes a label on the same line. */
+    CHECK_ASM(": bra :-", "20 fe");
+    CHECK_ASM(": bra :+\n: bra :-\n: bra :--", "20 00 20 fe 20 fc");
+    CHECK_ASM("bra :++\n: nop\n: nop", "20 01 12 12");
+    CHECK_ASM(".word :+, :++, :+++\n:\n: nop\n:", "00 06 00 06 00 07 12");
+    CHECK_ASM(": lda fwd\nbra :-\nfwd = $1234", "b6 12 34 20 fb");
+
+    CHECK_ASM("bra :-", "error: there is no unnamed label before this reference");
+    CHECK_ASM(": nop\nbra :--", "error: there aren't 2 unnamed labels before this reference");
+    CHECK_ASM("nop\nbra :+", "error: there is no unnamed label after this reference");
+    CHECK_INT_EQ(first_error_pos.line, 2);
+    CHECK_ASM("bra :++\n: nop", "error: there aren't 2 unnamed labels after this reference");
+    CHECK_INT_EQ(errors, 1);
+    CHECK_ASM(".word :+, :++\n.word :+", "error: there is no unnamed label after this reference");
+    CHECK_INT_EQ(errors, 2);
+    CHECK_ASM(".export :+", "error: an unnamed label can't be exported");
+}
+
 int main(void)
 {
     diag_set_program("test_asm");
@@ -1259,6 +1309,8 @@ int main(void)
     RUN_TEST(test_data);
     RUN_TEST(test_reserve);
     RUN_TEST(test_align);
+    RUN_TEST(test_cheap_locals);
+    RUN_TEST(test_unnamed_labels);
     free(first_error);
     free(first_warning);
     return test_finish();

@@ -508,6 +508,22 @@ lwasm's placing `org` doesn't fit the ld65 model and was rejected.
   reference with no such label is an error at the reference.
 - Neither can be exported or imported.
 
+Details checked with ca65 2.19 in milestone 3, task 3:
+
+- A cheap local before the first label or constant is an error (ca65:
+  "No preceeding global symbol").
+- A cheap local can be a constant (`@x = 5`); that doesn't start a
+  scope. `.import` doesn't either. Scopes don't depend on segments.
+- A constant's expression is read before the constant is defined, so
+  `c = @x` refers to the `@x` of the scope before `c`. A label is
+  defined before the rest of its line, so `l: bra @x` refers to `l`'s
+  scope, and `: bra :-` branches to itself.
+- An undefined cheap local is reported as an undefined symbol at its
+  first reference, once the file has been read. A missing unnamed label
+  after a reference is reported then too; one before it, at once.
+- ca65's warning for an unnamed label that nothing refers to is left
+  out.
+
 **Conditionals.**
 
 - `.if expr` needs a constant known when the line is read; a symbol not
@@ -1036,7 +1052,8 @@ Notes for resuming:
   segment, offset and bytes instead, with `..` for bytes the linker
   fills in, and `(N bytes uninitialized)` for reserved space. The
   directives are `.segment`, `.import`, `.export`, the data directives
-  (milestone 3, task 1) and `.res`/`.align` (task 2): CPU, an absolute origin for `CODE` and the direct page are
+  (milestone 3, task 1) and `.res`/`.align` (task 2). Cheap locals
+  and unnamed labels work (task 3; `symtab.c`). CPU, an absolute origin for `CODE` and the direct page are
   `AsmOptions` fields; the golden tests and most unit tests use absolute
   code, set from `@cpu`, `@org` and `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the

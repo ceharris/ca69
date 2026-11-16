@@ -3,7 +3,13 @@
 
 /*
  * Symbol table: a single global scope of labels, `=` constants and imported
- * symbols (scopes, cheap locals and unnamed labels come with milestone 3).
+ * symbols (scopes come later), plus cheap locals and unnamed labels.
+ *
+ * A cheap local (`@name`) belongs to the ordinary symbol defined last (a
+ * label or `=` constant): each such definition starts a new scope for
+ * cheap locals, as in ca65, and a cheap local before the first one is an
+ * error. Unnamed labels (`:`) are numbered in the order they are defined;
+ * a reference counts forward or back from the point it is made.
  *
  * Symbols are referred to by handle (1, 2, ...), which is what expression
  * trees store. A reference to a name not defined yet creates an undefined
@@ -66,6 +72,11 @@ typedef struct Symbol {
     size_t frag;    /*   its fragment and offset (see asm.h) */
     size_t frag_offset;
     bool provisional; /* `value` is its address in the current layout pass */
+    uint32_t scope; /* a cheap local: the scope it belongs to (from 1); 0
+                       for any other symbol */
+    bool unnamed;   /* an unnamed label */
+    int unnamed_ref; /* an unnamed label: how its first reference counts
+                        (+2 for :++) */
 } Symbol;
 
 typedef struct SymTab {
@@ -77,6 +88,16 @@ typedef struct SymTab {
     size_t nby_name;
     uint32_t epoch;
     uint32_t provisional_uses; /* provisional values handed out so far */
+
+    uint32_t scope;           /* cheap locals' scope: the number of ordinary
+                                 symbols defined so far */
+    uint32_t *local_by_name;  /* StrId -> latest cheap local of that name */
+    size_t nlocal_by_name;
+    uint32_t *unnamed;        /* unnamed labels in order: the defined ones,
+                                 then any that forward references need */
+    size_t nunnamed;
+    size_t unnamed_cap;
+    size_t unnamed_defined;   /* how many have been defined */
 } SymTab;
 
 void symtab_init(SymTab *t, StrPool *pool);
@@ -101,6 +122,27 @@ const char *symtab_name(const SymTab *t, uint32_t handle);
  * error if the name is already defined.
  */
 Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos);
+
+/*
+ * A reference to the cheap local `name` (with its '@') in the current
+ * scope. Returns 0 after reporting an error if there is no scope yet.
+ */
+uint32_t symtab_ref_local(SymTab *t, StrId name, const SrcPos *pos);
+
+/* Define a cheap local in the current scope, as symtab_define does. */
+Symbol *symtab_define_local(SymTab *t, StrId name, SymKind kind, const SrcPos *pos);
+
+/*
+ * A reference to an unnamed label: `offset` +1 for the next one to be
+ * defined (`:+`), +2 for the one after (`:++`), -1 for the last one
+ * defined (`:-`), and so on. Returns 0 after reporting an error if there
+ * aren't that many before; symtab_check reports forward references with
+ * no label.
+ */
+uint32_t symtab_ref_unnamed(SymTab *t, int offset, const SrcPos *pos);
+
+/* Define the next unnamed label, a label with no value yet. */
+Symbol *symtab_define_unnamed(SymTab *t, const SrcPos *pos);
 
 /*
  * Import `name`, at `pos`. Importing a symbol twice is allowed; one that
