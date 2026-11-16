@@ -131,7 +131,7 @@ ca69_output_test(od69_two_files od69-two.out
 # ld69 links objects into raw binary images (tests/link/*.bin, checked by
 # hand and against lwasm).
 set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
-foreach(f one.s one.cfg small.cfg)
+foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -154,6 +154,19 @@ ld69_link_test(ld69_default_output
     THEN $<TARGET_FILE:ca69> -o default.o one.s
     THEN $<TARGET_FILE:ld69> --config one.cfg default.o
     THEN ${CMAKE_COMMAND} -E compare_files a.out ${CMAKE_CURRENT_SOURCE_DIR}/link/one.bin)
+# Two modules that import each other's symbols and the configuration's.
+ld69_link_test(ld69_link_two
+    ${CMAKE_COMMAND} -E rm -f two-main.o two-lib.o two.bin
+    THEN $<TARGET_FILE:ca69> two-main.s
+    THEN $<TARGET_FILE:ca69> two-lib.s
+    THEN $<TARGET_FILE:ld69> --config two.cfg -o two.bin two-main.o two-lib.o
+    THEN ${CMAKE_COMMAND} -E compare_files two.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/two.bin)
+# Nothing is written after an error: here, imports nothing exports.
+ld69_link_test(ld69_link_unresolved
+    ${CMAKE_COMMAND} -E rm -f unresolved.bin
+    THEN $<TARGET_FILE:ca69> -o unresolved.o two-main.s
+    THEN FAILS $<TARGET_FILE:ld69> --config two.cfg -o unresolved.bin unresolved.o
+    THEN FAILS ${CMAKE_COMMAND} -E cat unresolved.bin)
 # Nothing is written after an error.
 ld69_link_test(ld69_no_output_after_error
     ${CMAKE_COMMAND} -E rm -f small.bin

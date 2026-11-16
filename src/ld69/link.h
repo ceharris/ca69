@@ -18,8 +18,11 @@
  * Each memory area is then written to its file, as a raw binary image
  * starting at the area's start address.
  *
- * Imports are not linked yet (milestone 2, task 7): an object that
- * imports a symbol is an error.
+ * Symbols: each object's exports, and for each segment with `define =
+ * yes` __NAME_LOAD__ and __NAME_RUN__ (its address) and __NAME_SIZE__.
+ * Every import must name one of them, and no name may be defined twice.
+ * An export's value is computed when an expression first needs it, so
+ * it may depend on imports (but not on itself).
  */
 
 #include <stdbool.h>
@@ -34,6 +37,7 @@ typedef struct LinkObject {
     ObjFile obj;
     uint32_t *seg_addr; /* per object segment: where it is placed */
     size_t *seg_area;   /* per object segment: its memory area */
+    size_t *import_sym; /* per import: index into Linker.syms */
 } LinkObject;
 
 /* An object's part of a segment. */
@@ -58,6 +62,26 @@ typedef struct LinkArea {
                            otherwise up to the end of its last segment */
 } LinkArea;
 
+typedef enum LinkSymState {
+    LSYM_PENDING,       /* not computed yet */
+    LSYM_BUSY,          /* being computed (to find a symbol that depends on itself) */
+    LSYM_DONE,          /* `value` is set */
+    LSYM_FAILED         /* an error has been reported */
+} LinkSymState;
+
+/* The configuration's symbols have this as their object. */
+#define LINK_CONFIG ((size_t)-1)
+
+/* A symbol that imports can name. */
+typedef struct LinkSymbol {
+    StrId name;         /* in Linker.names */
+    size_t obj;         /* the exporting object, or LINK_CONFIG */
+    size_t exp;         /* index into that object's exports */
+    SrcPos pos;         /* of its definition */
+    LinkSymState state;
+    int32_t value;
+} LinkSymbol;
+
 typedef struct Linker {
     const Config *cfg;
     LinkObject *objs;
@@ -65,6 +89,12 @@ typedef struct Linker {
     size_t objs_cap;
     LinkSegment *segs;  /* parallel to cfg->segs */
     LinkArea *areas;    /* parallel to cfg->mems; set by link_run */
+    StrPool names;      /* symbol names */
+    LinkSymbol *syms;
+    size_t nsyms;
+    size_t syms_cap;
+    size_t *sym_of;     /* per name in `names`: 1 + index into syms, or 0 */
+    size_t sym_of_cap;
 } Linker;
 
 void link_init(Linker *l, const Config *cfg);
@@ -81,6 +111,12 @@ bool link_read_object(Linker *l, const char *path);
  * false after reporting every error found.
  */
 bool link_run(Linker *l);
+
+/*
+ * The value of a symbol after a successful link_run: true and *value
+ * set, or false if it isn't defined or (after reporting) has an error.
+ */
+bool link_symbol_value(Linker *l, const char *name, int32_t *value);
 
 /*
  * Write each memory area that has a file to it, after link_run: `output`

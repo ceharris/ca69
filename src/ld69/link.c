@@ -6,12 +6,14 @@
 #include "common/diag.h"
 #include "common/fileio.h"
 #include "common/mem.h"
+#include "common/strbuf.h"
 
 void link_init(Linker *l, const Config *cfg)
 {
     memset(l, 0, sizeof *l);
     l->cfg = cfg;
     l->segs = xcalloc(cfg->nsegs ? cfg->nsegs : 1, sizeof *l->segs);
+    strpool_init(&l->names);
 }
 
 void link_free(Linker *l)
@@ -21,6 +23,7 @@ void link_free(Linker *l)
         obj_free(&l->objs[i].obj);
         free(l->objs[i].seg_addr);
         free(l->objs[i].seg_area);
+        free(l->objs[i].import_sym);
     }
     free(l->objs);
     for (size_t i = 0; i < l->cfg->nsegs; i++)
@@ -31,6 +34,9 @@ void link_free(Linker *l)
             free(l->areas[i].data);
         free(l->areas);
     }
+    strpool_free(&l->names);
+    free(l->syms);
+    free(l->sym_of);
     memset(l, 0, sizeof *l);
 }
 
@@ -45,6 +51,7 @@ void link_add_object(Linker *l, ObjFile *obj, const char *name)
     size_t n = o->obj.nsegs ? o->obj.nsegs : 1;
     o->seg_addr = xcalloc(n, sizeof *o->seg_addr);
     o->seg_area = xcalloc(n, sizeof *o->seg_area);
+    o->import_sym = xcalloc(o->obj.nimports ? o->obj.nimports : 1, sizeof *o->import_sym);
 }
 
 bool link_read_object(Linker *l, const char *path)
@@ -88,12 +95,6 @@ static bool collect(Linker *l)
             LinkSegment *ls = &l->segs[s];
             ls->pieces = xgrow(ls->pieces, &ls->pieces_cap, ls->npieces + 1, sizeof *ls->pieces);
             ls->pieces[ls->npieces++] = (LinkPiece){ i, j };
-        }
-        for (size_t j = 0; j < o->obj.nimports; j++) {
-            const ObjImport *imp = &o->obj.imports[j];
-            diag_error(&imp->pos, "'%s' is imported, which ld69 doesn't support yet",
-                       strpool_str(&o->obj.pool, imp->name));
-            ok = false;
         }
     }
     for (size_t s = 0; s < l->cfg->nsegs; s++) {
@@ -173,21 +174,73 @@ static bool place_area(Linker *l, size_t m, uint64_t *end)
 /* ------------------------------------------------------------------ */
 /* Fixups                                                              */
 
+/* Where an expression is evaluated: in an object, for its leaves. */
+typedef struct EvalCtx {
+    Linker *l;
+    size_t obj;
+} EvalCtx;
+
+static EvalStatus eval_symbol(Linker *l, size_t s, int32_t *value);
+
 static EvalStatus import_value(void *ctx, uint32_t sym, ExprValue *value)
 {
-    (void)ctx;
-    (void)sym;
-    (void)value;
-    return EVAL_UNKNOWN;
+    const EvalCtx *c = ctx;
+    const LinkObject *o = &c->l->objs[c->obj];
+    if (sym >= o->obj.nimports)
+        return EVAL_UNKNOWN;
+    int32_t v;
+    EvalStatus st = eval_symbol(c->l, o->import_sym[sym], &v);
+    if (st == EVAL_OK)
+        *value = expr_value_const(v);
+    return st;
 }
 
 static EvalStatus segment_value(void *ctx, uint32_t seg, ExprValue *value)
 {
-    const LinkObject *o = ctx;
+    const EvalCtx *c = ctx;
+    const LinkObject *o = &c->l->objs[c->obj];
     if (seg >= o->obj.nsegs)
         return EVAL_UNKNOWN;
     *value = expr_value_const((int32_t)o->seg_addr[seg]);
     return EVAL_OK;
+}
+
+/* The value of symbol `s`, computing it the first time. */
+static EvalStatus eval_symbol(Linker *l, size_t s, int32_t *value)
+{
+    LinkSymbol *sym = &l->syms[s];
+    switch (sym->state) {
+    case LSYM_DONE:
+        *value = sym->value;
+        return EVAL_OK;
+    case LSYM_FAILED:
+        return EVAL_ERROR;
+    case LSYM_BUSY:
+        diag_error(&sym->pos, "the value of '%s' depends on itself",
+                   strpool_str(&l->names, sym->name));
+        sym->state = LSYM_FAILED;
+        return EVAL_ERROR;
+    case LSYM_PENDING:
+        break;
+    }
+    sym->state = LSYM_BUSY;
+    EvalCtx ctx = { l, sym->obj };
+    ExprEnv env = { import_value, NULL, segment_value, &ctx };
+    const ObjExport *exp = &l->objs[sym->obj].obj.exports[sym->exp];
+    int32_t v;
+    EvalStatus st = expr_eval(exp->expr, &env, true, &v);
+    sym = &l->syms[s];
+    if (st == EVAL_OK && sym->state == LSYM_BUSY) {
+        sym->state = LSYM_DONE;
+        sym->value = v;
+        *value = v;
+        return EVAL_OK;
+    }
+    if (st != EVAL_ERROR && sym->state == LSYM_BUSY)
+        diag_error(&sym->pos, "internal error: the value of '%s' can't be computed",
+                   strpool_str(&l->names, sym->name));
+    sym->state = LSYM_FAILED;
+    return EVAL_ERROR;
 }
 
 /* Check a value against the range of its kind and store it at `p`. */
@@ -250,7 +303,8 @@ static bool apply_fixups(Linker *l)
     bool ok = true;
     for (size_t i = 0; i < l->nobjs; i++) {
         LinkObject *o = &l->objs[i];
-        ExprEnv env = { import_value, NULL, segment_value, o };
+        EvalCtx ctx = { l, i };
+        ExprEnv env = { import_value, NULL, segment_value, &ctx };
         for (size_t j = 0; j < o->obj.nsegs; j++) {
             const ObjSegment *sg = &o->obj.segs[j];
             const CfgMemory *mem = &l->cfg->mems[o->seg_area[j]];
@@ -272,6 +326,94 @@ static bool apply_fixups(Linker *l)
     return ok;
 }
 
+/* ------------------------------------------------------------------ */
+/* Symbols                                                             */
+
+/* The symbol named `id` in l->names: 1 + its index, or 0. */
+static size_t symbol_of(const Linker *l, StrId id)
+{
+    return id < l->sym_of_cap ? l->sym_of[id] : 0;
+}
+
+static const char *definer(const Linker *l, const LinkSymbol *sym)
+{
+    return sym->obj == LINK_CONFIG ? "the linker configuration" : l->objs[sym->obj].name;
+}
+
+/* Add a symbol; false after reporting if the name is already defined. */
+static bool add_symbol(Linker *l, const char *name, size_t obj, size_t exp, SrcPos pos,
+                       LinkSymState state, int32_t value)
+{
+    StrId id = strpool_intern(&l->names, name);
+    size_t first = symbol_of(l, id);
+    if (first) {
+        const LinkSymbol *other = &l->syms[first - 1];
+        diag_error(&pos, "'%s' is already defined by %s", name, definer(l, other));
+        diag_note(&other->pos, "the first definition is here");
+        return false;
+    }
+    if (id >= l->sym_of_cap) {
+        size_t old = l->sym_of_cap;
+        l->sym_of = xgrow(l->sym_of, &l->sym_of_cap, (size_t)id + 1, sizeof *l->sym_of);
+        memset(l->sym_of + old, 0, (l->sym_of_cap - old) * sizeof *l->sym_of);
+    }
+    l->syms = xgrow(l->syms, &l->syms_cap, l->nsyms + 1, sizeof *l->syms);
+    l->syms[l->nsyms] = (LinkSymbol){ id, obj, exp, pos, state, value };
+    l->sym_of[id] = ++l->nsyms;
+    return true;
+}
+
+/*
+ * Define the configuration's symbols and the objects' exports, then find
+ * the symbol each import names.
+ */
+static bool define_symbols(Linker *l)
+{
+    bool ok = true;
+    for (size_t s = 0; s < l->cfg->nsegs; s++) {
+        const CfgSegment *cs = &l->cfg->segs[s];
+        if (!cs->define)
+            continue;
+        static const char *const suffix[] = { "LOAD", "RUN", "SIZE" };
+        for (int k = 0; k < 3; k++) {
+            StrBuf name = STRBUF_INIT;
+            sb_printf(&name, "__%s_%s__", cfg_seg_name(l, s), suffix[k]);
+            int32_t v = (int32_t)(k == 2 ? l->segs[s].size : l->segs[s].start);
+            ok = add_symbol(l, sb_cstr(&name), LINK_CONFIG, 0, cs->pos, LSYM_DONE, v) && ok;
+            sb_free(&name);
+        }
+    }
+    for (size_t i = 0; i < l->nobjs; i++) {
+        const ObjFile *obj = &l->objs[i].obj;
+        for (size_t j = 0; j < obj->nexports; j++) {
+            const ObjExport *exp = &obj->exports[j];
+            ok = add_symbol(l, strpool_str(&obj->pool, exp->name), i, j, exp->pos, LSYM_PENDING,
+                            0) && ok;
+        }
+    }
+    for (size_t i = 0; i < l->nobjs; i++) {
+        LinkObject *o = &l->objs[i];
+        for (size_t j = 0; j < o->obj.nimports; j++) {
+            const ObjImport *imp = &o->obj.imports[j];
+            const char *name = strpool_str(&o->obj.pool, imp->name);
+            size_t s = symbol_of(l, strpool_intern(&l->names, name));
+            if (s == 0) {
+                diag_error(&imp->pos, "'%s' is imported, but nothing exports it", name);
+                ok = false;
+            } else {
+                o->import_sym[j] = s - 1;
+            }
+        }
+    }
+    return ok;
+}
+
+bool link_symbol_value(Linker *l, const char *name, int32_t *value)
+{
+    size_t s = symbol_of(l, strpool_intern(&l->names, name));
+    return s && eval_symbol(l, s - 1, value) == EVAL_OK;
+}
+
 bool link_run(Linker *l)
 {
     if (!collect(l))
@@ -282,7 +424,7 @@ bool link_run(Linker *l)
     bool ok = true;
     for (size_t m = 0; m < cfg->nmems; m++)
         ok = place_area(l, m, &ends[m]) && ok;
-    if (!ok) {
+    if (!ok || !define_symbols(l)) {
         free(ends);
         return false;
     }

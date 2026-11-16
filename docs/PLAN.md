@@ -617,11 +617,28 @@ How linking works (milestone 2, task 6; `src/ld69/link.c`):
   `DIRECT` takes the low byte of any address from 0 to 65535; the
   direct-page check comes with direct segments in milestone 3.
 - Errors without a source position (a segment missing from the config)
-  name the object file. Imports are an error until task 7.
+  name the object file.
 - Each area with a file is written from its start address: to the end
   of its last segment, or its whole `size` with `fill = yes`. Areas that
   share a file are written one after another in `MEMORY` order. Nothing
   is written after an error.
+
+How symbols are resolved (milestone 2, task 7; `src/ld69/link.c`):
+
+- After placement, the linker defines the configuration's symbols, then
+  every object's exports, in command-line order. A segment with
+  `define = yes` gets `__NAME_LOAD__` and `__NAME_RUN__` (its address;
+  they differ only once `run` exists) and `__NAME_SIZE__`, as in ld65.
+  A name defined twice is an error at the second definition, with a
+  note at the first.
+- Every import must name a defined symbol ("'x' is imported, but
+  nothing exports it", at the `.import`).
+- An export's value is computed when a fixup (or another export) first
+  needs it, so it may depend on imports: `back = start + 3` in one
+  module, with `start` exported by another. An export that depends on
+  itself is an error at its definition; an error in an export's value
+  is reported once, there. Exports nothing uses are never computed
+  (the map and label files of milestone 4 will compute them all).
 
 ### Command lines
 
@@ -783,7 +800,7 @@ and "Command lines"):
 | 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | merged (#15) |
 | 5 | `ld69` config parser: ld65 config syntax, `MEMORY` and `SEGMENTS` with the milestone 2 subset, errors with `file:line:col`. Unit tests. | merged (#16) |
 | 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | merged (#17) |
-| 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | — |
+| 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | in review |
 
 Task 2 needs 1; 3 needs 1 (the tree gains segment leaves); 4 needs 2
 and 3; 6 needs 4 and 5; 7 needs 6. Task 5 depends on nothing and can be
@@ -803,9 +820,11 @@ Notes for resuming:
   golden files agree with lwasm everywhere (no `=!` overrides were
   needed). Forward references are relaxed (milestone 1, task 7): see
   "Instruction sizing and forward references".
-- `ld69 -C config [-o file] file.o...` links objects without imports
-  into raw binary images (`src/ld69/link.c`).
-- **Next: milestone 2, task 7** (imports and exports).
+- `ld69 -C config [-o file] file.o...` links objects into raw binary
+  images (`src/ld69/link.c`), resolving imports against other objects'
+  exports and the `define = yes` symbols.
+- **Next: milestone 3**, once task 7 is merged and milestone 2 is done.
+  Split it into tasks first, as was done for milestone 2 in #11.
 - Command-line tests that compare output use `ca69_output_test` in
   `tests/CMakeLists.txt` (`tests/run_and_compare.cmake`); link tests
   use `ld69_link_test`, which runs in `build/tests/link` on copies of
