@@ -186,6 +186,11 @@ static void add_export(Builder *b, uint32_t handle)
     expr_free(leaf);
 }
 
+static ObjAddrSize addr_size(bool direct)
+{
+    return direct ? OBJ_ADDR_DIRECT : OBJ_ADDR_ABSOLUTE;
+}
+
 /* Number the leaves as the object does. */
 static void renumber(const Builder *b, Expr *e)
 {
@@ -225,7 +230,7 @@ bool objout_build(Asm *a, ObjFile *obj)
         const AsmSegment *sg = &a->segs[i];
         if (sg->ncode == 0 && !b.seg_used[i])
             continue;
-        size_t seg = obj_add_segment(obj, strpool_str(&a->pool, sg->name), OBJ_ADDR_ABSOLUTE,
+        size_t seg = obj_add_segment(obj, strpool_str(&a->pool, sg->name), addr_size(sg->direct),
                                      sg->align, NULL, (uint32_t)sg->ncode);
         for (size_t j = 0; j < sg->nruns; j++)
             obj_add_run(obj, seg, (uint32_t)sg->runs[j].offset, sg->code + sg->runs[j].offset,
@@ -234,7 +239,8 @@ bool objout_build(Asm *a, ObjFile *obj)
     }
     for (size_t i = 0; i < b.nimports && !b.failed; i++) {
         const Symbol *s = symtab_get(&a->syms, b.imports[i]);
-        obj_add_import(obj, strpool_str(&a->pool, s->name), OBJ_ADDR_ABSOLUTE, &s->def_pos);
+        obj_add_import(obj, strpool_str(&a->pool, s->name), addr_size(s->size == SYM_SIZE_DIRECT),
+                       &s->def_pos);
     }
     for (size_t i = 0; i < b.nfixups; i++) {
         Pending *p = &b.fixups[i];
@@ -252,7 +258,8 @@ bool objout_build(Asm *a, ObjFile *obj)
             continue;
         }
         renumber(&b, p->expr);
-        obj_add_export(obj, symtab_name(&a->syms, p->sym), OBJ_ADDR_ABSOLUTE, p->expr, &p->pos);
+        bool direct = symtab_export_size(&a->syms, p->sym) == SYM_SIZE_DIRECT;
+        obj_add_export(obj, symtab_name(&a->syms, p->sym), addr_size(direct), p->expr, &p->pos);
     }
 
     free(b.seg_used);

@@ -91,28 +91,41 @@ static bool frag_initialized(const Frag *f)
            (f->kind == FRAG_ALIGN && f->fill >= 0);
 }
 
-/* Add a segment; returns its index. */
-static size_t add_segment(Asm *a, StrId name)
+/* Add a segment, first used at `pos`; returns its index. */
+static size_t add_segment(Asm *a, StrId name, bool direct, const SrcPos *pos)
 {
     a->segs = xgrow(a->segs, &a->segs_cap, a->nsegs + 1, sizeof *a->segs);
     AsmSegment *sg = &a->segs[a->nsegs];
     memset(sg, 0, sizeof *sg);
     sg->name = name;
+    sg->direct = direct;
+    sg->pos = *pos;
     sg->align = 1;
-    sg->base = symtab_add_segment(&a->syms, name);
+    sg->base = symtab_add_segment(&a->syms, name, direct ? SYM_SIZE_DIRECT : SYM_SIZE_ABSOLUTE);
     push_frag(sg);
     return a->nsegs++;
 }
 
-void asm_switch_segment(Asm *a, StrId name)
+bool asm_switch_segment(Asm *a, StrId name, SymAddrSize size, const SrcPos *pos)
 {
     for (size_t i = 0; i < a->nsegs; i++) {
-        if (a->segs[i].name == name) {
-            a->cur_seg = i;
-            return;
+        AsmSegment *sg = &a->segs[i];
+        if (sg->name != name)
+            continue;
+        if (size != SYM_SIZE_NONE && sg->direct != (size == SYM_SIZE_DIRECT)) {
+            const char *n = strpool_str(&a->pool, name);
+            const char *is = sg->direct ? "direct" : "absolute";
+            diag_error(pos, "segment '%s' is %s, so it can't be %s", n, is,
+                       sg->direct ? "absolute" : "direct");
+            if (sg->pos.line)
+                diag_note(&sg->pos, "segment '%s' was first used here", n);
+            return false;
         }
+        a->cur_seg = i;
+        return true;
     }
-    a->cur_seg = add_segment(a, name);
+    a->cur_seg = add_segment(a, name, size == SYM_SIZE_DIRECT, pos);
+    return true;
 }
 
 /* Start a region of the current segment: absolute at `addr`, or not. */
@@ -146,7 +159,7 @@ void asm_init(Asm *a, const AsmOptions *opt)
     a->opt = *opt;
     strpool_init(&a->pool);
     symtab_init(&a->syms, &a->pool);
-    add_segment(a, strpool_intern(&a->pool, "CODE"));
+    add_segment(a, strpool_intern(&a->pool, "CODE"), false, &SRCPOS_NONE);
     if (opt->absolute)
         asm_org(a, opt->org);
 }
@@ -645,6 +658,24 @@ static size_t form_len(const Sizable *s, const AsmForm *f)
 }
 
 /*
+ * The form of a sizable instruction whose operand is known only at link
+ * time: direct if the instruction has direct addressing and the operand is
+ * a direct address (a direct import or a label in a direct segment, plus
+ * or minus a constant), and otherwise the largest.
+ */
+static int link_form(Asm *a, const Sizable *s)
+{
+    if (s->forms[0].size == OSIZE_DIRECT) {
+        ExprEnv env = symtab_env(&a->syms);
+        ExprValue v;
+        if (expr_eval_value(s->expr, &env, false, &v) == EVAL_OK && v.nterms > 0 &&
+            symtab_value_size(&a->syms, &v) == SYM_SIZE_DIRECT)
+            return 0;
+    }
+    return s->nforms - 1;
+}
+
+/*
  * Evaluate the operand that decides the form of a sizable instruction
  * whose addresses have the base `base`.
  */
@@ -721,13 +752,14 @@ void asm_emit_sizable(Asm *a, const AsmForm *forms, int nforms, Expr *imm,
 
     /*
      * A value known only at link time needs the largest form, whatever it
-     * turns out to be. After an error, that form reports it.
+     * turns out to be, unless it is a direct address. After an error, the
+     * largest form reports it.
      */
     AsmSegment *sg = cur_seg(a);
     int32_t v;
     EvalStatus st = eval_sizable(a, region_base(sg), &s, &v);
     if (st == EVAL_ERROR || st == EVAL_LINK) {
-        emit_form(a, &s, s.nforms - 1);
+        emit_form(a, &s, st == EVAL_LINK ? link_form(a, &s) : s.nforms - 1);
         return;
     }
     if (st == EVAL_OK && (!relative || addresses_known(a))) {
@@ -816,9 +848,10 @@ static bool relax(Asm *a, const AsmSegment *sg, Frag *f)
     EvalStatus st = eval_sizable(a, frag_base(sg, f), &f->sz, &v);
     if (st != EVAL_OK && st != EVAL_LINK)
         return false; /* reported later */
-    int form = st == EVAL_LINK ? f->sz.nforms - 1 : choose_form(a, &f->sz, &v, f->addr, f->len);
+    int form = st == EVAL_LINK ? link_form(a, &f->sz)
+                               : choose_form(a, &f->sz, &v, f->addr, f->len);
     size_t len = form_len(&f->sz, &f->sz.forms[form]);
-    if (len == f->len)
+    if (len <= f->len)
         return false;
     f->len = len;
     return true;
@@ -976,7 +1009,7 @@ static Symbol *define_name(Asm *a, const Token *name, SymKind kind)
  * read before `name` is defined, so a cheap local in it belongs to the
  * scope before.
  */
-static bool assignment(Asm *a, const Token *name)
+bool asm_assignment(Asm *a, const Token *name)
 {
     asm_advance(a);
     Expr *e = asm_parse_expr(a);
@@ -1118,7 +1151,7 @@ static void statement(Asm *a)
             ok = instruction(a);
         } else if (next == TOK_EQ || next == TOK_ASSIGN) {
             asm_advance(a);
-            ok = assignment(a, &first);
+            ok = asm_assignment(a, &first);
         } else if (first.kind == TOK_LOCAL_IDENT) {
             asm_advance(a);
             asm_expected(a, "':' or '=' after a cheap local");
@@ -1206,6 +1239,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     diag_set_context(NULL, NULL);
     input_free(&a->input);
 
+    symtab_end_input(&a->syms);
     layout(a);
     symtab_check(&a->syms);
     place_code(a);

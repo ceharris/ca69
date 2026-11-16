@@ -193,6 +193,8 @@ typedef struct AsmRun {
  */
 typedef struct AsmSegment {
     StrId name;
+    bool direct;      /* its address size is direct (`: direct`) */
+    SrcPos pos;       /* its first `.segment` (none for CODE) */
     uint32_t base;    /* its SYM_SEGMENT symbol */
 
     uint8_t *code;
@@ -308,10 +310,17 @@ bool asm_initialized_byte(const Asm *a, size_t seg, size_t offset);
 /* ---- For directives (directive.c) ---- */
 
 /*
- * Continue in the segment called `name`, creating it (relocatable) if
- * this is its first use.
+ * Continue in the segment called `name`, creating it if this is its first
+ * use, with the address size `size` (absolute if SYM_SIZE_NONE). A size
+ * other than the segment's is reported at `pos`, and gives false.
  */
-void asm_switch_segment(Asm *a, StrId name);
+bool asm_switch_segment(Asm *a, StrId name, SymAddrSize size, const SrcPos *pos);
+
+/*
+ * name = expression, where `name` is an identifier or cheap local and the
+ * current token is the '='; false after reporting a syntax error.
+ */
+bool asm_assignment(Asm *a, const Token *name);
 
 /*
  * `.org addr`: assemble the code that follows for the addresses from

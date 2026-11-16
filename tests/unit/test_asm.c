@@ -1006,7 +1006,6 @@ static void test_segments(void)
     CHECK_ASM_OPT(".segment \"1X\"", &r, "error: '1X' is not a valid segment name");
     CHECK_ASM_OPT(".segment \"\"", &r, "error: '' is not a valid segment name");
     CHECK_ASM_OPT(".segment \"D-1\"", &r, "error: 'D-1' is not a valid segment name");
-    CHECK_ASM_OPT(".segment \"DP\": direct", &r, "error: segment attributes are not supported yet");
     CHECK_ASM_OPT(".segment \"A\" \"B\"", &r, "error: expected end of line, found string");
     CHECK_PREFIX(with_nops(".segment \"DATA\"\n", 65537, ""), &r,
                  "error: segment 'DATA' is larger than 64K");
@@ -1047,6 +1046,90 @@ static void test_imports_and_exports(void)
     CHECK_ASM_OPT(".export f\n.import f", &r, "error: 'f' is exported, so it can't be imported");
 
     CHECK_ASM_OPT(".foo", &r, "error: unknown or unsupported directive '.foo'");
+}
+
+static void test_direct_symbols(void)
+{
+    AsmOptions r;
+    asm_default_options(&r);
+
+    /* Direct imports and labels in direct segments get direct addressing. */
+    CHECK_ASM_OPT(".importdp v\nlda v", &r, "96 ..");
+    CHECK_ASM_OPT(".import v: direct\nlda v", &r, "96 ..");
+    CHECK_ASM_OPT(".import v: DIRECT, w\nlda v\nlda w", &r, "96 .. b6 .. ..");
+    CHECK_ASM_OPT(".import v: absolute\nlda v", &r, "b6 .. ..");
+    CHECK_ASM_OPT(".import v: dp, w: DP, x: abs, y: ABS\nlda v\nlda w\nlda x\nlda y", &r,
+                  "96 .. 96 .. b6 .. .. b6 .. ..");
+    CHECK_ASM_OPT(".segment \"DP\": dp\nv: .res 1\n.segment \"CODE\"\nlda v", &r,
+                  "96 .. | DP: --");
+    CHECK_ASM_OPT(".segment \"DATA\": abs\n.segment \"DATA\": absolute", &r, " | DATA:");
+    CHECK_ASM_OPT(".segment \"DP\": direct\nv: .res 1\n.segment \"CODE\"\nlda v", &r,
+                  "96 .. | DP: --");
+    CHECK_ASM_OPT("lda v\n.segment \"DP\": direct\nv: .res 1", &r, "96 .. | DP: --");
+    CHECK_ASM_OPT(".segment \"DP\": direct\nl: lda l", &r, " | DP: 96 ..");
+    CHECK_ASM_OPT(".segment \"DP\": direct\n.segment \"CODE\"\n.segment \"DP\"\nv: .res 1\n"
+                  ".segment \"CODE\"\nlda v", &r, "96 .. | DP: --");
+    /* ... plus or minus a constant, directly or through a constant. */
+    CHECK_ASM_OPT(".importdp v\nlda v+1\nlda v-1", &r, "96 .. 96 ..");
+    CHECK_ASM_OPT(".importdp v\nk = v + 2\nlda k", &r, "96 ..");
+    CHECK_ASM_OPT(".importdp v\nlda v*2\nlda 1-v", &r, "b6 .. .. b6 .. ..");
+    /* Forcing, indexing and immediates are as before. */
+    CHECK_ASM_OPT(".importdp v\nlda >v\nlda <v", &r, "b6 .. .. 96 ..");
+    CHECK_ASM_OPT(".importdp v\nlda v,x\nldd #v", &r, "a6 89 .. .. cc .. ..");
+    /* In an .org region, labels are constants whatever the segment. */
+    CHECK_ASM_OPT(".segment \"DP\": direct\n.org $1000\nv: .res 1\n.segment \"CODE\"\nlda v", &r,
+                  "b6 10 00 | DP: --");
+    /* A .global symbol that isn't defined is an import, with its address size. */
+    CHECK_ASM_OPT("lda g\n.globaldp g", &r, "96 ..");
+    CHECK_ASM_OPT(".global g\nlda g", &r, "b6 .. ..");
+    CHECK_ASM_OPT(".global g: direct\nlda g", &r, "96 ..");
+    CHECK_ASM_OPT(".global g\ng: lda g", &r, "b6 .. ..");
+    CHECK_ASM_OPT(".global g = 1\nlda g", &r, "96 01");
+
+    CHECK_ASM_OPT(".segment \"DP\": direct\n.segment \"DP\": absolute", &r,
+                  "error: segment 'DP' is direct, so it can't be absolute");
+    CHECK_ASM_OPT(".segment \"DP\"\n.segment \"DP\": direct", &r,
+                  "error: segment 'DP' is absolute, so it can't be direct");
+    CHECK_ASM_OPT(".segment \"CODE\": direct", &r,
+                  "error: segment 'CODE' is absolute, so it can't be direct");
+    CHECK_ASM_OPT(".segment \"CODE\": absolute", &r, "");
+    CHECK_ASM_OPT(".segment \"DP\": zp", &r,
+                  "error: expected address size (direct or absolute), found identifier 'zp'");
+    CHECK_ASM_OPT(".segment \"DP\":", &r, "error: expected address size (direct or absolute)");
+    CHECK_ASM_OPT(".import m: far", &r, "error: expected address size (direct or absolute)");
+
+    CHECK_ASM_OPT(".import m\n.importdp m", &r,
+                  "error: 'm' was declared absolute, so it can't be declared direct");
+    CHECK_ASM_OPT(".importdp m\n.import m", &r,
+                  "error: 'm' was declared direct, so it can't be declared absolute");
+    CHECK_ASM_OPT(".importdp m\n.import m: direct\n.globaldp m\nlda m", &r, "96 ..");
+    CHECK_ASM_OPT(".globaldp m\n.import m", &r,
+                  "error: 'm' was declared direct, so it can't be declared absolute");
+    CHECK_ASM_OPT(".exportdp m\n.export m: absolute\nm = 1", &r,
+                  "error: 'm' was declared direct, so it can't be declared absolute");
+    CHECK_ASM_OPT(".exportdp m\n.export m\nm = 1", &r, "");
+
+    /* A direct export must have a direct value. */
+    CHECK_ASM_OPT(".exportdp k\nk = $12", &r, "");
+    CHECK_ASM_OPT(".exportdp v\n.segment \"DP\": direct\nv: .res 1", &r, " | DP: --");
+    CHECK_ASM_OPT(".exportdp l\nl: nop", &r,
+                  "error: 'l' is exported as direct, but its address is absolute");
+    CHECK_ASM_OPT(".export k: direct\nk = $1234", &r,
+                  "error: 'k' is exported as direct, but its address is absolute");
+    CHECK_ASM_OPT(".globaldp k\nk = -1", &r,
+                  "error: 'k' is exported as direct, but its address is absolute");
+    CHECK_ASM_OPT(".import f\n.exportdp k\nk = f", &r,
+                  "error: 'k' is exported as direct, but its address is absolute");
+    CHECK_ASM_OPT(".import f\n.exportdp k\nk = .lobyte(f)", &r, ""); /* can't tell */
+
+    /* .export and .global can define what they export. */
+    CHECK_ASM_OPT(".export k = 5, j = k + 1\nlda #j", &r, "86 06");
+    CHECK_ASM_OPT(".exportdp k: absolute = $1234", &r, "");
+    CHECK_ASM_OPT(".export k = 5\nk = 6", &r, "error: 'k' is already defined");
+    CHECK_ASM_OPT(".import i = 1", &r, "error: expected end of line");
+    CHECK_ASM_OPT(".global @l", &r, "error: cheap local '@l' can't be declared global");
+    CHECK_ASM_OPT(".global g\n.export g", &r, "error: exported symbol 'g' is never defined");
+    CHECK_ASM_OPT(".global g\n.import g\nlda g", &r, "b6 .. ..");
 }
 
 static void test_data(void)
@@ -1577,6 +1660,7 @@ int main(void)
     RUN_TEST(test_relocatable);
     RUN_TEST(test_segments);
     RUN_TEST(test_imports_and_exports);
+    RUN_TEST(test_direct_symbols);
     RUN_TEST(test_data);
     RUN_TEST(test_reserve);
     RUN_TEST(test_align);

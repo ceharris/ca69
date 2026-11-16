@@ -188,6 +188,43 @@ Details decided in review of #19:
   page is the one DP holds, which `.setdp` assertions check. Importing a
   direct export as absolute is fine.
 
+In `ca69` (milestone 3, task 8; checked with ca65 2.19; `symtab.c`,
+`directive.c`, `asm.c`):
+
+- A value's address size: a constant is direct from 0 to 255; a
+  link-time base plus or minus a constant has the base's (a direct
+  import, or a direct segment's start, so labels in direct segments are
+  direct); anything else has none. ca65 also calls `v*2` zeropage when
+  `v` is; ca69 doesn't. Labels in an `.org` region are constants, so a
+  direct segment's `.org` labels are direct only below $100.
+- A memory operand known only at link time gets direct addressing when
+  its value is direct, and extended otherwise. Forward references
+  included: relaxation starts at the direct form, so `lda v` before a
+  direct segment defines `v` is direct (ca65 uses absolute there, with a
+  warning).
+- `.import` declares absolute; `.importdp`, direct. `.export` and
+  `.global` declare nothing; `.exportdp` and `.globaldp`, direct. A
+  `name: direct` or `name: absolute` in any of these lists overrides the
+  directive's default, as in ca65 (`.importdp m: absolute` is absolute).
+  The size names are case-insensitive, with `dp` and `abs` as short
+  forms (review of #27); ca65's `zp`, `zeropage` and so on aren't
+  accepted. Declaring a symbol both sizes is an error naming
+  both declarations.
+- An export's address size is the declared one, or else its value's
+  (absolute if none). Exporting as direct a symbol whose value is
+  absolute (a label in an absolute segment, a constant outside 0-255, an
+  absolute import plus a constant) is an error after layout; ca65 only
+  warns. A value with no address size (`.lobyte(f)`) can't be checked
+  and is exported as declared.
+- `CODE` is absolute: `.segment "CODE": direct` is an error, as in
+  ca65. A segment's first `.segment` without an attribute makes it
+  absolute, so a later `: direct` is an error.
+- `.global` symbols become exports or imports once all input has been
+  read, before layout, so instructions using an undefined `.globaldp`
+  symbol get direct addressing. `.global name = expr` and `.globaldp
+  name = expr` define and export, as the plan decided; ca65 2.19 accepts
+  `=` only with `.export` and `.exportzp`.
+
 ### `.setdp`
 
 - `.setdp "SEGNAME"` declares which direct segment DP is assumed to address
@@ -1161,7 +1198,9 @@ Notes for resuming:
   `.incbin`, `.setcpu` and `.feature` (task 4; `input.c`), and
   conditionals, `.error`/`.warning`/`.out` and `-D` (task 5;
   `cond.c`), and macros (task 6; `macro.c`), and `.org`/`.reloc` (task
-  7). The direct page is still only an `AsmOptions` field; the golden
+  7). Direct segments, `.importdp`/`.exportdp`/`.globaldp`/`.global`
+  and address sizes in objects work in `ca69` (task 8); `ld69` doesn't
+  check address sizes yet (task 9). The direct page is still only an `AsmOptions` field; the golden
   tests and most unit tests use absolute code (an implicit `.org`), set
   from `@cpu`, `@org` and `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the

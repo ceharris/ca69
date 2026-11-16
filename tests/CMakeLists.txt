@@ -202,7 +202,7 @@ ca69_output_test(od69_two_files od69-two.out
 # hand and against lwasm).
 set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
 foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg reserve.s reserve.cfg
-        org.s org.cfg)
+        org.s org.cfg direct-main.s direct-lib.s direct.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -250,6 +250,13 @@ ld69_link_test(ld69_link_org
     THEN $<TARGET_FILE:ca69> org.s
     THEN $<TARGET_FILE:ld69> --config org.cfg -o org.bin org.o
     THEN ${CMAKE_COMMAND} -E compare_files org.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/org.bin)
+# Direct page variables shared between modules, with direct addressing.
+ld69_link_test(ld69_link_direct
+    ${CMAKE_COMMAND} -E rm -f direct-main.o direct-lib.o direct.bin
+    THEN $<TARGET_FILE:ca69> direct-main.s
+    THEN $<TARGET_FILE:ca69> direct-lib.s
+    THEN $<TARGET_FILE:ld69> --config direct.cfg -o direct.bin direct-main.o direct-lib.o
+    THEN ${CMAKE_COMMAND} -E compare_files direct.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/direct.bin)
 # Nothing is written after an error: here, imports nothing exports.
 ld69_link_test(ld69_link_unresolved
     ${CMAKE_COMMAND} -E rm -f unresolved.bin

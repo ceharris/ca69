@@ -147,7 +147,7 @@ static void test_imports_and_exports(void)
                  "  0000: 12\n"
                  "export s: absolute = [CODE]  at t.s:2:1\n"
                  "export e: absolute = (+ [CODE] 1)  at t.s:3:1\n"
-                 "export k: absolute = 1  at t.s:4:1\n");
+                 "export k: direct = 1  at t.s:4:1\n");
     CHECK_OBJECT(".import f\n.export g\ng = f + 1", "import f: absolute  at t.s:1:9\n"
                                                     "export g: absolute = (+ f 1)  at t.s:3:1\n");
 }
@@ -187,6 +187,42 @@ static void test_org(void)
     free(got);
 }
 
+static void test_address_sizes(void)
+{
+    CHECK_OBJECT(".segment \"DP\": direct\n"
+                 "v: .res 1\n"
+                 ".segment \"CODE\"\n"
+                 ".importdp i\n"
+                 ".import j\n"
+                 ".globaldp g\n"
+                 ".export v, w, k, big, c, a: absolute\n"
+                 ".global d = 1\n"
+                 "w = v + 1\n"
+                 "k = 3\n"
+                 "big = $1234\n"
+                 "a = 2\n"
+                 "c: lda i\n"
+                 "lda j\n"
+                 "lda g\n",
+                 "segment CODE: absolute, align 1, 7 bytes\n"
+                 "  0000: 96 00 b6 00 00 96 00\n"
+                 "  fixup 0001 DIRECT = i  at t.s:13:8\n"
+                 "  fixup 0003 WORD = j  at t.s:14:5\n"
+                 "  fixup 0006 DIRECT = g  at t.s:15:5\n"
+                 "segment DP: direct, align 1, 1 bytes\n"
+                 "  0000-0000: uninitialized\n"
+                 "import i: direct  at t.s:4:11\n"
+                 "import j: absolute  at t.s:5:9\n"
+                 "import g: direct  at t.s:6:11\n"
+                 "export v: direct = [DP]  at t.s:2:1\n"
+                 "export w: direct = (+ [DP] 1)  at t.s:9:1\n"
+                 "export k: direct = 3  at t.s:10:1\n"
+                 "export big: absolute = 4660  at t.s:11:1\n"
+                 "export c: absolute = [CODE]  at t.s:13:1\n"
+                 "export a: absolute = 2  at t.s:12:1\n"
+                 "export d: direct = 1  at t.s:8:9\n");
+}
+
 int main(void)
 {
     diag_set_program("test_objout");
@@ -194,6 +230,7 @@ int main(void)
     RUN_TEST(test_fixups);
     RUN_TEST(test_imports_and_exports);
     RUN_TEST(test_org);
+    RUN_TEST(test_address_sizes);
     free(first_error);
     return test_finish();
 }
