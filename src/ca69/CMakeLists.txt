@@ -2,7 +2,6 @@
 add_library(ca69asm STATIC
     asm.c
     directive.c
-    expr.c
     exprparse.c
     insn.c
     scanner.c

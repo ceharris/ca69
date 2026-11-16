@@ -156,7 +156,7 @@ static EvalStatus env_symbol_value(void *ctx, uint32_t sym, ExprValue *value)
 
 ExprEnv symtab_env(SymTab *t)
 {
-    ExprEnv env = { env_symbol_value, NULL, t };
+    ExprEnv env = { env_symbol_value, NULL, NULL, t };
     return env;
 }
 

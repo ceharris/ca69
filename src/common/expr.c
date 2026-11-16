@@ -1,4 +1,4 @@
-#include "ca69/expr.h"
+#include "common/expr.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +31,13 @@ Expr *expr_symbol(SrcPos pos, uint32_t sym)
 Expr *expr_pc(SrcPos pos)
 {
     return new_node(EXPR_PC, pos);
+}
+
+Expr *expr_segment(SrcPos pos, uint32_t seg)
+{
+    Expr *e = new_node(EXPR_SEGMENT, pos);
+    e->sym = seg;
+    return e;
 }
 
 Expr *expr_unary(SrcPos pos, ExprOp op, Expr *operand)
@@ -255,6 +262,10 @@ EvalStatus expr_eval_value(const Expr *e, const ExprEnv *env, bool report, ExprV
         if (env && env->symbol_value)
             return env->symbol_value(env->ctx, e->sym, value);
         return EVAL_UNKNOWN;
+    case EXPR_SEGMENT:
+        if (env && env->segment_value)
+            return env->segment_value(env->ctx, e->sym, value);
+        return EVAL_UNKNOWN;
     case EXPR_PC: {
         int32_t pc;
         if (env && env->pc_value && env->pc_value(env->ctx, &pc)) {
@@ -342,6 +353,9 @@ void expr_print(StrBuf *out, const Expr *e, ExprSymbolName name, void *ctx)
     }
     case EXPR_PC:
         sb_appendc(out, '*');
+        break;
+    case EXPR_SEGMENT:
+        sb_printf(out, "seg#%lu", (unsigned long)e->sym);
         break;
     case EXPR_UNARY:
         sb_printf(out, "(%s ", expr_op_name(e->op));

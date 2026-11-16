@@ -33,7 +33,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "ca69/expr.h"
+#include "common/expr.h"
 #include "common/srcpos.h"
 #include "common/strpool.h"
 

@@ -124,7 +124,15 @@ static const char *mock_name(void *ctx, uint32_t sym)
     return sym >= 1 && sym <= syms.count ? syms.names[sym - 1] : NULL;
 }
 
-static const ExprEnv env = { mock_value, mock_pc, NULL };
+/* Segment n is at address n * $1000. */
+static EvalStatus mock_segment(void *ctx, uint32_t seg, ExprValue *value)
+{
+    (void)ctx;
+    *value = expr_value_const((int32_t)seg * 0x1000);
+    return EVAL_OK;
+}
+
+static const ExprEnv env = { mock_value, mock_pc, mock_segment, NULL };
 
 static void capture_sink(const Diag *d, void *ctx)
 {
@@ -522,6 +530,24 @@ static void test_link_time_values(void)
     CHECK_LINEAR("c1 + c2 + c3 + c4 + c5", status_link);
 }
 
+static void test_segment_leaves(void)
+{
+    reset();
+    SrcPos pos = { 1, 1, 1 };
+    Expr *e = expr_binary(pos, OP_ADD, expr_segment(pos, 2), expr_const(pos, 5));
+    int32_t v = 0;
+    CHECK_INT_EQ(expr_eval(e, &env, true, &v), EVAL_OK);
+    CHECK_INT_EQ(v, 0x2005);
+    ExprEnv no_segments = env;
+    no_segments.segment_value = NULL;
+    CHECK_INT_EQ(expr_eval(e, &no_segments, true, &v), EVAL_UNKNOWN);
+    StrBuf sb = STRBUF_INIT;
+    expr_print(&sb, e, NULL, NULL);
+    CHECK_STR_EQ(sb_cstr(&sb), "(+ seg#2 5)");
+    sb_free(&sb);
+    expr_free(e);
+}
+
 static void test_stops_at_end_of_expression(void)
 {
     reset();
@@ -583,6 +609,7 @@ int main(void)
     RUN_TEST(test_unknown_values);
     RUN_TEST(test_eval_errors);
     RUN_TEST(test_link_time_values);
+    RUN_TEST(test_segment_leaves);
     RUN_TEST(test_stops_at_end_of_expression);
     RUN_TEST(test_syntax_errors);
     RUN_TEST(test_invalid_token_not_reported_twice);
