@@ -15,6 +15,9 @@
  * - Fixups are evaluated with each segment leaf the address of that
  *   object's piece, checked against the range of their kind, and stored.
  *
+ * Each memory area is then written to its file, as a raw binary image
+ * starting at the area's start address.
+ *
  * Imports are not linked yet (milestone 2, task 7): an object that
  * imports a symbol is an error.
  */
@@ -78,5 +81,13 @@ bool link_read_object(Linker *l, const char *path);
  * false after reporting every error found.
  */
 bool link_run(Linker *l);
+
+/*
+ * Write each memory area that has a file to it, after link_run: `output`
+ * for the output file (%O). Areas with the same file are written one
+ * after another, in the order MEMORY lists them. False after reporting
+ * an error.
+ */
+bool link_write(const Linker *l, const char *output);
 
 #endif

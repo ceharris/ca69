@@ -1,9 +1,11 @@
 /* Tests for linking objects in memory (src/ld69/link). */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "common/diag.h"
+#include "common/fileio.h"
 #include "common/strbuf.h"
 #include "ld69/config.h"
 #include "ld69/link.h"
@@ -295,6 +297,48 @@ static void test_full_area(void)
     teardown();
 }
 
+/* The bytes of a file, in hex; "(none)" if it can't be read. */
+static const char *file_hex(const char *path)
+{
+    StrBuf data = STRBUF_INIT;
+    diag_set_sink(capture_sink, NULL);
+    bool ok = read_file(path, &data);
+    diag_set_sink(NULL, NULL);
+    sb_clear(&image_text);
+    if (!ok)
+        sb_append(&image_text, "(none)");
+    for (size_t i = 0; ok && i < data.len; i++)
+        sb_printf(&image_text, "%02x", (unsigned char)sb_cstr(&data)[i]);
+    sb_free(&data);
+    return sb_cstr(&image_text);
+}
+
+/* Areas with the same file are written one after another. */
+static void test_write(void)
+{
+    remove("test_link_out.tmp");
+    remove("test_link_b.tmp");
+    setup("MEMORY { A: start = 0, size = 2;\n"
+          "         B: start = $10, size = 2, file = \"test_link_b.tmp\";\n"
+          "         C: start = $20, size = 2, fill = yes, fillval = $C0;\n"
+          "         D: start = $30, size = 2, file = \"\";\n"
+          "         E: start = $40, size = 2, file = \"test_link_out.tmp\"; }\n"
+          "SEGMENTS { SA: load = A; SB: load = B; SC: load = C; SD: load = D; SE: load = E; }");
+    ObjFile *a = object();
+    segment(a, "SA", 1, "0a");
+    segment(a, "SB", 1, "0b0b");
+    segment(a, "SC", 1, "0c");
+    segment(a, "SD", 1, "0d");
+    segment(a, "SE", 1, "0e");
+    CHECK(do_link());
+    CHECK(link_write(&lk, "test_link_out.tmp"));
+    CHECK_STR_EQ(file_hex("test_link_out.tmp"), "0a0cc00e");
+    CHECK_STR_EQ(file_hex("test_link_b.tmp"), "0b0b");
+    teardown();
+    remove("test_link_out.tmp");
+    remove("test_link_b.tmp");
+}
+
 int main(void)
 {
     RUN_TEST(test_concatenate);
@@ -305,6 +349,7 @@ int main(void)
     RUN_TEST(test_segment_errors);
     RUN_TEST(test_placement_errors);
     RUN_TEST(test_full_area);
+    RUN_TEST(test_write);
     sb_free(&messages);
     sb_free(&image_text);
     return test_finish();

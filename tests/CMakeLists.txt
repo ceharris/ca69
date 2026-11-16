@@ -55,10 +55,7 @@ set_tests_properties(ca69_version PROPERTIES
 add_test(NAME ld69_version COMMAND ld69 --version)
 set_tests_properties(ld69_version PROPERTIES
     PASS_REGULAR_EXPRESSION "^ld69 ${PROJECT_VERSION}\r?\n$")
-# ld69 reads its configuration (-C); linking comes in a later task.
-add_test(NAME ld69_config COMMAND ld69 -C ${CMAKE_CURRENT_SOURCE_DIR}/data/link.cfg in.o)
-set_tests_properties(ld69_config PROPERTIES
-    PASS_REGULAR_EXPRESSION "^ld69: error: linking is not implemented yet\r?\n$")
+# ld69 reports errors in its configuration (-C) at their position.
 add_test(NAME ld69_config_error COMMAND ld69 -C ${CMAKE_CURRENT_SOURCE_DIR}/data/bad.cfg in.o)
 set_tests_properties(ld69_config_error PROPERTIES
     PASS_REGULAR_EXPRESSION "bad.cfg:5:18: error: there is no memory area 'RAM'")
@@ -130,6 +127,39 @@ ca69_output_test(od69_two_files od69-two.out
     $<TARGET_FILE:ca69> -o two-1.o object.s
     THEN $<TARGET_FILE:ca69> -o two-2.o basic.s
     THEN $<TARGET_FILE:od69> two-1.o two-2.o)
+
+# ld69 links objects into raw binary images (tests/link/*.bin, checked by
+# hand and against lwasm).
+set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
+foreach(f one.s one.cfg small.cfg)
+    configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
+endforeach()
+# (cmake takes "-C" as its own option even after -P, so the tests use
+# ld69's --config.)
+function(ld69_link_test name)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out ${ARGN}
+        WORKING_DIRECTORY ${LINK_TEST_DIR})
+endfunction()
+
+ld69_link_test(ld69_link_one
+    ${CMAKE_COMMAND} -E rm -f one.o one.bin
+    THEN $<TARGET_FILE:ca69> one.s
+    THEN $<TARGET_FILE:ld69> --config one.cfg -o one.bin one.o
+    THEN ${CMAKE_COMMAND} -E compare_files one.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/one.bin)
+# Without -o, the output file is a.out.
+ld69_link_test(ld69_default_output
+    ${CMAKE_COMMAND} -E rm -f a.out
+    THEN $<TARGET_FILE:ca69> -o default.o one.s
+    THEN $<TARGET_FILE:ld69> --config one.cfg default.o
+    THEN ${CMAKE_COMMAND} -E compare_files a.out ${CMAKE_CURRENT_SOURCE_DIR}/link/one.bin)
+# Nothing is written after an error.
+ld69_link_test(ld69_no_output_after_error
+    ${CMAKE_COMMAND} -E rm -f small.bin
+    THEN $<TARGET_FILE:ca69> -o small.o one.s
+    THEN FAILS $<TARGET_FILE:ld69> --config small.cfg -o small.bin small.o
+    THEN FAILS ${CMAKE_COMMAND} -E cat small.bin)
 
 add_test(NAME od69_version COMMAND od69 --version)
 set_tests_properties(od69_version PROPERTIES

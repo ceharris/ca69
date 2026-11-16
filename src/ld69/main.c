@@ -1,10 +1,13 @@
 /* ld69: linker for ca69 object files (ld65-style configuration). */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "common/diag.h"
+#include "common/mem.h"
 #include "ld69/config.h"
+#include "ld69/link.h"
 #include "version.h"
 
 static void usage(FILE *out)
@@ -19,20 +22,42 @@ static void usage(FILE *out)
           out);
 }
 
+/* Link the objects; errors are reported through diag. */
+static void link_files(const char *config_path, const char **inputs, size_t ninputs,
+                       const char *output)
+{
+    Config cfg;
+    config_init(&cfg);
+    if (config_read(&cfg, config_path)) {
+        Linker l;
+        link_init(&l, &cfg);
+        bool ok = true;
+        for (size_t i = 0; i < ninputs; i++)
+            ok = link_read_object(&l, inputs[i]) && ok;
+        if (ok && link_run(&l))
+            link_write(&l, output);
+        link_free(&l);
+    }
+    config_free(&cfg);
+}
+
 int main(int argc, char **argv)
 {
     diag_set_program("ld69");
 
     const char *config_path = NULL;
     const char *output = "a.out";
-    int ninputs = 0;
+    const char **inputs = xcalloc((size_t)argc, sizeof *inputs);
+    size_t ninputs = 0;
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             usage(stdout);
+            free(inputs);
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("ld69 %s\n", CA69_VERSION_STRING);
+            free(inputs);
             return 0;
         } else if (strcmp(arg, "-C") == 0 || strcmp(arg, "--config") == 0) {
             if (i + 1 < argc)
@@ -47,23 +72,17 @@ int main(int argc, char **argv)
         } else if (arg[0] == '-' && arg[1] != '\0') {
             diag_error(NULL, "unknown option '%s'", arg);
         } else {
-            ninputs++;
+            inputs[ninputs++] = arg;
         }
     }
-    (void)output; /* written by a later task */
-
     if (diag_error_count() == 0) {
         if (!config_path)
             diag_error(NULL, "no linker configuration (use -C file)");
         else if (ninputs == 0)
             diag_error(NULL, "no input files (try 'ld69 --help')");
     }
-    if (diag_error_count() == 0) {
-        Config cfg;
-        config_init(&cfg);
-        if (config_read(&cfg, config_path))
-            diag_error(NULL, "linking is not implemented yet");
-        config_free(&cfg);
-    }
+    if (diag_error_count() == 0)
+        link_files(config_path, inputs, ninputs, output);
+    free(inputs);
     return diag_error_count() ? 1 : 0;
 }

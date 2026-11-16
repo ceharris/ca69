@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "common/diag.h"
+#include "common/fileio.h"
 #include "common/mem.h"
 
 void link_init(Linker *l, const Config *cfg)
@@ -306,4 +307,43 @@ bool link_run(Linker *l)
         }
     }
     return apply_fixups(l);
+}
+
+/* ------------------------------------------------------------------ */
+/* Output                                                              */
+
+/* The file memory area `m` is written to, or NULL for none. */
+static const char *area_file(const Linker *l, size_t m, const char *output)
+{
+    const CfgMemory *mem = &l->cfg->mems[m];
+    switch (mem->file) {
+    case CFG_FILE_OUTPUT: return output;
+    case CFG_FILE_NAMED: return strpool_str(&l->cfg->pool, mem->file_name);
+    case CFG_FILE_NONE: break;
+    }
+    return NULL;
+}
+
+bool link_write(const Linker *l, const char *output)
+{
+    const Config *cfg = l->cfg;
+    bool *written = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *written);
+    bool ok = true;
+    for (size_t m = 0; m < cfg->nmems; m++) {
+        const char *path = area_file(l, m, output);
+        if (written[m] || !path)
+            continue;
+        StrBuf data = STRBUF_INIT;
+        for (size_t k = m; k < cfg->nmems; k++) {
+            const char *other = area_file(l, k, output);
+            if (other && strcmp(other, path) == 0) {
+                sb_appendn(&data, (const char *)l->areas[k].data, l->areas[k].len);
+                written[k] = true;
+            }
+        }
+        ok = write_file(path, sb_cstr(&data), data.len) && ok;
+        sb_free(&data);
+    }
+    free(written);
+    return ok;
 }
