@@ -11,7 +11,10 @@
 #include "ld69/link.h"
 #include "test.h"
 
-/* Diagnostics as "line:col: message" lines (0:0 without a position). */
+/*
+ * Diagnostics as "line:col: message" lines (0:0 without a position);
+ * notes start with "note: ".
+ */
 static StrBuf messages;
 
 static void capture_sink(const Diag *d, void *ctx)
@@ -19,7 +22,8 @@ static void capture_sink(const Diag *d, void *ctx)
     (void)ctx;
     if (messages.len)
         sb_appendc(&messages, '\n');
-    sb_printf(&messages, "%u:%u: %s", (unsigned)d->pos.line, (unsigned)d->pos.col, d->message);
+    sb_printf(&messages, "%u:%u: %s%s", (unsigned)d->pos.line, (unsigned)d->pos.col,
+              d->severity == DIAG_NOTE ? "note: " : "", d->message);
 }
 
 static Config cfg;
@@ -65,6 +69,24 @@ static SrcPos at(uint32_t line)
 {
     SrcPos pos = { 0, line, 1 };
     return pos;
+}
+
+static uint32_t import(ObjFile *o, const char *name, uint32_t line)
+{
+    SrcPos pos = at(line);
+    return (uint32_t)obj_add_import(o, name, OBJ_ADDR_ABSOLUTE, &pos);
+}
+
+static void export(ObjFile *o, const char *name, Expr *e, uint32_t line)
+{
+    SrcPos pos = at(line);
+    obj_add_export(o, name, OBJ_ADDR_ABSOLUTE, e, &pos);
+}
+
+/* An imported symbol (by its index) plus an offset. */
+static Expr *sym_plus(uint32_t sym, int32_t offset)
+{
+    return expr_binary(at(0), OP_ADD, expr_symbol(at(0), sym), expr_const(at(0), offset));
 }
 
 /* seg + offset */
@@ -234,13 +256,10 @@ static void test_segment_errors(void)
     segment(a, "ZEROPAGE", 1, "00");
     ObjFile *b = object();
     segment(b, "code", 1, "00");
-    SrcPos pos = at(3);
-    obj_add_import(b, "putc", OBJ_ADDR_ABSOLUTE, &pos);
     CHECK(!do_link());
     CHECK_STR_EQ(sb_cstr(&messages),
                  "0:0: a.o: segment 'ZEROPAGE' isn't in the linker configuration\n"
                  "0:0: b.o: segment 'code' isn't in the linker configuration\n"
-                 "3:1: 'putc' is imported, which ld69 doesn't support yet\n"
                  "2:30: segment 'DATA' isn't in any object file (add 'optional = yes' if it "
                  "may be missing)");
     teardown();
@@ -298,6 +317,99 @@ static void test_full_area(void)
     teardown();
 }
 
+/* Imports name other objects' exports and the configuration's symbols. */
+static void test_symbols(void)
+{
+    setup("MEMORY { ROM: start = $8000, size = $100; }\n"
+          "SEGMENTS { CODE: load = ROM; DATA: load = ROM, define = yes;\n"
+          "           EMPTY: load = ROM, optional = yes, define = yes; }");
+    ObjFile *a = object();
+    uint32_t acode = segment(a, "CODE", 1, "000000000000");
+    uint32_t putc = import(a, "putc", 1);
+    uint32_t entry = import(a, "entry", 2);
+    uint32_t size = import(a, "__DATA_SIZE__", 3);
+    fixup(a, acode, 0, OBJ_FIX_WORD, expr_symbol(at(0), putc), 4);
+    fixup(a, acode, 2, OBJ_FIX_WORD, sym_plus(entry, 1), 5);
+    fixup(a, acode, 4, OBJ_FIX_WORD, expr_symbol(at(0), size), 6);
+    ObjFile *b = object();
+    uint32_t bcode = segment(b, "CODE", 1, "3939");
+    segment(b, "DATA", 1, "aa");
+    uint32_t empty = import(b, "__EMPTY_LOAD__", 1);
+    export(b, "putc", seg_plus(bcode, 1), 2);
+    /* An export may depend on an import. */
+    export(b, "entry", sym_plus(empty, 2), 3);
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    /* a's CODE $8000, b's CODE $8006, DATA $8008, EMPTY $8009 */
+    CHECK_STR_EQ(image(0), "8007" "800c" "0001" "3939" "aa");
+    int32_t v = 0;
+    CHECK(link_symbol_value(&lk, "__DATA_LOAD__", &v));
+    CHECK_INT_EQ(v, 0x8008);
+    CHECK(link_symbol_value(&lk, "__DATA_RUN__", &v));
+    CHECK_INT_EQ(v, 0x8008);
+    CHECK(link_symbol_value(&lk, "__EMPTY_SIZE__", &v));
+    CHECK_INT_EQ(v, 0);
+    CHECK(link_symbol_value(&lk, "entry", &v));
+    CHECK_INT_EQ(v, 0x800B);
+    CHECK(!link_symbol_value(&lk, "__CODE_LOAD__", &v));
+    CHECK(!link_symbol_value(&lk, "nothere", &v));
+    teardown();
+}
+
+static void test_symbol_errors(void)
+{
+    setup("MEMORY { ROM: start = $8000, size = $100; }\n"
+          "SEGMENTS { CODE: load = ROM, define = yes; }");
+    ObjFile *a = object();
+    segment(a, "CODE", 1, "00");
+    export(a, "x", expr_const(at(0), 1), 1);
+    import(a, "nothere", 2);
+    ObjFile *b = object();
+    export(b, "x", expr_const(at(0), 2), 3);
+    export(b, "__CODE_SIZE__", expr_const(at(0), 3), 4);
+    import(b, "x", 5);
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "3:1: 'x' is already defined by a.o\n"
+                 "1:1: note: the first definition is here\n"
+                 "4:1: '__CODE_SIZE__' is already defined by the linker configuration\n"
+                 "2:12: note: the first definition is here\n"
+                 "2:1: 'nothere' is imported, but nothing exports it");
+    teardown();
+}
+
+/* Errors in an export's value are reported once, where it is defined. */
+static void test_export_value_errors(void)
+{
+    setup("MEMORY { ROM: start = $8000, size = $100; }\n"
+          "SEGMENTS { CODE: load = ROM; }");
+    ObjFile *a = object();
+    uint32_t code = segment(a, "CODE", 1, "00000000");
+    uint32_t p = import(a, "p", 1);
+    uint32_t q = import(a, "q", 2);
+    uint32_t d = import(a, "d", 3);
+    fixup(a, code, 0, OBJ_FIX_BYTE, expr_symbol(at(0), p), 4);
+    fixup(a, code, 1, OBJ_FIX_BYTE, expr_symbol(at(0), q), 5);
+    fixup(a, code, 2, OBJ_FIX_BYTE, expr_symbol(at(0), d), 6);
+    fixup(a, code, 3, OBJ_FIX_BYTE, expr_symbol(at(0), d), 7);
+    ObjFile *b = object();
+    uint32_t bcode = segment(b, "CODE", 1, "");
+    uint32_t bp = import(b, "p", 1);
+    uint32_t bq = import(b, "q", 2);
+    export(b, "q", sym_plus(bp, 1), 8);
+    export(b, "p", sym_plus(bq, -1), 9);
+    export(b, "d", expr_binary(at(10), OP_DIV, expr_segment(at(10), bcode),
+                               expr_const(at(10), 0)), 10);
+    /* never used, so never computed */
+    export(b, "unused", expr_binary(at(11), OP_MOD, expr_const(at(11), 1),
+                                    expr_const(at(11), 0)), 11);
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "9:1: the value of 'p' depends on itself\n"
+                 "10:1: division by zero");
+    teardown();
+}
+
 /* The bytes of a file, in hex; "(none)" if it can't be read. */
 static const char *file_hex(const char *path)
 {
@@ -350,6 +462,9 @@ int main(void)
     RUN_TEST(test_segment_errors);
     RUN_TEST(test_placement_errors);
     RUN_TEST(test_full_area);
+    RUN_TEST(test_symbols);
+    RUN_TEST(test_symbol_errors);
+    RUN_TEST(test_export_value_errors);
     RUN_TEST(test_write);
     sb_free(&messages);
     sb_free(&image_text);
