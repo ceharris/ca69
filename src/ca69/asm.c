@@ -342,7 +342,7 @@ void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos)
 
     /* A relative operand needs its own address too. */
     bool relative = size == OSIZE_REL8 || size == OSIZE_REL16;
-    int32_t value;
+    int32_t value = 0;
     EvalStatus st = EVAL_UNKNOWN;
     if (!relative || addresses_known(a))
         st = eval(a, e, true, &value);
@@ -578,7 +578,8 @@ static void place_code(Asm *a, uint32_t end)
     uint8_t *code = xmalloc(size ? size : 1);
     for (size_t i = 0; i < a->nfrags; i++) {
         Frag *f = &a->frags[i];
-        memcpy(code + (f->addr - a->opt.org), a->code + f->offset, f->len);
+        if (f->len) /* a->code is NULL if nothing was emitted */
+            memcpy(code + (f->addr - a->opt.org), a->code + f->offset, f->len);
     }
     for (size_t i = 0; i < a->nfixups; i++) {
         Fixup *x = &a->fixups[i];
