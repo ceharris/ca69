@@ -9,8 +9,13 @@
  *     [label:] [mnemonic [operand]]
  *     name = expression
  *
- * Until segments and the object format exist (milestones 2 and 3), code is
- * assembled at an absolute origin into a single byte buffer.
+ * Code is assembled into a single byte buffer, either at an absolute
+ * origin or as one relocatable segment, CODE (more segments and the
+ * object file come later in milestone 2). In relocatable code, addresses
+ * are offsets from the start of the segment, which the linker places:
+ * labels are relative to the segment's base (see symtab.h), and operands
+ * whose values depend on where the segment goes are left for the linker
+ * (Fixup.link).
  *
  * An instruction whose operand value is known when it is read gets its
  * size then. One whose size depends on a value that isn't known yet (a
@@ -34,19 +39,21 @@
 
 typedef struct AsmOptions {
     Cpu cpu;
-    uint16_t org;      /* address of the first byte */
+    bool absolute;     /* assemble at `org`; otherwise relocatable */
+    uint16_t org;      /* address of the first byte, if absolute */
     bool setdp;        /* as if `.setdp dp_page` were in effect */
     uint8_t dp_page;   /* direct page assumed for addresses (default 0) */
     bool lt_gt_bytes;  /* unary < and > mean low byte / high byte */
 } AsmOptions;
 
-/* 6809, origin 0, direct page 0 assumed (no .setdp), lwasm-style < and >. */
+/* 6809, relocatable, direct page 0 assumed (no .setdp), lwasm-style < and >. */
 void asm_default_options(AsmOptions *opt);
 
 /* The bytes produced by one statement (after asm_assemble). */
 typedef struct AsmStmt {
     SrcPos pos;    /* start of the statement */
-    uint16_t addr; /* address of its first byte */
+    uint16_t addr; /* address of its first byte (in relocatable code, its
+                      offset in the segment) */
     size_t offset; /* into Asm.code */
     size_t len;
     size_t frag;   /* while assembling: the fragment holding its bytes */
@@ -78,6 +85,8 @@ typedef enum OperandSize {
  */
 typedef struct Fixup {
     OperandSize size;
+    bool link;     /* after asm_assemble: its value is known only when the
+                      program is linked, and its bytes are left as 0 */
     size_t frag;   /* the fragment it is in */
     size_t offset; /* into Asm.code */
     Expr *expr;    /* owned */
@@ -116,7 +125,8 @@ typedef struct Sizable {
 typedef struct Frag {
     size_t offset;  /* of its bytes in Asm.code */
     size_t len;     /* its length (a sizable instruction's current form) */
-    uint32_t addr;  /* address of its first byte, set by layout */
+    uint32_t addr;  /* address of its first byte (an offset in relocatable
+                       code), set by layout */
     bool sizable;
     Sizable sz;     /* if sizable */
 } Frag;
@@ -125,6 +135,8 @@ typedef struct Asm {
     AsmOptions opt;
     StrPool pool;
     SymTab syms;
+    uint32_t seg_base; /* relocatable code: the segment's SYM_SEGMENT
+                          symbol; 0 if absolute */
 
     uint8_t *code;
     size_t ncode;
@@ -164,6 +176,12 @@ void asm_free(Asm *a);
  */
 bool asm_assemble(Asm *a, const char *name, const char *text, size_t len);
 
+/*
+ * After asm_assemble: whether the byte at `offset` in Asm.code is (part
+ * of) an operand that the linker fills in.
+ */
+bool asm_linked_byte(const Asm *a, size_t offset);
+
 /* ---- For the instruction encoder (insn.c) ---- */
 
 const Token *asm_cur(Asm *a);
@@ -179,7 +197,10 @@ void asm_expected(Asm *a, const char *what);
  */
 Expr *asm_parse_expr(Asm *a);
 
-/* Evaluate without reporting errors. */
+/*
+ * Evaluate to a constant without reporting errors; EVAL_LINK if the value
+ * is known only at link time.
+ */
 EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value);
 
 /* Emit one byte, such as an indexed postbyte. */

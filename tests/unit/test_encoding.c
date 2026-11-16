@@ -40,6 +40,7 @@ static bool check_entry(const GoldenFile *gf, const GoldenEntry *e)
     AsmOptions opt;
     asm_default_options(&opt);
     opt.cpu = e->cpu == GOLDEN_CPU_6309 ? CPU_6309 : CPU_6809;
+    opt.absolute = true;
     opt.org = (uint16_t)e->org;
     if (e->setdp >= 0) {
         opt.setdp = true;
