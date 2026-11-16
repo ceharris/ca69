@@ -1,7 +1,9 @@
 # Everything except main() lives in a library so unit tests can link it.
 add_library(ca69asm STATIC
+    asm.c
     expr.c
     exprparse.c
+    insn.c
     scanner.c
     symtab.c
     tokreader.c)

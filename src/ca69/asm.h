@@ -1,0 +1,121 @@
+#ifndef CA69_ASM_H
+#define CA69_ASM_H
+
+/*
+ * The assembler: reads statements and produces machine code.
+ *
+ * A statement is
+ *
+ *     [label:] [mnemonic [operand]]
+ *     name = expression
+ *
+ * Until segments and the object format exist (milestones 2 and 3), code is
+ * assembled at an absolute origin into a single byte buffer. Operands whose
+ * value isn't known yet (forward references) are recorded as fixups and
+ * filled in once the whole source has been read. Their size is decided
+ * when the instruction is read: an unforced memory operand that isn't
+ * known yet uses extended addressing. (Relaxation, which starts from the
+ * smallest form instead, comes in a later PR; see docs/PLAN.md.)
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "ca69/expr.h"
+#include "ca69/exprparse.h"
+#include "ca69/symtab.h"
+#include "ca69/tokreader.h"
+#include "common/opcodes.h"
+#include "common/strpool.h"
+
+typedef struct AsmOptions {
+    Cpu cpu;
+    uint16_t org;      /* address of the first byte */
+    bool setdp;        /* as if `.setdp dp_page` were in effect */
+    uint8_t dp_page;   /* direct page assumed for addresses (default 0) */
+    bool lt_gt_bytes;  /* unary < and > mean low byte / high byte */
+} AsmOptions;
+
+/* 6809, origin 0, direct page 0 assumed (no .setdp), lwasm-style < and >. */
+void asm_default_options(AsmOptions *opt);
+
+/* The bytes produced by one statement. */
+typedef struct AsmStmt {
+    SrcPos pos;    /* start of the statement */
+    uint16_t addr; /* address of its first byte */
+    size_t offset; /* into Asm.code */
+    size_t len;
+} AsmStmt;
+
+/* How an operand value is stored, and the values it accepts. */
+typedef enum OperandSize {
+    OSIZE_BYTE,   /* 8 bits: -128 to 255 */
+    OSIZE_WORD,   /* 16 bits: -32768 to 65535 */
+    OSIZE_DIRECT  /* low byte of a 16-bit address in the direct page */
+} OperandSize;
+
+/* An operand to be filled in once its value is known. */
+typedef struct Fixup {
+    OperandSize size;
+    size_t offset; /* into Asm.code */
+    Expr *expr;    /* owned */
+    SrcPos pos;    /* start of the operand expression */
+} Fixup;
+
+typedef struct Asm {
+    AsmOptions opt;
+    StrPool pool;
+    SymTab syms;
+
+    uint8_t *code;
+    size_t ncode;
+    size_t code_cap;
+    AsmStmt *stmts;
+    size_t nstmts;
+    size_t stmts_cap;
+    Fixup *fixups;
+    size_t nfixups;
+    size_t fixups_cap;
+
+    uint32_t pc;      /* address of the next byte */
+    uint32_t stmt_pc; /* address of the current statement ('*') */
+    bool overflowed;  /* "past $FFFF" has been reported */
+
+    TokenReader in;
+    ExprParser ep;
+} Asm;
+
+void asm_init(Asm *a, const AsmOptions *opt);
+void asm_free(Asm *a);
+
+/*
+ * Assemble a complete source text. `name` is the file name used in
+ * diagnostics. Returns true if no errors were reported.
+ */
+bool asm_assemble(Asm *a, const char *name, const char *text, size_t len);
+
+/* ---- For the instruction encoder (insn.c) ---- */
+
+const Token *asm_cur(Asm *a);
+const Token *asm_peek(Asm *a);
+void asm_advance(Asm *a);
+
+/* Report "expected X, found Y" at the current token. */
+void asm_expected(Asm *a, const char *what);
+
+/* Parse an expression; references to '*' become the statement's address. */
+Expr *asm_parse_expr(Asm *a);
+
+/* Evaluate without reporting errors. */
+EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value);
+
+void asm_emit_opcode(Asm *a, uint16_t op);
+
+/*
+ * Emit an operand, now if its value is known and otherwise as a fixup.
+ * Takes ownership of `e`. `pos` is where the operand starts.
+ */
+void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos);
+
+#endif
