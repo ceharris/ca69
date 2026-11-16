@@ -3,6 +3,7 @@ add_library(ca69common STATIC
     expr.c
     fileio.c
     mem.c
+    objfile.c
     opcodes.c
     srcpos.c
     strbuf.c
