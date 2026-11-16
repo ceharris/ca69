@@ -169,6 +169,18 @@ static void emit_opcode(Asm *a, Operand *o, uint16_t opcode)
 }
 
 /*
+ * Emit an instruction whose size depends on the operand's value, given its
+ * forms from smallest to largest; the size is chosen now if the value is
+ * known, and otherwise by layout.
+ */
+static void emit_sizable(Asm *a, Operand *o, const AsmForm *forms, int nforms)
+{
+    asm_emit_sizable(a, forms, nforms, o->imm, &o->imm_pos, o->expr, &o->epos);
+    o->imm = NULL;
+    o->expr = NULL;
+}
+
+/*
  * An accumulator name followed by ','? Returns its mode bits, or 0. On a
  * 6809, the 6309's E, F and W aren't registers, so `e,x` is a symbol
  * offset.
@@ -311,13 +323,10 @@ static bool immediate(Asm *a, const Opcode *op)
     return true;
 }
 
-/* Whether a known value is an address in the assumed direct page. */
-static bool in_direct_page(Asm *a, int32_t v)
-{
-    return v >= -32768 && v <= 0xFFFF && (((uint32_t)v >> 8) & 0xFF) == a->opt.dp_page;
-}
-
-/* Direct or extended addressing. */
+/*
+ * Direct or extended addressing. Unforced, an address in the assumed
+ * direct page uses direct addressing if the instruction has it.
+ */
 static bool direct_or_extended(Asm *a, const Opcode *op, Operand *o)
 {
     bool has_dir = op->mem[MEM_DIR] != OPCODE_NONE;
@@ -337,12 +346,15 @@ static bool direct_or_extended(Asm *a, const Opcode *op, Operand *o)
     case FORCE_EXT:
         mode = MEM_EXT;
         break;
-    case FORCE_NONE: {
-        int32_t v;
-        bool direct = asm_eval(a, o->expr, &v) == EVAL_OK && in_direct_page(a, v);
-        mode = direct && has_dir ? MEM_DIR : has_ext ? MEM_EXT : MEM_DIR;
+    case FORCE_NONE:
+        if (has_dir && has_ext) {
+            AsmForm forms[] = { { op->mem[MEM_DIR], -1, OSIZE_DIRECT },
+                                { op->mem[MEM_EXT], -1, OSIZE_WORD } };
+            emit_sizable(a, o, forms, 2);
+            return true;
+        }
+        mode = has_ext ? MEM_EXT : MEM_DIR;
         break;
-    }
     default:
         return offset_force_not_allowed(&o->force);
     }
@@ -435,31 +447,6 @@ static bool forced_offset_size(const Operand *o, OffsetSize *size)
 }
 
 /*
- * The smallest offset size for an unforced offset whose value is known
- * now; 16 bits if it isn't known yet. A zero offset from X, Y, U or S uses
- * the no-offset form, which is the same size and a cycle faster.
- */
-static OffsetSize choose_offset_size(Asm *a, const Opcode *op, const Operand *o)
-{
-    int32_t v;
-    if (asm_eval(a, o->expr, &v) != EVAL_OK)
-        return OFFSET_16;
-    if (o->mode == IDX_PCR) {
-        /* The offset is from the end of the instruction with an 8-bit offset. */
-        uint32_t end = a->pc + (uint32_t)opcode_size(op->mem[MEM_IDX]) + (o->imm ? 3 : 2);
-        if (v < -32768 || v > 0xFFFF)
-            return OFFSET_16; /* reported when stored */
-        v = asm_wrapped_offset(v, end);
-    } else if (o->mode == IDX_OFFSET) {
-        if (v == 0)
-            return OFFSET_NONE;
-        if (v >= -16 && v <= 15 && !o->indirect)
-            return OFFSET_5;
-    }
-    return v >= -128 && v <= 127 ? OFFSET_8 : OFFSET_16;
-}
-
-/*
  * Indexed from W (6309): no offset or a 16-bit offset, and auto-increment
  * or decrement by 2. Each has its own postbyte.
  */
@@ -484,9 +471,11 @@ static bool indexed_w(Asm *a, const Opcode *op, Operand *o, OffsetSize size)
             return false;
         }
         if (o->expr && size == OFFSET_NONE) {
-            int32_t v;
-            bool zero = asm_eval(a, o->expr, &v) == EVAL_OK && v == 0;
-            size = zero ? OFFSET_NONE : OFFSET_16;
+            /* A zero offset uses ,W. */
+            AsmForm forms[] = { { op->mem[MEM_IDX], o->indirect ? 0x90 : 0x8F, OSIZE_NONE },
+                                { op->mem[MEM_IDX], o->indirect ? 0xB0 : 0xAF, OSIZE_WORD } };
+            emit_sizable(a, o, forms, 2);
+            return true;
         }
         if (size == OFFSET_NONE)
             post = o->indirect ? 0x90 : 0x8F;
@@ -537,8 +526,23 @@ static bool indexed(Asm *a, const Opcode *op, Operand *o)
         post = (uint8_t)(0x80 | rr | ind | o->acc_bits);
         break;
     case IDX_OFFSET:
-        if (o->expr && size == OFFSET_NONE)
-            size = choose_offset_size(a, op, o);
+        if (o->expr && size == OFFSET_NONE) {
+            /*
+             * The smallest size that holds the offset. A zero offset uses
+             * the no-offset form (,R), which is the same size as a 5-bit
+             * offset and a cycle faster. There is no 5-bit indirect offset.
+             */
+            uint16_t opcode = op->mem[MEM_IDX];
+            AsmForm forms[ASM_MAX_FORMS];
+            int n = 0;
+            forms[n++] = (AsmForm){ opcode, 0x84 | rr | ind, OSIZE_NONE };
+            if (!o->indirect)
+                forms[n++] = (AsmForm){ opcode, rr, OSIZE_OFFSET5 };
+            forms[n++] = (AsmForm){ opcode, 0x88 | rr | ind, OSIZE_SBYTE };
+            forms[n++] = (AsmForm){ opcode, 0x89 | rr | ind, OSIZE_WORD };
+            emit_sizable(a, o, forms, n);
+            return true;
+        }
         switch (size) {
         case OFFSET_NONE: post = (uint8_t)(0x84 | rr | ind); break;
         case OFFSET_5: post = rr; osize = OSIZE_OFFSET5; break;
@@ -548,17 +552,26 @@ static bool indexed(Asm *a, const Opcode *op, Operand *o)
         break;
     case IDX_PC:
     case IDX_PCR:
-    default:
-        if (size == OFFSET_NONE)
-            size = choose_offset_size(a, op, o);
+    default: {
+        bool pcr = o->mode == IDX_PCR;
+        if (size == OFFSET_NONE) {
+            /* For PCR, the offset is from the end of the instruction. */
+            AsmForm forms[] = {
+                { op->mem[MEM_IDX], 0x8C | ind, pcr ? OSIZE_REL8 : OSIZE_SBYTE },
+                { op->mem[MEM_IDX], 0x8D | ind, pcr ? OSIZE_REL16 : OSIZE_WORD },
+            };
+            emit_sizable(a, o, forms, 2);
+            return true;
+        }
         if (size == OFFSET_8) {
             post = (uint8_t)(0x8C | ind);
-            osize = o->mode == IDX_PCR ? OSIZE_REL8 : OSIZE_SBYTE;
+            osize = pcr ? OSIZE_REL8 : OSIZE_SBYTE;
         } else {
             post = (uint8_t)(0x8D | ind);
-            osize = o->mode == IDX_PCR ? OSIZE_REL16 : OSIZE_WORD;
+            osize = pcr ? OSIZE_REL16 : OSIZE_WORD;
         }
         break;
+    }
     }
 
     emit_opcode(a, o, op->mem[MEM_IDX]);

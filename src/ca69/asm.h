@@ -10,12 +10,15 @@
  *     name = expression
  *
  * Until segments and the object format exist (milestones 2 and 3), code is
- * assembled at an absolute origin into a single byte buffer. Operands whose
- * value isn't known yet (forward references) are recorded as fixups and
- * filled in once the whole source has been read. Their size is decided
- * when the instruction is read: an unforced memory operand that isn't
- * known yet uses extended addressing. (Relaxation, which starts from the
- * smallest form instead, comes in a later PR; see docs/PLAN.md.)
+ * assembled at an absolute origin into a single byte buffer.
+ *
+ * An instruction whose operand value is known when it is read gets its
+ * size then. One whose size depends on a value that isn't known yet (a
+ * forward reference, or an address after such an instruction) becomes a
+ * sizable fragment: it starts at its smallest form, and once the whole
+ * source has been read, a layout pass enlarges it until its operand fits
+ * (relaxation; see docs/PLAN.md). Operands whose size is decided but whose
+ * value isn't known yet are recorded as fixups and filled in after layout.
  */
 
 #include <stdbool.h>
@@ -40,16 +43,18 @@ typedef struct AsmOptions {
 /* 6809, origin 0, direct page 0 assumed (no .setdp), lwasm-style < and >. */
 void asm_default_options(AsmOptions *opt);
 
-/* The bytes produced by one statement. */
+/* The bytes produced by one statement (after asm_assemble). */
 typedef struct AsmStmt {
     SrcPos pos;    /* start of the statement */
     uint16_t addr; /* address of its first byte */
     size_t offset; /* into Asm.code */
     size_t len;
+    size_t frag;   /* while assembling: the fragment holding its bytes */
 } AsmStmt;
 
 /* How an operand value is stored, and the values it accepts. */
 typedef enum OperandSize {
+    OSIZE_NONE,    /* no bytes; the value must be 0 (a zero indexed offset) */
     OSIZE_BYTE,    /* 8 bits: -128 to 255 */
     OSIZE_WORD,    /* 16 bits: -32768 to 65535 */
     OSIZE_LONG,    /* 32 bits: any value */
@@ -67,14 +72,54 @@ typedef enum OperandSize {
                       from the end of the operand (wrapping around 64K) */
 } OperandSize;
 
-/* An operand to be filled in once its value is known. */
+/*
+ * An operand to be filled in once its value is known. A relative operand
+ * (OSIZE_REL8/16) is relative to the address after it.
+ */
 typedef struct Fixup {
     OperandSize size;
+    size_t frag;   /* the fragment it is in */
     size_t offset; /* into Asm.code */
     Expr *expr;    /* owned */
     SrcPos pos;    /* start of the operand expression */
-    uint32_t base; /* OSIZE_REL8/16: address the offset is relative to */
 } Fixup;
+
+/*
+ * One encoding of a sizable instruction: the opcode, then the immediate
+ * byte if the instruction has one (aim/oim/eim/tim), then the postbyte if
+ * any, then the operand.
+ */
+typedef struct AsmForm {
+    uint16_t opcode;
+    int postbyte;      /* -1 if none */
+    OperandSize size;  /* of the operand */
+} AsmForm;
+
+#define ASM_MAX_FORMS 4
+
+/* A sizable instruction: its forms, smallest first, and its operands. */
+typedef struct Sizable {
+    AsmForm forms[ASM_MAX_FORMS];
+    int nforms;
+    Expr *imm;       /* immediate byte, or NULL; owned */
+    SrcPos imm_pos;
+    Expr *expr;      /* the operand that decides the form; owned */
+    SrcPos pos;
+} Sizable;
+
+/*
+ * A piece of the output: bytes of a fixed size, or one sizable
+ * instruction. The bytes of a fixed fragment are in Asm.code as they are
+ * assembled; a sizable instruction's are added once layout has chosen its
+ * form.
+ */
+typedef struct Frag {
+    size_t offset;  /* of its bytes in Asm.code */
+    size_t len;     /* its length (a sizable instruction's current form) */
+    uint32_t addr;  /* address of its first byte, set by layout */
+    bool sizable;
+    Sizable sz;     /* if sizable */
+} Frag;
 
 typedef struct Asm {
     AsmOptions opt;
@@ -90,9 +135,20 @@ typedef struct Asm {
     Fixup *fixups;
     size_t nfixups;
     size_t fixups_cap;
+    Frag *frags;
+    size_t nfrags;
+    size_t frags_cap;
+    size_t cur_frag;  /* the fragment bytes are added to */
+    size_t nsizable;  /* sizable fragments so far */
+    bool laid_out;    /* layout is done: every address is known */
 
-    uint32_t pc;      /* address of the next byte */
-    uint32_t stmt_pc; /* address of the current statement ('*') */
+    uint32_t pc;      /* address of the next byte, if addresses are known;
+                         otherwise with each sizable instruction's smallest
+                         form */
+    uint32_t stmt_pc; /* the same for the current statement */
+    size_t stmt_frag; /* where the current statement starts: fragment and */
+    size_t stmt_offset; /* offset into Asm.code */
+    uint32_t stmt_sym;  /* hidden label for '*' in this statement, or 0 */
     bool overflowed;  /* "past $FFFF" has been reported */
 
     TokenReader in;
@@ -117,7 +173,10 @@ void asm_advance(Asm *a);
 /* Report "expected X, found Y" at the current token. */
 void asm_expected(Asm *a, const char *what);
 
-/* Parse an expression; references to '*' become the statement's address. */
+/*
+ * Parse an expression; references to '*' become the statement's address
+ * (a hidden label if that isn't known until layout).
+ */
 Expr *asm_parse_expr(Asm *a);
 
 /* Evaluate without reporting errors. */
@@ -139,6 +198,19 @@ void asm_emit_opcode(Asm *a, uint16_t op);
  * its offset is from the address after it.
  */
 void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos);
+
+/*
+ * Emit an instruction whose size depends on the value of `e`: `forms` are
+ * its encodings, smallest first (at most ASM_MAX_FORMS), and each
+ * operand size must be one of OSIZE_NONE, OSIZE_OFFSET5, OSIZE_SBYTE,
+ * OSIZE_DIRECT and OSIZE_REL8, whose values are limited, or OSIZE_WORD or
+ * OSIZE_REL16, which hold any address. If the value can be known now,
+ * the smallest form it fits is emitted now; otherwise the instruction
+ * becomes a sizable fragment. `imm` (may be NULL) is the immediate byte
+ * of aim/oim/eim/tim. Takes ownership of `imm` and `e`.
+ */
+void asm_emit_sizable(Asm *a, const AsmForm *forms, int nforms, Expr *imm,
+                      const SrcPos *imm_pos, Expr *e, const SrcPos *pos);
 
 /*
  * The offset from `base` to `target` in the 64K address space, as stored

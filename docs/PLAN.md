@@ -219,13 +219,61 @@ get the smallest form without being forced by hand.
     constant while parsing may not, as in ca65.
   - Listings are produced after layout.
   - Object files contain final sizes; the linker does no relaxation.
-- **Interim (milestone 1, tasks 3–6):** until relaxation exists, sizes are
-  decided when an instruction is read: an unforced memory operand uses
-  direct addressing if its value is already known and in the assumed
-  direct page, and extended addressing otherwise (including every forward
-  reference). An unforced indexed or PC-relative offset that isn't known
-  yet uses 16 bits. Forward references are patched once the source has
-  been read.
+- lwasm differs: since lwtools 4.14 its default (pragma `forwardrefmax`)
+  gives every forward reference the largest form, as two-pass assemblers
+  do. With `noforwardrefmax` it relaxes too, but doesn't always find the
+  smallest form (it sometimes gives `n,PCR` 16 bits where 8 fit), and
+  lwasm 4.23 can emit wrong code: an unforced operand that was direct
+  while its label was below $100 stays direct after the label moves past
+  $FF, keeping only the low byte (`jsr target` with `target` at $0100
+  assembles as `jsr $00`). So ca69's layout is checked against lwasm by
+  forcing ca69's chosen sizes in lwasm's input, not by comparing the two
+  layouts.
+
+How it works (milestone 1, task 7; `asm.c`):
+
+- An instruction whose operand value is known when it is read gets its
+  size then, as before relaxation. One whose value isn't known yet
+  becomes a *sizable fragment* holding its forms, smallest first (e.g.
+  direct then extended; `,R`, 5-, 8- then 16-bit offsets). A PC-relative
+  operand is also sizable when its own address isn't known. Instructions
+  whose size can't vary (branches, forced sizes, immediates) are fixed
+  bytes with fixups as before.
+- Addresses after the first sizable fragment aren't known until layout:
+  labels there record their fragment and offset, and `*` becomes a hidden
+  label at the statement. Constants that depend on them stay pending.
+- Layout gives each fragment an address, gives those labels provisional
+  values, and enlarges any sizable instruction whose value doesn't fit
+  its current length, repeating until nothing grows. Constants that
+  depend on provisional values are evaluated afresh in each pass, and
+  errors during passes (say, a division by zero that goes away once sizes
+  settle) aren't reported; only the final values are checked.
+- Because sizes never shrink, an operand whose value moves back toward
+  zero during layout can keep a larger form than its final value needs.
+  Addresses only increase as instructions grow, so a distance between
+  two points in the code only gets longer: a label relative to the
+  instruction (`label,PCR`) or a difference of labels. An operand that
+  adds a constant to such a distance can get shorter, as can a
+  PC-relative operand with a constant target: `C,PCR`, or `L+167,PCR`
+  where `L` is behind the instruction and the target is ahead of it.
+  Those can keep a 16-bit offset where 8 bits would fit. The result is
+  always correct, just not always minimal; in random tests this happened
+  in about 1 program in 200. Decided in review of #10: accept this, with
+  no shrink pass (which would need a guard against sizes oscillating); a
+  forced `<` gives the short form where it matters.
+- A shrink pass remains possible later. Sizable instructions keep every
+  form and their expression until the code is placed, and nothing keeps
+  values that layout can still change, so it would be confined to
+  `layout()`: after the growth loop gives a correct layout, save each
+  sizable instruction's length, try smaller forms that fit, run growth
+  again, and keep the result only if it is consistent and smaller
+  (otherwise restore the saved lengths). To keep this possible, nothing
+  may act on layout-dependent values during a pass (no `.if` or `.res`
+  on them, as already decided), and termination must not rely on
+  anything but sizable instructions only growing (alignment padding
+  can already shrink).
+- Running past $FFFF because instructions grew is reported after layout,
+  at the first statement that crosses it.
 
 ### Statements and operand values
 
@@ -418,7 +466,7 @@ PRs #2/#3 (GitHub Actions CI).
 | 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | merged (#7) |
 | 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | merged (#8) |
 | 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | merged (#9) |
-| 7 | Relaxation of forward references (sizable fragments and the layout pass) | **next** |
+| 7 | Relaxation of forward references (sizable fragments and the layout pass) | **in review** (#10) |
 
 Notes for resuming:
 
@@ -429,10 +477,14 @@ Notes for resuming:
   `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the
   golden files agree with lwasm everywhere (no `=!` overrides were
-  needed). What remains of milestone 1 is task 7, relaxation: today sizes
-  are decided when an instruction is read (`choose_offset_size`,
-  `direct_or_extended` in `insn.c`), and forward references are patched
-  from `Asm.fixups` once the source has been read.
+  needed). Forward references are relaxed (task 7): see "Instruction
+  sizing and forward references". Once task 7 merges, milestone 1 is
+  done and milestone 2 (object format, `od69`, minimal `ld69`) is next;
+  it needs planning into tasks first.
+- Layout today places one block of code at an absolute origin. Milestone
+  2/3 segments will lay out each segment separately, and labels in
+  relocatable segments won't have known absolute addresses at all, only
+  differences within a segment (see the decision above).
 - The symbol table has one global scope; scoped names, cheap locals and
   unnamed labels report "not supported yet" (milestone 3).
 - `test_encoding` compares ca69 with the golden files in
