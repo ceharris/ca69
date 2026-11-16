@@ -163,7 +163,7 @@ get the smallest form without being forced by hand.
     constant while parsing may not, as in ca65.
   - Listings are produced after layout.
   - Object files contain final sizes; the linker does no relaxation.
-- **Interim (milestone 1, PRs 3–6):** until relaxation exists, sizes are
+- **Interim (milestone 1, tasks 3–6):** until relaxation exists, sizes are
   decided when an instruction is read: an unforced memory operand uses
   direct addressing if its value is already known and in the assumed
   direct page, and extended addressing otherwise (including every forward
@@ -180,7 +180,9 @@ get the smallest form without being forced by hand.
   are errors. `*` in it means the address of the defining statement.
 - Operand ranges: 8-bit operands (immediate bytes) accept -128 to 255;
   16-bit operands (immediate words, addresses) accept -32768 to 65535.
-  lwasm doesn't check 16-bit values; ca69 reports them as errors.
+  lwasm doesn't check 16-bit values; ca69 reports them as errors, with no
+  option to turn the check off (decided in review of #6). Truncate
+  explicitly with `.loword()` or `& $FFFF`, as with `.lobyte()` for bytes.
 - Inherent instructions with an operand are errors (lwasm treats the
   operand as a comment).
 
@@ -335,7 +337,7 @@ to load and run.
 | # | Milestone | Done when |
 |---|-----------|-----------|
 | 0 | Skeleton: CMake project, common library, diagnostics, test harness, golden-file generator | `ctest` runs a trivial test (**done**) |
-| 1 | Scanner, expressions, full 6809/6309 instruction encoder (split into PRs; see "Current status") | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand (**in progress**) |
+| 1 | Scanner, expressions, full 6809/6309 instruction encoder (split into tasks; see "Current status") | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand (**in progress**) |
 | 2 | Object format, `od69`, minimal `ld69` (config parsing, raw binary output) | Two modules assemble, link, and produce a correct image |
 | 3 | Core ca65 features: segments, `.import`/`.export`, data directives, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, direct segments, `.setdp` | Real programs build |
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator |
@@ -348,14 +350,14 @@ to load and run.
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
 
-**Milestone 1 — in progress.** Planned as these PRs:
+**Milestone 1 — in progress.** Planned as these tasks, each its own PR:
 
-| # | PR | Status |
+| Task | Work | Status |
 |---|---|---|
 | 1 | Scanner (`scanner`, `--dump-tokens`) | merged (#4) |
 | 2 | Token reader, expression parser and evaluator (`tokreader`, `expr`, `exprparse`) | merged (#5) |
-| 3 | Opcode tables; a statement parser reading `label: mnemonic operand`; 6809 inherent, immediate, direct and extended modes; first golden-file comparisons with lwasm | **in review** (#6) |
-| 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | next |
+| 3 | Opcode tables; a statement parser reading `label: mnemonic operand`; 6809 inherent, immediate, direct and extended modes; first golden-file comparisons with lwasm | merged (#6) |
+| 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | **next** |
 | 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | planned |
 | 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | planned |
 | 7 | Relaxation of forward references (sizable fragments and the layout pass) | planned |
@@ -369,7 +371,7 @@ Notes for resuming:
   `@setdp`.
 - The opcode table (`src/common/opcodes.c`) has every 6809 instruction
   with all its opcodes, including indexed, branch and register forms;
-  `insn.c` reports "not supported yet" for those operands. PR 4 adds
+  `insn.c` reports "not supported yet" for those operands. Task 4 adds
   indexed operand parsing where `memory_operand` currently stops at `,`
   or `[`, and enables the force kinds `FORCE_B5`/`B8`/`B16` there.
 - The symbol table has one global scope; scoped names, cheap locals and

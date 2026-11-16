@@ -6,7 +6,7 @@ Hitachi 6309, using ca65 syntax and an ld65-style linker. C11, CMake, ctest.
 The design and milestones are in `docs/PLAN.md`. Read it before making design
 changes, and keep it current when decisions are made or revised. When
 resuming work, start from its "Current status" section (what has merged and
-which PR is next), and update that section whenever a PR merges.
+which task is next), and update that section whenever a PR merges.
 
 ## Project memory
 
@@ -36,8 +36,12 @@ Claude's per-machine memory directory:
   `gh api repos/ceharris/ca69/pulls/<n>/comments`.
 - Each PR is a unit sized for review by a human: one coherent change,
   typically a few hundred lines of non-test code. Milestones larger than that
-  are split into several PRs (e.g. milestone 1 might be scanner and
-  expressions, then 6809 encoding, then 6309 extensions).
+  are split into several tasks, each its own PR (e.g. milestone 1 might be
+  scanner and expressions, then 6809 encoding, then 6309 extensions).
+- Call these units of work **tasks**, not PRs, in PR titles, descriptions,
+  `PLAN.md` and similar text ("Milestone 1, Task 3"), so a number can't be
+  mistaken for a GitHub PR or issue number. "PR" with a number always means
+  the GitHub identifier, written `#6` or "PR #6".
 - Within a PR, use logical commits that each build and pass tests, so the PR
   can be reviewed commit by commit.
 - Branch names describe the unit of work, e.g. `milestone-0`,
