@@ -313,17 +313,129 @@ How it works (milestone 1, task 7; `asm.c`):
   can be built separately. Evaluation reports a value as known, unknown
   (depends on an undefined symbol or the program counter), or an error.
 
+### Segments and relocatable values
+
+Decided in review of #11. Linking two modules needs relocatable segments
+and `.import`/`.export`, so their minimal forms are part of milestone 2:
+
+- `.segment "NAME"`, without attributes (`: direct` comes with direct
+  segments in milestone 3). Code before any `.segment` is in `CODE`, as
+  in ca65.
+- `.import name[, name...]` and `.export name[, name...]`. Not
+  `.export name = expr`, `.global`, or the `dp` forms (milestone 3).
+
+**Relocatable values.** An expression evaluates to a *linear form*: a
+constant plus a sum of terms `coefficient × base`, where a base is a
+segment of this file or an imported symbol (ca65 does the same). A label in a relocatable segment is `segment + offset`.
+
+- No terms: a constant, as today. So `end - start`, `bra label` and
+  `label,PCR` within one segment are known at assembly time, and range
+  errors are reported then.
+- Anything else is known only at link time: the operand becomes a fixup
+  and its expression goes into the object file as a tree. The linker
+  evaluates any tree, so `.hibyte(label)` or `label * 2` work too. A
+  sizable instruction whose operand isn't constant takes its largest form
+  (or direct for direct symbols, in milestone 3), as already decided.
+- So operators that aren't linear (`.hibyte`, comparisons, `*` of two
+  non-constants) on a relocatable value are not assembly-time errors;
+  the expression is just evaluated at link time.
+
+**Absolute code.** `AsmOptions.org` stays, as an option that makes
+the default segment absolute at that address; golden tests, unit tests
+and `--dump-code` keep using it. The `ca69` command line produces only
+relocatable code (no `--org`); ca65's `.org` arrives in milestone 3.
+`--dump-code` without an origin prints segment offsets and `..` for bytes
+the linker fills in.
+
 ### Object file format
 
-- Versioned header followed by a table of sections; readers skip unknown
-  sections, so new sections (e.g. full debug info) can be added later
-  without breaking the format.
-- Contents: string pool, source file table, segments (name, address size,
-  alignment, fragments), imports and exports (with address sizes), fixup
-  expression trees (with size and range-check kind, including a
-  "direct-page offset" operation), linker assertions, and minimal line/scope
-  tables.
 - Designed so `ar69` libraries can index exports for selective linking.
+- The format and the linker are designed for milestone 3's additions
+  (address sizes, assertions, `bss` segments) but implement only what the
+  assembler can produce; the rest arrives with the assembler features.
+
+**Encoding.** Binary, little-endian, fixed-width u8/u16/u32 fields (no
+variable-length integers: files are small, and a fixed layout is easier
+to debug). A header (magic `CA69`, major and minor
+version) and a section directory (id, offset, size); readers skip
+sections they don't know. A minor version adds sections; a major version
+is incompatible, and readers reject other majors. All strings are in one
+string section and referenced by index. The spec lives in
+`docs/OBJECT.md`.
+
+Existing formats were considered and rejected (in review of #11), in
+favor of our own with ld65's overall structure:
+
+- **lwtools (LWOBJ16).** The only one with 6809 users, so adopting it
+  would let `lwlink` and `ld69` exchange objects with `lwasm`. But it
+  can't carry what the plan needs: no source positions (linker errors
+  couldn't name `file:line`), 16-bit integers in expressions (ours are
+  32-bit), no alignment, no address sizes (so no direct-page checks), no
+  range-check kinds (an 8-bit reference just keeps the low byte), exports
+  only as plain section offsets, no assertions, and no way to extend it
+  beyond the section flag bytes. Each of those would be a ca69-only
+  extension, and then the files wouldn't be lwtools objects anyway.
+- **ca65/ld65.** Closest in content (named segments, expression trees,
+  source positions, assertions, extensible), and ours borrows its
+  structure. Adopting it as-is buys little: its value would be using
+  ld65/od65/ar65 on our objects, which `ld69` exists to replace. It is
+  an internal format, documented only by the cc65 source and re-versioned
+  with cc65 releases. Its address sizes and fragment kinds are the 6502's
+  (zeropage/absolute/far, little-endian values), with no counterpart for
+  big-endian words, 5-bit offsets in a postbyte, or 64K-wrapping offsets.
+- **o65.** A relocatable *executable* format for 6502 loaders: four fixed
+  segments (text, data, bss, zero) rather than named ones, relocations
+  that add a base to the stored value (no expression trees or range
+  checks), little-endian words, no source positions. A poor fit for
+  ld65-style linking.
+
+If interoperating with lwtools turns out to matter, `ld69` could later
+read LWOBJ16 as an additional input format without constraining ours.
+
+**Segment contents.** Each segment in an object is its bytes (with
+zeros where fixups go) plus a list of fixups (offset, kind, expression,
+source position), not ld65's stream of literal/expression/fill
+fragments. Easier to write, dump and apply. A segment also records its
+name, alignment (1 until `.align` exists) and address size (absolute
+until direct segments exist). Later, `bss` segments get a size with no
+bytes.
+
+**Fixup kinds.** The linker knows only where a value goes and what
+range it accepts:
+
+| Kind | Stores | Accepts |
+|---|---|---|
+| `BYTE` | 8 bits | -128 to 255 |
+| `SBYTE` | 8 bits | -128 to 127 |
+| `WORD` | 16 bits | -32768 to 65535 |
+| `WRAP16` | 16 bits | any value, modulo 64K (long branches, 16-bit PCR) |
+| `LONG` | 32 bits | any |
+| `OFFSET5` | low 5 bits of the byte | -16 to 15 |
+| `DIRECT` | low byte of a 16-bit address | 0 to 65535 |
+
+Multi-byte values are big-endian, as on the 6809. Relative operands
+become ordinary expressions,
+`target - (segment + offset of the next byte)`, so the linker has no
+notion of a program counter. The page check of `OSIZE_DIRECT_PAGE` and
+`.setdp` becomes a linker assertion in milestone 3.
+
+**Expressions.** Prefix order, one u8 node tag then
+its operands: constant (i32), import (index), segment (index of one of
+this object's segments: the address where this object's piece of that
+segment is placed), and the unary/binary operators of `ExprOp`. When
+writing, labels become `segment + offset` and `=` constants are
+substituted by their expressions, so the object has no local symbols.
+`expr.c`/`expr.h` move to `src/common` with a new `EXPR_SEGMENT` leaf;
+the linker evaluates with an `ExprEnv` that maps import handles to
+resolved values.
+
+**Symbols and other contents.** Milestone 2 writes imports (name,
+address size, position of the `.import`) and exports (name, address
+size, expression, position) only. Source file names are stored as given
+on the command line, for diagnostics; no sizes or timestamps. Local
+labels (for map and label files), line tables and assertions are added
+as new sections when milestones 3 and 4 need them, which is what the
+section directory is for.
 
 ### Linker (`ld69`)
 
@@ -333,6 +445,47 @@ How it works (milestone 1, task 7; `asm.c`):
   expressions with range checks, and evaluates assertions.
 - Output formats: **raw binary**, **Motorola S-records**, **Intel HEX**.
 - Additional outputs: **map file**, **label/symbol file**.
+
+**Config subset (milestone 2).** ld65 syntax:
+
+```
+MEMORY {
+    ROM: start = $8000, size = $8000, file = %O, fill = yes, fillval = $FF;
+}
+SEGMENTS {
+    CODE: load = ROM, type = ro;
+    DATA: load = ROM, type = rw, align = $100, optional = yes;
+}
+```
+
+- `MEMORY`: `start`, `size`, `file` (a string, or `%O` for `-o`'s
+  name; `""` for no output), `fill`, `fillval`, `type` (accepted, `ro`
+  or `rw`).
+- `SEGMENTS`: `load`, `type` (`ro`, `rw`; `bss` and the direct type in
+  milestone 3), `align`, `start`, `optional`, `define`.
+- Values are numbers (`$hex`, `%binary`, decimal) and names only;
+  expressions and the `SYMBOLS` section come later, as do `run` (copying
+  from ROM to RAM), `offset`, `align_load`, `bank`, `FILES` (output
+  format, milestone 4) and `FEATURES`.
+
+**Placement and output.** Segments are placed in the order
+`SEGMENTS` lists them within each memory area; pieces of a segment from
+several objects are concatenated in command-line order, each aligned to
+its own alignment. Errors: a segment in an object but not in the config,
+a non-optional segment that is missing, a segment that overflows its
+area or overlaps another (`start`). Gaps between segments are filled
+with the area's `fillval` (default 0); the area is padded to `size` only
+with `fill = yes`.
+
+### Command lines
+
+- `ca69 [-o file.o] file.s`: the default output is the input name with
+  its extension replaced by `.o`, as in ca65. Command-line tests write
+  into the build tree.
+- `ld69 -C config [-o file] file.o...`: `-o` names `%O` (default
+  `a.out`, as in ld65). `-m` (map file) and `-Ln` come in milestone 4.
+- `od69 file.o...`.
+- No built-in targets (ld65's `-t`) for now.
 
 ### Listings and debug information
 
@@ -402,7 +555,11 @@ How it works (milestone 1, task 7; `asm.c`):
   Regular test runs compare only against the committed files — **no build- or
   test-time dependency on lwtools**.
 - End-to-end tests: assemble + link small programs and compare output images,
-  map files, and expected diagnostics.
+  map files, and expected diagnostics. A CMake script run by ctest
+  (`tests/run_and_compare.cmake`) runs a command and compares its output
+  file or stdout with an expected file (`cmake -E compare_files`), so
+  tests are portable to Windows without a shell. Expected images are
+  small, checked-in binaries next to their sources under `tests/link/`.
 
 ### Validating the golden files
 
@@ -449,205 +606,6 @@ to load and run.
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator |
 | 5 | Later: `ar69` and library search; `.proc`/`.scope`, `.struct`/`.union`, `.enum`, `.repeat`, `.define`, string functions; debug info | — |
 
-## Milestone 2 plan (draft for review)
-
-*Drafted 2026-11-16. Once reviewed, the decisions move into "Design
-decisions" and the task table into "Current status".*
-
-### Scope
-
-Two modules can't be linked without relocatable segments and
-`.import`/`.export`, which the milestones table listed under milestone 3.
-Only their minimal forms move into milestone 2:
-
-- `.segment "NAME"`, without attributes (`: direct` comes with direct
-  segments in milestone 3). Code before any `.segment` is in `CODE`, as
-  in ca65.
-- `.import name[, name...]` and `.export name[, name...]`. Not
-  `.export name = expr`, `.global`, or the `dp` forms.
-
-Everything else stays in milestone 3: `.org`, `.setdp`, `.assert`, direct
-segments, data directives. The object format and linker are designed for
-those (address sizes, assertions, `bss` segments) but implement only what
-the assembler can produce by the end of milestone 2; the rest is added
-alongside the assembler features in milestone 3.
-
-### Tasks
-
-| Task | Work | Size (non-test) |
-|---|---|---|
-| 1 | Relocatable values: labels are segment-relative; expressions evaluate to a constant or a relocatable value (see Q2); same-segment differences, branches and `label,PCR` stay assembly-time constants; everything else becomes a fixup that keeps its expression. Still one segment. | ~400 |
-| 2 | Directives: a directive dispatcher in the statement parser, then `.segment` (each segment its own fragments and layout), `.import`, `.export`. | ~300 |
-| 3 | Object format: spec in `docs/OBJECT.md`; an in-memory model, writer and reader in `src/common/objfile`; expression trees and their evaluator move from `src/ca69` to `src/common` (the parser stays). Round-trip unit tests. | ~500 |
-| 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | ~350 |
-| 5 | `ld69` config parser: ld65 config syntax, `MEMORY` and `SEGMENTS` with the attributes in Q9, errors with `file:line:col`. Unit tests. | ~400 |
-| 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | ~450 |
-| 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | ~250 |
-
-Task 2 needs 1; 3 needs 1 (the tree gains segment leaves); 4 needs 2
-and 3; 6 needs 4 and 5; 7 needs 6. Task 5 depends on nothing and can be
-done at any point before 6.
-
-### Design questions (with recommendations)
-
-**Q1. Scope.** As above: move only `.segment`, `.import` and `.export`
-(names only) into milestone 2. Alternative: keep milestone 2 to
-single-module links. Not recommended, since symbol resolution is half of
-what a linker is for and the format should be proven with it.
-
-**Q2. Relocatable values in the assembler.** Evaluate an expression to a
-*linear form*: a constant plus a sum of terms `coefficient × base`, where
-a base is a segment of this file or an imported symbol (ca65 does the
-same). A label in a relocatable segment is `segment + offset`.
-
-- No terms: a constant, as today. So `end - start`, `bra label` and
-  `label,PCR` within one segment are known at assembly time, and range
-  errors are reported then.
-- Anything else is known only at link time: the operand becomes a fixup
-  and its expression goes into the object file as a tree. The linker
-  evaluates any tree, so `.hibyte(label)` or `label * 2` work too. A
-  sizable instruction whose operand isn't constant takes its largest form
-  (or direct for direct symbols, in milestone 3), as already decided.
-- So operators that aren't linear (`.hibyte`, comparisons, `*` of two
-  non-constants) on a relocatable value are not assembly-time errors;
-  the expression is just evaluated at link time.
-
-**Q3. Absolute code.** `AsmOptions.org` stays, as an option that makes
-the default segment absolute at that address; golden tests, unit tests
-and `--dump-code` keep using it. The `ca69` command line produces only
-relocatable code (no `--org`); ca65's `.org` arrives in milestone 3.
-`--dump-code` without an origin prints segment offsets and `..` for bytes
-the linker fills in.
-
-**Q4. Object file encoding.** Binary, little-endian, fixed-width
-u8/u16/u32 fields (no variable-length integers: files are small, and a
-fixed layout is easier to debug). A header (magic `CA69`, major and minor
-version) and a section directory (id, offset, size); readers skip
-sections they don't know. A minor version adds sections; a major version
-is incompatible, and readers reject other majors. All strings are in one
-string section and referenced by index. The spec lives in
-`docs/OBJECT.md`.
-
-Existing formats considered (asked in review of #11). Recommendation:
-invent our own, with ld65's overall structure (Q4–Q7 as written).
-
-- **lwtools (LWOBJ16).** The only one with 6809 users, so adopting it
-  would let `lwlink` and `ld69` exchange objects with `lwasm`. But it
-  can't carry what the plan needs: no source positions (linker errors
-  couldn't name `file:line`), 16-bit integers in expressions (ours are
-  32-bit), no alignment, no address sizes (so no direct-page checks), no
-  range-check kinds (an 8-bit reference just keeps the low byte), exports
-  only as plain section offsets, no assertions, and no way to extend it
-  beyond the section flag bytes. Each of those would be a ca69-only
-  extension, and then the files wouldn't be lwtools objects anyway.
-- **ca65/ld65.** Closest in content (named segments, expression trees,
-  source positions, assertions, extensible), and Q4–Q7 borrow its
-  structure. Adopting it as-is buys little: its value would be using
-  ld65/od65/ar65 on our objects, which `ld69` exists to replace. It is
-  an internal format, documented only by the cc65 source and re-versioned
-  with cc65 releases. Its address sizes and fragment kinds are the 6502's
-  (zeropage/absolute/far, little-endian values), with no counterpart for
-  big-endian words, 5-bit offsets in a postbyte, or 64K-wrapping offsets.
-- **o65.** A relocatable *executable* format for 6502 loaders: four fixed
-  segments (text, data, bss, zero) rather than named ones, relocations
-  that add a base to the stored value (no expression trees or range
-  checks), little-endian words, no source positions. A poor fit for
-  ld65-style linking.
-
-If interoperating with lwtools turns out to matter, `ld69` could later
-read LWOBJ16 as an additional input format without constraining ours.
-
-**Q5. Segment contents.** Each segment in an object is its bytes (with
-zeros where fixups go) plus a list of fixups (offset, kind, expression,
-source position), not ld65's stream of literal/expression/fill
-fragments. Easier to write, dump and apply. A segment also records its
-name, alignment (1 until `.align` exists) and address size (absolute
-until direct segments exist). Later, `bss` segments get a size with no
-bytes.
-
-**Q6. Fixup kinds.** The linker knows only where a value goes and what
-range it accepts:
-
-| Kind | Stores | Accepts |
-|---|---|---|
-| `BYTE` | 8 bits | -128 to 255 |
-| `SBYTE` | 8 bits | -128 to 127 |
-| `WORD` | 16 bits | -32768 to 65535 |
-| `WRAP16` | 16 bits | any value, modulo 64K (long branches, 16-bit PCR) |
-| `LONG` | 32 bits | any |
-| `OFFSET5` | low 5 bits of the byte | -16 to 15 |
-| `DIRECT` | low byte of a 16-bit address | 0 to 65535 |
-
-Multi-byte values are big-endian, as on the 6809. Relative operands
-become ordinary expressions,
-`target - (segment + offset of the next byte)`, so the linker has no
-notion of a program counter. The page check of `OSIZE_DIRECT_PAGE` and
-`.setdp` becomes a linker assertion in milestone 3.
-
-**Q7. Expressions in object files.** Prefix order, one u8 node tag then
-its operands: constant (i32), import (index), segment (index of one of
-this object's segments: the address where this object's piece of that
-segment is placed), and the unary/binary operators of `ExprOp`. When
-writing, labels become `segment + offset` and `=` constants are
-substituted by their expressions, so the object has no local symbols.
-`expr.c`/`expr.h` move to `src/common` with a new `EXPR_SEGMENT` leaf;
-the linker evaluates with an `ExprEnv` that maps import handles to
-resolved values.
-
-**Q8. Symbols and other contents.** Milestone 2 writes imports (name,
-address size, position of the `.import`) and exports (name, address
-size, expression, position) only. Source file names are stored as given
-on the command line, for diagnostics; no sizes or timestamps. Local
-labels (for map and label files), line tables and assertions are added
-as new sections when milestones 3 and 4 need them, which is what the
-section directory is for.
-
-**Q9. Config subset.** ld65 syntax:
-
-```
-MEMORY {
-    ROM: start = $8000, size = $8000, file = %O, fill = yes, fillval = $FF;
-}
-SEGMENTS {
-    CODE: load = ROM, type = ro;
-    DATA: load = ROM, type = rw, align = $100, optional = yes;
-}
-```
-
-- `MEMORY`: `start`, `size`, `file` (a string, or `%O` for `-o`'s
-  name; `""` for no output), `fill`, `fillval`, `type` (accepted, `ro`
-  or `rw`).
-- `SEGMENTS`: `load`, `type` (`ro`, `rw`; `bss` and the direct type in
-  milestone 3), `align`, `start`, `optional`, `define`.
-- Values are numbers (`$hex`, `%binary`, decimal) and names only;
-  expressions and the `SYMBOLS` section come later, as do `run` (copying
-  from ROM to RAM), `offset`, `align_load`, `bank`, `FILES` (output
-  format, milestone 4) and `FEATURES`.
-
-**Q10. Placement and output.** Segments are placed in the order
-`SEGMENTS` lists them within each memory area; pieces of a segment from
-several objects are concatenated in command-line order, each aligned to
-its own alignment. Errors: a segment in an object but not in the config,
-a non-optional segment that is missing, a segment that overflows its
-area or overlaps another (`start`). Gaps between segments are filled
-with the area's `fillval` (default 0); the area is padded to `size` only
-with `fill = yes`.
-
-**Q11. Command lines.**
-- `ca69 [-o file.o] file.s`: the default output is the input name with
-  its extension replaced by `.o`, as in ca65. Command-line tests write
-  into the build tree.
-- `ld69 -C config [-o file] file.o...`: `-o` names `%O` (default
-  `a.out`, as in ld65). `-m` (map file) and `-Ln` come in milestone 4.
-- `od69 file.o...`.
-- No built-in targets (ld65's `-t`) for now.
-
-**Q12. End-to-end tests.** A CMake script run by ctest
-(`tests/run_and_compare.cmake`) runs a command and compares its output
-file or stdout with an expected file (`cmake -E compare_files`), so
-tests are portable to Windows without a shell. Expected images are
-small, checked-in binaries next to their sources under `tests/link/`.
-
 ## Current status
 
 *Updated 2026-11-16. Update this section whenever a PR merges.*
@@ -667,6 +625,24 @@ PRs #2/#3 (GitHub Actions CI).
 | 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | merged (#9) |
 | 7 | Relaxation of forward references (sizable fragments and the layout pass) | merged (#10) |
 
+**Milestone 2 — in progress.** Planned in #11 as these tasks (decisions
+under "Segments and relocatable values", "Object file format", "Linker"
+and "Command lines"):
+
+| Task | Work | Status |
+|---|---|---|
+| 1 | Relocatable values: labels are segment-relative; expressions evaluate to a constant or a relocatable value ; same-segment differences, branches and `label,PCR` stay assembly-time constants; everything else becomes a fixup that keeps its expression. Still one segment. | next |
+| 2 | Directives: a directive dispatcher in the statement parser, then `.segment` (each segment its own fragments and layout), `.import`, `.export`. | — |
+| 3 | Object format: spec in `docs/OBJECT.md`; an in-memory model, writer and reader in `src/common/objfile`; expression trees and their evaluator move from `src/ca69` to `src/common` (the parser stays). Round-trip unit tests. | — |
+| 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | — |
+| 5 | `ld69` config parser: ld65 config syntax, `MEMORY` and `SEGMENTS` with the milestone 2 subset, errors with `file:line:col`. Unit tests. | — |
+| 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | — |
+| 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | — |
+
+Task 2 needs 1; 3 needs 1 (the tree gains segment leaves); 4 needs 2
+and 3; 6 needs 4 and 5; 7 needs 6. Task 5 depends on nothing and can be
+done at any point before 6.
+
 Notes for resuming:
 
 - `ca69 file` assembles at origin 0 into a byte buffer and writes no
@@ -676,15 +652,13 @@ Notes for resuming:
   `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the
   golden files agree with lwasm everywhere (no `=!` overrides were
-  needed). Forward references are relaxed (task 7): see "Instruction
+  needed). Forward references are relaxed (milestone 1, task 7): see "Instruction
   sizing and forward references".
-- **Next: milestone 2** (object format, `od69`, minimal `ld69`). Its
-  task breakdown and design questions are drafted in "Milestone 2 plan
-  (draft for review)"; settle them before writing any code.
-- Layout today places one block of code at an absolute origin. Milestone
-  2/3 segments will lay out each segment separately, and labels in
+- **Next: milestone 2, task 1** (relocatable values).
+- Layout today places one block of code at an absolute origin. Segments
+  (milestone 2) will each be laid out separately, and labels in
   relocatable segments won't have known absolute addresses at all, only
-  differences within a segment (see the decision above).
+  differences within a segment.
 - The symbol table has one global scope; scoped names, cheap locals and
   unnamed labels report "not supported yet" (milestone 3).
 - `test_encoding` compares ca69 with the golden files in
