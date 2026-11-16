@@ -1054,8 +1054,8 @@ and "Command lines"):
 | 1 | Data directives: `.byte`, `.word`, `.addr`, `.dbyt`, `.dword`, `.lobytes`, `.hibytes`, `.asciiz`. | merged (#20) |
 | 2 | Reserved space: `.res` and `.align` (a padding fragment that layout recomputes); uninitialized space and segment alignment in object files (`OBJECT.md`, `objfile`, `od69`); `ld69` fills uninitialized bytes with `fillval`, ends images at the last initialized byte, and accepts `type = bss`. | merged (#21) |
 | 3 | Cheap locals and unnamed labels: `@name` scopes in the symbol table, `:` and `:+`/`:-` references, errors for references with no target. | merged (#22) |
-| 4 | Input files and modes: a stack of input sources under the token reader; `.include`, `.incbin`, `-I`; `.setcpu`; `.feature lt_gt_bytes` and `--feature`. | next |
-| 5 | Conditionals: `.if`, `.elseif`, `.else`, `.endif`, `.ifdef`, `.ifndef`, `.ifconst`; `.defined()`, `.const()`; `.error`, `.warning`, `.out`; `-D`. | — |
+| 4 | Input files and modes: a stack of input sources under the token reader; `.include`, `.incbin`, `-I`; `.setcpu`; `.feature lt_gt_bytes` and `--feature`. | merged (#23) |
+| 5 | Conditionals: `.if`, `.elseif`, `.else`, `.endif`, `.ifdef`, `.ifndef`, `.ifconst`; `.defined()`, `.const()`; `.error`, `.warning`, `.out`; `-D`. | next |
 | 6 | Macros: `.macro`/`.endmacro`, parameters, `.local`, `.exitmacro`, `.paramcount`, `.ifblank`/`.ifnblank`/`.blank()`; an expansion is another input source, replaying stored tokens. | — |
 | 7 | `.org` and `.reloc`: absolute regions inside a segment, written to object files; `AsmOptions.absolute` becomes an implicit `.org`. | — |
 | 8 | Address sizes in `ca69`: `.segment "NAME": direct`, `.importdp`, `.exportdp`, `.globaldp`, `.global`, `name: direct` in their lists, `.export name = expr`; direct addressing for direct symbols; address sizes written to objects. | — |
@@ -1100,7 +1100,7 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Next: milestone 3, task 4** (input files and modes).
+**Next: milestone 3, task 5** (conditionals).
 
 ## Open questions
 
