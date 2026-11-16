@@ -39,11 +39,16 @@
 
 #include "common/expr.h"
 #include "ca69/exprparse.h"
+#include "ca69/input.h"
 #include "ca69/symtab.h"
 #include "ca69/tokreader.h"
 #include "common/opcodes.h"
 #include "common/strpool.h"
 
+/*
+ * How to assemble. Asm.opt starts as a copy; `.setcpu` and `.feature`
+ * change its `cpu` and `lt_gt_bytes` from where they appear.
+ */
 typedef struct AsmOptions {
     Cpu cpu;
     bool absolute;     /* assemble CODE at `org`; otherwise relocatable */
@@ -51,6 +56,10 @@ typedef struct AsmOptions {
     bool setdp;        /* as if `.setdp dp_page` were in effect */
     uint8_t dp_page;   /* direct page assumed for addresses (default 0) */
     bool lt_gt_bytes;  /* unary < and > mean low byte / high byte */
+    const char *const *include_dirs; /* searched by .include and .incbin
+                                        (-I), after the directories of the
+                                        files being read; not owned */
+    size_t ninclude_dirs;
 } AsmOptions;
 
 /* 6809, relocatable CODE, direct page 0 assumed (no .setdp), lwasm-style < and >. */
@@ -207,6 +216,7 @@ typedef struct Asm {
     size_t stmt_offset; /* offset into the segment's code */
     uint32_t stmt_sym;  /* hidden label for '*' in it, or 0 */
 
+    InputStack input; /* while assembling: the files being read */
     TokenReader in;
     ExprParser ep;
 } Asm;
@@ -216,7 +226,8 @@ void asm_free(Asm *a);
 
 /*
  * Assemble a complete source text. `name` is the file name used in
- * diagnostics. Returns true if no errors were reported.
+ * diagnostics, and the directory of `name` is the first place included
+ * files are looked for. Returns true if no errors were reported.
  */
 bool asm_assemble(Asm *a, const char *name, const char *text, size_t len);
 

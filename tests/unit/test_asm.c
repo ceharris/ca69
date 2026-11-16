@@ -1276,6 +1276,34 @@ static void test_unnamed_labels(void)
     CHECK_ASM(".export :+", "error: an unnamed label can't be exported");
 }
 
+static void test_modes(void)
+{
+    CHECK_ASM("sexw", "error: 'sexw' is a 6309 instruction");
+    CHECK_ASM(".setcpu \"6309\"\nsexw", "14");
+    CHECK_ASM(".setcpu \"6309\"\nsexw\n.setcpu \"6809\"\nsexw",
+              "error: 'sexw' is a 6309 instruction");
+    CHECK_INT_EQ(first_error_pos.line, 4);
+    /* Which names are mnemonics changes too. */
+    CHECK_ASM("addr: nop", "12");
+    CHECK_ASM(".setcpu \"6309\"\naddr: nop", "error: expected register");
+    CHECK_ASM(".setcpu \"6502\"", "error: unknown CPU '6502' (use \"6809\" or \"6309\")");
+    CHECK_ASM(".setcpu 6309", "error: expected CPU name (a string), found integer 6309");
+
+    CHECK_ASM("lda #<$1234", "error: '<' forces an operand size");
+    CHECK_ASM(".feature lt_gt_bytes\nlda #<$1234\nldb #>$1234", "86 34 c6 12");
+    CHECK_ASM(".FEATURE LT_GT_BYTES +\nlda #<$1234", "86 34");
+    CHECK_ASM(".feature lt_gt_bytes\n.feature lt_gt_bytes -\nlda <$12\nlda >$12",
+              "96 12 b6 00 12");
+    CHECK_ASM(".feature lt_gt_bytes, lt_gt_bytes -\nlda <$12", "96 12");
+    AsmOptions o = defaults();
+    o.lt_gt_bytes = true;
+    CHECK_ASM_OPT(".feature lt_gt_bytes -\nlda <$12", &o, "96 12");
+    CHECK_ASM(".feature labels_without_colons",
+              "error: feature 'labels_without_colons' is not supported (only lt_gt_bytes is)");
+    CHECK_ASM(".feature", "error: expected feature name, found end of line");
+    CHECK_ASM(".feature lt_gt_bytes on", "error: expected end of line");
+}
+
 int main(void)
 {
     diag_set_program("test_asm");
@@ -1311,6 +1339,7 @@ int main(void)
     RUN_TEST(test_align);
     RUN_TEST(test_cheap_locals);
     RUN_TEST(test_unnamed_labels);
+    RUN_TEST(test_modes);
     free(first_error);
     free(first_warning);
     return test_finish();

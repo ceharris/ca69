@@ -10,6 +10,7 @@
 #include "ca69/scanner.h"
 #include "common/diag.h"
 #include "common/fileio.h"
+#include "common/mem.h"
 #include "common/strbuf.h"
 #include "common/strpool.h"
 #include "version.h"
@@ -22,6 +23,9 @@ static void usage(FILE *out)
           "  -o FILE          Write the object file to FILE (default: the input\n"
           "                   file's name, with its extension replaced by .o)\n"
           "  --cpu CPU        Target CPU: 6809 (default) or 6309\n"
+          "  --feature NAME   Turn on a feature (as .feature): lt_gt_bytes\n"
+          "  -I DIR, --include-dir DIR\n"
+          "                   Look for .include and .incbin files in DIR too\n"
           "  -h, --help       Show this help and exit\n"
           "  -V, --version    Show the version and exit\n"
           "\n"
@@ -113,7 +117,7 @@ static void dump_code(Asm *a)
  * Assemble a file, and write its object file to `output` (or the default
  * name), or with `dump`, print its code instead.
  */
-static void assemble(const char *path, const char *output, Cpu cpu, bool dump)
+static void assemble(const char *path, const char *output, const AsmOptions *opt, bool dump)
 {
     StrBuf src = STRBUF_INIT;
     if (!read_file(path, &src)) {
@@ -121,11 +125,8 @@ static void assemble(const char *path, const char *output, Cpu cpu, bool dump)
         return;
     }
 
-    AsmOptions opt;
-    asm_default_options(&opt);
-    opt.cpu = cpu;
     Asm a;
-    asm_init(&a, &opt);
+    asm_init(&a, opt);
     if (asm_assemble(&a, path, sb_cstr(&src), src.len)) {
         if (dump) {
             dump_code(&a);
@@ -151,7 +152,9 @@ int main(int argc, char **argv)
     const char *output = NULL;
     bool want_tokens = false;
     bool want_code = false;
-    Cpu cpu = CPU_6809;
+    AsmOptions opt;
+    asm_default_options(&opt);
+    const char **dirs = xcalloc((size_t)argc, sizeof *dirs);
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
@@ -170,11 +173,24 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--cpu") == 0) {
             const char *name = i + 1 < argc ? argv[++i] : NULL;
             if (name && strcmp(name, "6809") == 0)
-                cpu = CPU_6809;
+                opt.cpu = CPU_6809;
             else if (name && strcmp(name, "6309") == 0)
-                cpu = CPU_6309;
+                opt.cpu = CPU_6309;
             else
                 diag_error(NULL, "--cpu needs 6809 or 6309");
+        } else if (strcmp(arg, "--feature") == 0) {
+            const char *name = i + 1 < argc ? argv[++i] : NULL;
+            if (name && strcmp(name, "lt_gt_bytes") == 0)
+                opt.lt_gt_bytes = true;
+            else if (name)
+                diag_error(NULL, "feature '%s' is not supported (only lt_gt_bytes is)", name);
+            else
+                diag_error(NULL, "--feature needs a feature name");
+        } else if (strcmp(arg, "-I") == 0 || strcmp(arg, "--include-dir") == 0) {
+            if (i + 1 < argc)
+                dirs[opt.ninclude_dirs++] = argv[++i];
+            else
+                diag_error(NULL, "%s needs a directory", arg);
         } else if (strcmp(arg, "--dump-code") == 0) {
             want_code = true;
         } else if (arg[0] == '-' && arg[1] != '\0') {
@@ -186,13 +202,15 @@ int main(int argc, char **argv)
         }
     }
 
+    opt.include_dirs = dirs;
     if (diag_error_count() == 0) {
         if (!input)
             diag_error(NULL, "no input file (try 'ca69 --help')");
         else if (want_tokens)
             dump_tokens(input);
         else
-            assemble(input, output, cpu, want_code);
+            assemble(input, output, &opt, want_code);
     }
+    free(dirs);
     return diag_error_count() ? 1 : 0;
 }
