@@ -44,7 +44,27 @@ static bool valid_segment_name(const char *s)
 
 /* ---- Segments and symbols ---- */
 
-/* .segment "NAME" */
+/*
+ * An address size after a ':' (the current token): `direct` or
+ * `absolute`, in any case.
+ */
+static bool size_attribute(Asm *a, SymAddrSize *size)
+{
+    const Token *t = asm_cur(a);
+    const char *name = t->kind == TOK_IDENT ? strpool_str(&a->pool, t->str) : "";
+    if (same_name(name, "direct")) {
+        *size = SYM_SIZE_DIRECT;
+    } else if (same_name(name, "absolute")) {
+        *size = SYM_SIZE_ABSOLUTE;
+    } else {
+        asm_expected(a, "address size (direct or absolute)");
+        return false;
+    }
+    asm_advance(a);
+    return true;
+}
+
+/* .segment "NAME"[: direct|absolute] */
 static bool dir_segment(Asm *a)
 {
     const Token *t = asm_cur(a);
@@ -58,55 +78,104 @@ static bool dir_segment(Asm *a)
         return false;
     }
     StrId id = t->str;
+    SrcPos pos = t->pos;
     asm_advance(a);
+    SymAddrSize size = SYM_SIZE_NONE;
     if (asm_cur(a)->kind == TOK_COLON) {
-        diag_error(&asm_cur(a)->pos, "segment attributes are not supported yet");
-        return false;
+        asm_advance(a);
+        if (!size_attribute(a, &size))
+            return false;
     }
-    asm_switch_segment(a, id);
-    return true;
+    return asm_switch_segment(a, id, size, &pos);
 }
 
+typedef enum ListKind { LIST_IMPORT, LIST_EXPORT, LIST_GLOBAL } ListKind;
+
 /*
- * name[, name...]: call `each` for every name. `verb` ("imported", ...)
- * says what can't be done to cheap locals and unnamed labels.
+ * name[: size][, ...] for .import, .export or .global (and their direct
+ * forms), whose names have the address size `size` unless they give
+ * their own. For .export and .global, `name = expr` also defines a
+ * constant.
  */
-static bool name_list(Asm *a, void (*each)(SymTab *t, StrId name, const SrcPos *pos),
-                      const char *verb)
+static bool symbol_list(Asm *a, ListKind kind, SymAddrSize size)
 {
+    static const char *const verbs[] = { "imported", "exported", "declared global" };
     for (;;) {
-        const Token *t = asm_cur(a);
-        if (t->kind == TOK_LOCAL_IDENT) {
-            diag_error(&t->pos, "cheap local '%s' can't be %s", strpool_str(&a->pool, t->str),
-                       verb);
+        Token t = *asm_cur(a);
+        if (t.kind == TOK_LOCAL_IDENT) {
+            diag_error(&t.pos, "cheap local '%s' can't be %s", strpool_str(&a->pool, t.str),
+                       verbs[kind]);
             return false;
         }
-        if (t->kind == TOK_COLON) {
-            diag_error(&t->pos, "an unnamed label can't be %s", verb);
+        if (t.kind == TOK_COLON) {
+            diag_error(&t.pos, "an unnamed label can't be %s", verbs[kind]);
             return false;
         }
-        if (t->kind != TOK_IDENT) {
+        if (t.kind != TOK_IDENT) {
             asm_expected(a, "symbol name");
             return false;
         }
-        each(&a->syms, t->str, &t->pos);
         asm_advance(a);
+        SymAddrSize sz = size;
+        if (asm_cur(a)->kind == TOK_COLON) {
+            asm_advance(a);
+            if (!size_attribute(a, &sz))
+                return false;
+        }
+        TokenKind k = asm_cur(a)->kind;
+        if (kind != LIST_IMPORT && (k == TOK_EQ || k == TOK_ASSIGN) && !asm_assignment(a, &t))
+            return false;
+        switch (kind) {
+        case LIST_IMPORT:
+            symtab_import(&a->syms, t.str, sz, &t.pos);
+            break;
+        case LIST_EXPORT:
+            symtab_export(&a->syms, t.str, sz, &t.pos);
+            break;
+        case LIST_GLOBAL:
+            symtab_global(&a->syms, t.str, sz, &t.pos);
+            break;
+        }
         if (asm_cur(a)->kind != TOK_COMMA)
             return true;
         asm_advance(a);
     }
 }
 
-/* .import name[, name...] */
+/* .import name[: size][, ...] */
 static bool dir_import(Asm *a)
 {
-    return name_list(a, symtab_import, "imported");
+    return symbol_list(a, LIST_IMPORT, SYM_SIZE_ABSOLUTE);
 }
 
-/* .export name[, name...] */
+/* .importdp name[, ...]: direct imports */
+static bool dir_importdp(Asm *a)
+{
+    return symbol_list(a, LIST_IMPORT, SYM_SIZE_DIRECT);
+}
+
+/* .export name[: size][ = expr][, ...] */
 static bool dir_export(Asm *a)
 {
-    return name_list(a, symtab_export, "exported");
+    return symbol_list(a, LIST_EXPORT, SYM_SIZE_NONE);
+}
+
+/* .exportdp name[ = expr][, ...]: direct exports */
+static bool dir_exportdp(Asm *a)
+{
+    return symbol_list(a, LIST_EXPORT, SYM_SIZE_DIRECT);
+}
+
+/* .global name[: size][ = expr][, ...]: exported if defined, else imported */
+static bool dir_global(Asm *a)
+{
+    return symbol_list(a, LIST_GLOBAL, SYM_SIZE_NONE);
+}
+
+/* .globaldp name[ = expr][, ...] */
+static bool dir_globaldp(Asm *a)
+{
+    return symbol_list(a, LIST_GLOBAL, SYM_SIZE_DIRECT);
 }
 
 /* ---- Data ---- */
@@ -518,9 +587,13 @@ static const struct {
     { ".exitmac", dir_exitmacro },
     { ".exitmacro", dir_exitmacro },
     { ".export", dir_export },
+    { ".exportdp", dir_exportdp },
     { ".feature", dir_feature },
+    { ".global", dir_global },
+    { ".globaldp", dir_globaldp },
     { ".hibytes", dir_hibytes },
     { ".import", dir_import },
+    { ".importdp", dir_importdp },
     { ".incbin", dir_incbin },
     { ".include", dir_include },
     { ".lobytes", dir_lobytes },

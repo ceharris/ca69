@@ -175,7 +175,7 @@ static void define_difference(const char *s, const char *a, const char *b, uint3
 static void test_relocatable_labels(void)
 {
     setup();
-    uint32_t seg = symtab_add_segment(&tab, name("CODE"));
+    uint32_t seg = symtab_add_segment(&tab, name("CODE"), SYM_SIZE_ABSOLUTE);
     CHECK_INT_EQ(symtab_find(&tab, name("CODE")), 0); /* hidden */
     ExprValue v;
     CHECK_INT_EQ(symtab_eval(&tab, seg, &v), EVAL_OK);
@@ -223,13 +223,13 @@ static void test_relocatable_labels(void)
 static void import_(const char *s, uint32_t line)
 {
     SrcPos pos = at(line);
-    symtab_import(&tab, name(s), &pos);
+    symtab_import(&tab, name(s), SYM_SIZE_ABSOLUTE, &pos);
 }
 
 static void export_(const char *s, uint32_t line)
 {
     SrcPos pos = at(line);
-    symtab_export(&tab, name(s), &pos);
+    symtab_export(&tab, name(s), SYM_SIZE_NONE, &pos);
 }
 
 static void test_imports_and_exports(void)

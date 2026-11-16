@@ -199,28 +199,57 @@ Symbol *symtab_define_unnamed(SymTab *t, const SrcPos *pos)
     return define(t, h, SYM_LABEL, pos);
 }
 
-void symtab_import(SymTab *t, StrId name, const SrcPos *pos)
+static const char *size_name(SymAddrSize size)
+{
+    return size == SYM_SIZE_DIRECT ? "direct" : "absolute";
+}
+
+/*
+ * Declare the address size of `s`, unless `size` is SYM_SIZE_NONE; false
+ * after reporting an error if another was declared before.
+ */
+static bool declare_size(SymTab *t, Symbol *s, SymAddrSize size, const SrcPos *pos)
+{
+    if (size == SYM_SIZE_NONE)
+        return true;
+    if (s->size != SYM_SIZE_NONE && s->size != size) {
+        const char *n = strpool_str(t->pool, s->name);
+        diag_error(pos, "'%s' was declared %s, so it can't be declared %s", n,
+                   size_name(s->size), size_name(size));
+        diag_note(&s->size_pos, "'%s' was declared %s here", n, size_name(s->size));
+        return false;
+    }
+    if (s->size == SYM_SIZE_NONE) {
+        s->size = size;
+        s->size_pos = *pos;
+    }
+    return true;
+}
+
+void symtab_import(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
 {
     uint32_t h = symtab_find(t, name);
     if (h == 0)
         h = add_symbol(t, name);
     Symbol *s = symtab_get(t, h);
     const char *n = strpool_str(t->pool, name);
-    if (s->kind == SYM_IMPORT)
+    if (s->kind == SYM_IMPORT) {
+        declare_size(t, s, size, pos);
         return;
+    }
     if (s->kind != SYM_UNDEFINED) {
         diag_error(pos, "'%s' is defined in this file, so it can't be imported", n);
         diag_note(&s->def_pos, "'%s' was defined here", n);
     } else if (s->exported) {
         diag_error(pos, "'%s' is exported, so it can't be imported", n);
         diag_note(&s->export_pos, "'%s' was exported here", n);
-    } else {
+    } else if (declare_size(t, s, size, pos)) {
         s->kind = SYM_IMPORT;
         s->def_pos = *pos;
     }
 }
 
-void symtab_export(SymTab *t, StrId name, const SrcPos *pos)
+void symtab_export(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
 {
     uint32_t h = symtab_find(t, name);
     if (h == 0)
@@ -230,9 +259,39 @@ void symtab_export(SymTab *t, StrId name, const SrcPos *pos)
     if (s->kind == SYM_IMPORT) {
         diag_error(pos, "'%s' is imported, so it can't be exported", n);
         diag_note(&s->def_pos, "'%s' was imported here", n);
-    } else if (!s->exported) {
+    } else if (declare_size(t, s, size, pos) && !s->exported) {
         s->exported = true;
         s->export_pos = *pos;
+    }
+}
+
+void symtab_global(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
+{
+    uint32_t h = symtab_find(t, name);
+    if (h == 0)
+        h = add_symbol(t, name);
+    Symbol *s = symtab_get(t, h);
+    if (declare_size(t, s, size, pos) && !s->global) {
+        s->global = true;
+        s->global_pos = *pos;
+    }
+}
+
+void symtab_end_input(SymTab *t)
+{
+    for (size_t i = 0; i < t->count; i++) {
+        Symbol *s = &t->syms[i];
+        if (s->global && s->kind == SYM_UNDEFINED && !s->exported) {
+            s->kind = SYM_IMPORT;
+            s->def_pos = s->global_pos;
+        } else if (s->global && (s->kind == SYM_LABEL || s->kind == SYM_EQUATE) &&
+                   !s->exported) {
+            s->exported = true;
+            s->export_pos = s->global_pos;
+        }
+        s->global = false;
+        if (s->kind == SYM_IMPORT && s->size == SYM_SIZE_NONE)
+            s->size = SYM_SIZE_ABSOLUTE;
     }
 }
 
@@ -245,11 +304,39 @@ uint32_t symtab_add_hidden(SymTab *t, StrId name, const SrcPos *pos)
     return h;
 }
 
-uint32_t symtab_add_segment(SymTab *t, StrId name)
+uint32_t symtab_add_segment(SymTab *t, StrId name, SymAddrSize size)
 {
     uint32_t h = new_symbol(t, name);
     symtab_get(t, h)->kind = SYM_SEGMENT;
+    symtab_get(t, h)->size = size;
     return h;
+}
+
+SymAddrSize symtab_value_size(const SymTab *t, const ExprValue *v)
+{
+    if (v->nterms == 0)
+        return v->value >= 0 && v->value <= 0xFF ? SYM_SIZE_DIRECT : SYM_SIZE_ABSOLUTE;
+    if (v->nterms == 1 && v->terms[0].coef == 1)
+        return t->syms[v->terms[0].base - 1].size;
+    return SYM_SIZE_NONE;
+}
+
+/* The address size of a symbol's value, if it has one. */
+static SymAddrSize value_size_of(SymTab *t, uint32_t handle)
+{
+    ExprValue v;
+    if (symtab_eval(t, handle, &v) != EVAL_OK)
+        return SYM_SIZE_NONE;
+    return symtab_value_size(t, &v);
+}
+
+SymAddrSize symtab_export_size(SymTab *t, uint32_t handle)
+{
+    Symbol *s = symtab_get(t, handle);
+    if (s->size != SYM_SIZE_NONE)
+        return s->size;
+    SymAddrSize size = value_size_of(t, handle);
+    return size == SYM_SIZE_NONE ? SYM_SIZE_ABSOLUTE : size;
 }
 
 static EvalStatus env_symbol_value(void *ctx, uint32_t sym, ExprValue *value)
@@ -369,5 +456,12 @@ void symtab_check(SymTab *t)
             diag_error(&s->def_pos, "circular definition of '%s'",
                        strpool_str(t->pool, s->name));
         /* Otherwise it depends on an undefined symbol, reported above. */
+    }
+    for (size_t i = 0; i < t->count; i++) {
+        Symbol *s = &t->syms[i];
+        if (s->exported && s->size == SYM_SIZE_DIRECT && s->kind != SYM_UNDEFINED &&
+            value_size_of(t, (uint32_t)(i + 1)) == SYM_SIZE_ABSOLUTE)
+            diag_error(&s->size_pos, "'%s' is exported as direct, but its address is absolute",
+                       strpool_str(t->pool, s->name));
     }
 }
