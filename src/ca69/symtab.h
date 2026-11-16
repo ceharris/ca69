@@ -13,6 +13,12 @@
  * refers to symbols defined later) keeps the expression and is evaluated
  * when its value is first asked for.
  *
+ * In relocatable code, a label's address is known only as an offset from
+ * the start of its segment, which is placed by the linker. Each segment
+ * has a hidden symbol of kind SYM_SEGMENT, which evaluates to itself as a
+ * link-time base (see ExprValue), and the label's value is the offset
+ * from that base.
+ *
  * A label whose address depends on the size of instructions before it
  * isn't known until layout. While layout is in progress, the assembler
  * gives it a provisional address in each pass; constants that depend on
@@ -30,7 +36,8 @@
 typedef enum SymKind {
     SYM_UNDEFINED, /* referenced but not (yet) defined */
     SYM_LABEL,     /* name: */
-    SYM_EQUATE     /* name = expr */
+    SYM_EQUATE,    /* name = expr */
+    SYM_SEGMENT    /* the start of a relocatable segment (hidden) */
 } SymKind;
 
 typedef struct Symbol {
@@ -40,7 +47,10 @@ typedef struct Symbol {
     SrcPos ref_pos; /* its first reference, if any */
     bool known;     /* value is set */
     int32_t value;
-    Expr *expr;     /* SYM_EQUATE not evaluated yet; owned */
+    uint32_t base;  /* a label in a relocatable segment: the segment's
+                       SYM_SEGMENT symbol, `value` being the offset from
+                       it; 0 for an absolute address */
+    Expr *expr;     /* SYM_EQUATE whose value isn't a constant (yet); owned */
     bool failed;    /* evaluating expr reported an error */
     bool busy;      /* being evaluated (detects circular definitions) */
     uint32_t mark;  /* visit mark for dependency searches */
@@ -91,10 +101,20 @@ Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos);
 uint32_t symtab_add_hidden(SymTab *t, StrId name, const SrcPos *pos);
 
 /*
- * The value of a symbol, evaluating a pending constant expression if
- * necessary. Returns false if it isn't known (yet). During layout, the
- * value may be provisional.
+ * The start of a relocatable segment called `name`: a hidden symbol that
+ * labels in the segment are relative to.
  */
+uint32_t symtab_add_segment(SymTab *t, StrId name);
+
+/*
+ * The value of a symbol, evaluating a pending constant expression if
+ * necessary: EVAL_OK with *value set (a constant, or a linear form with
+ * link-time terms), EVAL_LINK, or EVAL_UNKNOWN if it isn't known (yet).
+ * During layout, the value may be provisional.
+ */
+EvalStatus symtab_eval(SymTab *t, uint32_t handle, ExprValue *value);
+
+/* As symtab_eval, but true only for a known constant. */
 bool symtab_value(SymTab *t, uint32_t handle, int32_t *value);
 
 /* An evaluation environment with this table's symbols and no PC. */
