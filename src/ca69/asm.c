@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ca69/directive.h"
 #include "ca69/insn.h"
 #include "ca69/scanner.h"
 #include "common/diag.h"
@@ -793,17 +794,17 @@ static void define_label(Asm *a, const Token *name)
         place_label(a, s);
 }
 
-/* The mnemonic part of a statement; false after reporting an error. */
+/*
+ * The mnemonic or directive part of a statement; false after reporting an
+ * error.
+ */
 static bool instruction(Asm *a)
 {
     const Token *t = asm_cur(a);
     if (at_end_of_line(a))
         return true;
-    if (t->kind == TOK_DOT_IDENT) {
-        diag_error(&t->pos, "directives are not supported yet ('%s')",
-                   strpool_str(&a->pool, t->str));
-        return false;
-    }
+    if (t->kind == TOK_DOT_IDENT)
+        return directive_assemble(a);
     if (t->kind != TOK_IDENT) {
         asm_expected(a, "instruction");
         return false;
