@@ -468,7 +468,13 @@ in `ld69`, `.export name = expr`, and `.error`/`.warning`/`.out` with
   each file being read, innermost first, then in each `-I` directory
   (`--include-dir`) in order, as ca65 does. The working directory isn't
   searched unless it is one of those. ca65 has a separate
-  `--bin-include-dir` for `.incbin`; `-I` serves both here.
+  `--bin-include-dir` for `.incbin`; `-I` serves both here (to be
+  revisited: see "Open questions").
+- Names starting with `./` or `../` get no special treatment: they are
+  searched like any other relative name, so `./x.inc` isn't tied to the
+  including file's directory (if it isn't there, the search goes on) and
+  neither is ever relative to the working directory. ca69 and ca65 2.19
+  were checked to agree on the same file tree (review of #23).
 - Includes may be nested 32 deep, which stops a file that includes
   itself (ca65 runs out of open files instead).
 - Each file is read whole, and its tokens come from a stack of
@@ -1099,3 +1105,7 @@ Notes for resuming:
 ## Open questions
 
 - Which label-file formats to support (MAME, XRoar, generic).
+- A separate search option for `.incbin`, like ca65's
+  `--bin-include-dir`. `-I` serves both `.include` and `.incbin` for
+  now, but a real build is unlikely to keep binaries in the same
+  directories as its sources (raised in review of #23).
