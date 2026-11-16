@@ -1,7 +1,7 @@
 /*
  * Tests for the assembler (asm, insn): statements, symbols, and the
  * encoding rules that golden files can't cover (ca69-only syntax, error
- * cases where lwasm is more lenient, forward references).
+ * cases where lwasm is more lenient, forward references and relaxation).
  */
 
 #include <stdlib.h>
@@ -209,15 +209,16 @@ static void test_forward_references(void)
 {
     AsmOptions opt = defaults();
     opt.org = 0x1000;
-    /* An unforced forward reference uses extended addressing. */
-    CHECK_ASM("lda later\nlater = $12", "b6 00 12");
+    /* An unforced forward reference gets the smallest form that holds it. */
+    CHECK_ASM("lda later\nlater = $12", "96 12");
+    CHECK_ASM("lda later\nlater = $1234", "b6 12 34");
     CHECK_ASM("lda <later\nlater = $12", "96 12");
     CHECK_ASM("lda #later\nlater = $12", "86 12");
     CHECK_ASM("lda #later\nlater = $123", "error: value 291 doesn't fit in 8 bits");
     CHECK_ASM_OPT("ldx #end\nnop\nend:", &opt, "8e 10 04 12");
     CHECK_ASM_OPT("ldx #size\nsize = end - start\nstart: nop\nnop\nend:", &opt,
                   "8e 00 02 12 12");
-    CHECK_ASM("lda a\na = b + 1\nb = 2", "b6 00 03");
+    CHECK_ASM("lda a\na = b + 1\nb = 2", "96 03");
     CHECK_ASM("lda #undefined", "error: undefined symbol 'undefined'");
     CHECK_ASM("lda #a\na = b\nb = a", "error: circular definition");
 }
@@ -311,9 +312,13 @@ static void test_indexed_offset_sizes(void)
     CHECK_ASM("lda <128,x", "error: offset 128 doesn't fit in 8 bits");
     CHECK_ASM("lda >$10000,x", "error: value 65536 doesn't fit in 16 bits");
 
-    /* Forward references use 16 bits unless forced. */
-    CHECK_ASM("lda f,x\nf = 1", "a6 89 00 01");
-    CHECK_ASM("lda f,x\nf = 0", "a6 89 00 00");
+    /* Forward references get the smallest size too. */
+    CHECK_ASM("lda f,x\nf = 1", "a6 01");
+    CHECK_ASM("lda f,x\nf = 0", "a6 84");
+    CHECK_ASM("lda f,x\nf = -100", "a6 88 9c");
+    CHECK_ASM("lda f,x\nf = $80", "a6 89 00 80");
+    CHECK_ASM("lda [f,x]\nf = 5", "a6 98 05");
+    CHECK_ASM("lda [f,x]\nf = 0", "a6 94");
     CHECK_ASM("lda <<f,x\nf = 3", "a6 03");
     CHECK_ASM("lda <<f,y\nf = -1", "a6 3f");
     CHECK_ASM("lda <f,x\nf = -2", "a6 88 fe");
@@ -352,8 +357,9 @@ static void test_pc_relative(void)
     AsmOptions high = opt;
     high.org = 0xFFF0;
     CHECK_ASM_OPT("lda $10,pcr", &high, "a6 8c 1d");
-    /* Forward references use 16 bits unless forced. */
-    CHECK_ASM_OPT("leax t,pcr\nnop\nt:", &opt, "30 8d 00 01 12");
+    /* Forward references get the smallest size too. */
+    CHECK_ASM_OPT("leax t,pcr\nnop\nt:", &opt, "30 8c 01 12");
+    CHECK_ASM_OPT("lda f,pc\nf = $100", &opt, "a6 8d 01 00");
     CHECK_ASM_OPT("leax <t,pcr\nnop\nt:", &opt, "30 8c 01 12");
 
     /* n,PC: n is the offset itself. */
@@ -742,12 +748,107 @@ static void test_operand_sizes(void)
     CHECK_EMIT(OSIZE_REL16, 0x10000, 0x1000, 0x8d, "error: value 65536 doesn't fit in 16 bits");
 }
 
+/* `before`, then `n` nops on lines of their own, then `after`. */
+static char *with_nops(const char *before, int n, const char *after)
+{
+    StrBuf sb = STRBUF_INIT;
+    sb_append(&sb, before);
+    for (int i = 0; i < n; i++)
+        sb_append(&sb, "nop\n");
+    sb_append(&sb, after);
+    return sb_detach(&sb);
+}
+
+/* Check the first bytes of the code (or an error, as CHECK_ASM does). */
+static void check_prefix_(char *text, const AsmOptions *opt, const char *expect, int line)
+{
+    char *got = assemble_opt(text, opt);
+    if (strncmp(got, expect, strlen(expect)) != 0)
+        test_fail_(__FILE__, line, "got \"%.60s...\", expected \"%s...\"", got, expect);
+    free(got);
+    free(text);
+}
+
+#define CHECK_PREFIX(text, opt, expect) check_prefix_((text), (opt), (expect), __LINE__)
+
+static void test_relaxation(void)
+{
+    AsmOptions opt = defaults();
+    opt.org = 0x1000;
+
+    /* A PC-relative forward reference grows when its target is too far. */
+    CHECK_PREFIX(with_nops("leax t,pcr\n", 127, "t:"), &opt, "30 8c 7f 12");
+    CHECK_PREFIX(with_nops("leax t,pcr\n", 128, "t:"), &opt, "30 8d 00 80 12");
+    CHECK_PREFIX(with_nops("lda t,x\n", 0, "t = $10"), &opt, "a6 88 10");
+
+    /*
+     * One instruction growing can push another's target out of reach:
+     * leay grows first, which moves t 128 bytes past the end of leax.
+     */
+    CHECK_PREFIX(with_nops("leax t,pcr\nleay u,pcr\n", 124, "t: nop\nnop\nnop\nnop\nu:"), &opt,
+                 "30 8d 00 80 31 8d 00 80 12");
+
+    /* Addresses after a sizable instruction. */
+    CHECK_ASM_OPT("lda fwd\nback: nop\nbra back\nfwd = $1234", &opt, "b6 12 34 12 20 fd");
+    CHECK_ASM_OPT("bra done\nlda fwd\ndone: nop\nfwd = $1234", &opt, "20 03 b6 12 34 12");
+    CHECK_ASM_OPT("lda fwd\nldx #*\nfwd = $1234", &opt, "b6 12 34 8e 10 03");
+    CHECK_ASM_OPT("lda fwd\nldx #*\nfwd = $12", &opt, "96 12 8e 10 02");
+    CHECK_ASM_OPT("lda fwd\nhere = *\nldx #here\nfwd = $1234", &opt, "b6 12 34 8e 10 03");
+
+    /* A forward label in the direct page gets direct addressing. */
+    CHECK_ASM("lda var\nvar: nop", "96 02 12");
+    CHECK_ASM("jmp start\nstart: nop", "0e 02 12");
+    AsmOptions dp = defaults();
+    dp.setdp = true;
+    dp.dp_page = 0x10;
+    CHECK_ASM_OPT("lda var\nvar = $1020", &dp, "96 20");
+    CHECK_ASM_OPT("lda var\nvar = $20", &dp, "b6 00 20");
+
+    /*
+     * Values that depend on code size are worked out again in each layout
+     * pass: the first pass gives size = 2 (lda direct) and q a division by
+     * zero, neither of which is kept or reported.
+     */
+    CHECK_ASM_OPT("start: lda fwd\nend:\nldb #size\nsize = end - start\nfwd = $1234", &opt,
+                  "b6 12 34 c6 03");
+    CHECK_ASM_OPT("start: lda fwd\nend:\nldb size,x\nsize = end - start\nfwd = $1234", &opt,
+                  "b6 12 34 e6 03");
+    CHECK_ASM_OPT("lda q,x\nq = 6 / (end - start - 2)\nstart: lda fwd\nend:\nfwd = $1234", &opt,
+                  "a6 06 b6 12 34");
+    CHECK_ASM_OPT("lda q,x\nq = 6 / (end - start - 3)\nstart: lda fwd\nend:\nfwd = $1234", &opt,
+                  "error: division by zero");
+
+    /* 6309 forms. */
+    AsmOptions h = cpu6309();
+    CHECK_ASM_OPT("lda off,w\noff = 0", &h, "a6 8f");
+    CHECK_ASM_OPT("lda off,w\noff = 1", &h, "a6 af 00 01");
+    CHECK_ASM_OPT("lda [off,w]\noff = 0", &h, "a6 90");
+    CHECK_ASM_OPT("aim #m,v\nv = $40\nm = $3f", &h, "02 3f 40");
+    CHECK_ASM_OPT("aim #m,v\nv = $1240\nm = $3f", &h, "72 3f 12 40");
+    CHECK_ASM_OPT("aim #m,v,pcr\nv: nop\nm = $3f", &h, "62 3f 8c 00 12");
+
+    /* Errors in sizable operands are reported once, after layout. */
+    CHECK_ASM("lda nowhere,x", "error: undefined symbol 'nowhere'");
+    CHECK_INT_EQ(errors, 1);
+    CHECK_ASM("leax nowhere,pcr", "error: undefined symbol 'nowhere'");
+    CHECK_INT_EQ(errors, 1);
+    CHECK_ASM("lda big\nbig = $10000", "error: value 65536 doesn't fit in 16 bits");
+    CHECK_INT_EQ(errors, 1);
+}
+
 static void test_address_overflow(void)
 {
     AsmOptions opt = defaults();
     opt.org = 0xFFFE;
     CHECK_ASM_OPT("nop\nnop", &opt, "12 12");
     CHECK_ASM_OPT("nop\nnop\nnop", &opt, "error: code extends past address $FFFF");
+    /* Found after layout, when forward references have grown. */
+    opt.org = 0xFFFC;
+    CHECK_ASM_OPT("lda fwd\nnop\nfwd = $1234", &opt, "b6 12 34 12");
+    CHECK_ASM_OPT("lda fwd\nnop\nnop\nfwd = $1234", &opt,
+                  "error: code extends past address $FFFF");
+    CHECK_INT_EQ(first_error_pos.line, 3);
+    CHECK_INT_EQ(errors, 1);
 }
 
 int main(void)
@@ -774,6 +875,7 @@ int main(void)
     RUN_TEST(test_6309_memory_and_bits);
     RUN_TEST(test_positions);
     RUN_TEST(test_statement_records);
+    RUN_TEST(test_relaxation);
     RUN_TEST(test_address_overflow);
     RUN_TEST(test_operand_sizes);
     free(first_error);
