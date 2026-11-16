@@ -1,0 +1,334 @@
+# 6309 instructions (programming reference opcode map). Operand sizes are
+# forced (see README.md).
+
+@cpu 6309
+@org $1000
+
+# Every 6309 inherent instruction.
+asld                    => 10 48
+asrd                    => 10 47
+clrd                    => 10 4f
+clre                    => 11 4f
+clrf                    => 11 5f
+clrw                    => 10 5f
+comd                    => 10 43
+come                    => 11 43
+comf                    => 11 53
+comw                    => 10 53
+decd                    => 10 4a
+dece                    => 11 4a
+decf                    => 11 5a
+decw                    => 10 5a
+incd                    => 10 4c
+ince                    => 11 4c
+incf                    => 11 5c
+incw                    => 10 5c
+lsld                    => 10 48
+lsrd                    => 10 44
+lsrw                    => 10 54
+negd                    => 10 40
+pshsw                   => 10 38
+pshuw                   => 10 3a
+pulsw                   => 10 39
+puluw                   => 10 3b
+rold                    => 10 49
+rolw                    => 10 59
+rord                    => 10 46
+rorw                    => 10 56
+sexw                    => 14
+tstd                    => 10 4d
+tste                    => 11 4d
+tstf                    => 11 5d
+tstw                    => 10 5d
+
+# Every 6309 instruction with immediate, direct, indexed or extended forms.
+# adcd
+adcd #$1234             => 10 89 12 34
+adcd <$12               => 10 99 12
+adcd ,x                 => 10 a9 84
+adcd >$1234             => 10 b9 12 34
+# adde
+adde #$12               => 11 8b 12
+adde <$12               => 11 9b 12
+adde ,x                 => 11 ab 84
+adde >$1234             => 11 bb 12 34
+# addf
+addf #$12               => 11 cb 12
+addf <$12               => 11 db 12
+addf ,x                 => 11 eb 84
+addf >$1234             => 11 fb 12 34
+# addw
+addw #$1234             => 10 8b 12 34
+addw <$12               => 10 9b 12
+addw ,x                 => 10 ab 84
+addw >$1234             => 10 bb 12 34
+# andd
+andd #$1234             => 10 84 12 34
+andd <$12               => 10 94 12
+andd ,x                 => 10 a4 84
+andd >$1234             => 10 b4 12 34
+# bitd
+bitd #$1234             => 10 85 12 34
+bitd <$12               => 10 95 12
+bitd ,x                 => 10 a5 84
+bitd >$1234             => 10 b5 12 34
+# bitmd
+bitmd #$12              => 11 3c 12
+# cmpe
+cmpe #$12               => 11 81 12
+cmpe <$12               => 11 91 12
+cmpe ,x                 => 11 a1 84
+cmpe >$1234             => 11 b1 12 34
+# cmpf
+cmpf #$12               => 11 c1 12
+cmpf <$12               => 11 d1 12
+cmpf ,x                 => 11 e1 84
+cmpf >$1234             => 11 f1 12 34
+# cmpw
+cmpw #$1234             => 10 81 12 34
+cmpw <$12               => 10 91 12
+cmpw ,x                 => 10 a1 84
+cmpw >$1234             => 10 b1 12 34
+# divd
+divd #$12               => 11 8d 12
+divd <$12               => 11 9d 12
+divd ,x                 => 11 ad 84
+divd >$1234             => 11 bd 12 34
+# divq
+divq #$1234             => 11 8e 12 34
+divq <$12               => 11 9e 12
+divq ,x                 => 11 ae 84
+divq >$1234             => 11 be 12 34
+# eord
+eord #$1234             => 10 88 12 34
+eord <$12               => 10 98 12
+eord ,x                 => 10 a8 84
+eord >$1234             => 10 b8 12 34
+# lde
+lde #$12                => 11 86 12
+lde <$12                => 11 96 12
+lde ,x                  => 11 a6 84
+lde >$1234              => 11 b6 12 34
+# ldf
+ldf #$12                => 11 c6 12
+ldf <$12                => 11 d6 12
+ldf ,x                  => 11 e6 84
+ldf >$1234              => 11 f6 12 34
+# ldmd
+ldmd #$12               => 11 3d 12
+# ldq
+ldq #$12345678          => cd 12 34 56 78
+ldq <$12                => 10 dc 12
+ldq ,x                  => 10 ec 84
+ldq >$1234              => 10 fc 12 34
+# ldw
+ldw #$1234              => 10 86 12 34
+ldw <$12                => 10 96 12
+ldw ,x                  => 10 a6 84
+ldw >$1234              => 10 b6 12 34
+# muld
+muld #$1234             => 11 8f 12 34
+muld <$12               => 11 9f 12
+muld ,x                 => 11 af 84
+muld >$1234             => 11 bf 12 34
+# ord
+ord #$1234              => 10 8a 12 34
+ord <$12                => 10 9a 12
+ord ,x                  => 10 aa 84
+ord >$1234              => 10 ba 12 34
+# sbcd
+sbcd #$1234             => 10 82 12 34
+sbcd <$12               => 10 92 12
+sbcd ,x                 => 10 a2 84
+sbcd >$1234             => 10 b2 12 34
+# ste
+ste <$12                => 11 97 12
+ste ,x                  => 11 a7 84
+ste >$1234              => 11 b7 12 34
+# stf
+stf <$12                => 11 d7 12
+stf ,x                  => 11 e7 84
+stf >$1234              => 11 f7 12 34
+# stq
+stq <$12                => 10 dd 12
+stq ,x                  => 10 ed 84
+stq >$1234              => 10 fd 12 34
+# stw
+stw <$12                => 10 97 12
+stw ,x                  => 10 a7 84
+stw >$1234              => 10 b7 12 34
+# sube
+sube #$12               => 11 80 12
+sube <$12               => 11 90 12
+sube ,x                 => 11 a0 84
+sube >$1234             => 11 b0 12 34
+# subf
+subf #$12               => 11 c0 12
+subf <$12               => 11 d0 12
+subf ,x                 => 11 e0 84
+subf >$1234             => 11 f0 12 34
+# subw
+subw #$1234             => 10 80 12 34
+subw <$12               => 10 90 12
+subw ,x                 => 10 a0 84
+subw >$1234             => 10 b0 12 34
+
+# 32-bit immediates.
+ldq #0                  => cd 00 00 00 00
+ldq #-1                 => cd ff ff ff ff
+ldq #$7fffffff          => cd 7f ff ff ff
+ldq #$80000000          => cd 80 00 00 00
+
+# Immediate byte and an address, in every mode.
+@org $1000
+aim #$12,<$40           => 02 12 40
+aim #$12,>$1234         => 72 12 12 34
+aim #$12,,x             => 62 12 84
+aim #$12,<<5,y          => 62 12 25
+aim #$12,<-100,u        => 62 12 c8 9c
+aim #$12,>$1234,s       => 62 12 e9 12 34
+aim #$12,[,x]           => 62 12 94
+aim #$12,[$1234]        => 62 12 9f 12 34
+aim #$12,<$1010,pcr     => 62 12 8c 0c
+aim #$12,>$1010,pcr     => 62 12 8d 00 0b
+eim #$12,<$40           => 05 12 40
+eim #$12,>$1234         => 75 12 12 34
+eim #$12,,x             => 65 12 84
+eim #$12,<<5,y          => 65 12 25
+eim #$12,<-100,u        => 65 12 c8 9c
+eim #$12,>$1234,s       => 65 12 e9 12 34
+eim #$12,[,x]           => 65 12 94
+eim #$12,[$1234]        => 65 12 9f 12 34
+eim #$12,<$1010,pcr     => 65 12 8c 0c
+eim #$12,>$1010,pcr     => 65 12 8d 00 0b
+oim #$12,<$40           => 01 12 40
+oim #$12,>$1234         => 71 12 12 34
+oim #$12,,x             => 61 12 84
+oim #$12,<<5,y          => 61 12 25
+oim #$12,<-100,u        => 61 12 c8 9c
+oim #$12,>$1234,s       => 61 12 e9 12 34
+oim #$12,[,x]           => 61 12 94
+oim #$12,[$1234]        => 61 12 9f 12 34
+oim #$12,<$1010,pcr     => 61 12 8c 0c
+oim #$12,>$1010,pcr     => 61 12 8d 00 0b
+tim #$12,<$40           => 0b 12 40
+tim #$12,>$1234         => 7b 12 12 34
+tim #$12,,x             => 6b 12 84
+tim #$12,<<5,y          => 6b 12 25
+tim #$12,<-100,u        => 6b 12 c8 9c
+tim #$12,>$1234,s       => 6b 12 e9 12 34
+tim #$12,[,x]           => 6b 12 94
+tim #$12,[$1234]        => 6b 12 9f 12 34
+tim #$12,<$1010,pcr     => 6b 12 8c 0c
+tim #$12,>$1010,pcr     => 6b 12 8d 00 0b
+
+# Bit operations: every instruction and register, and every bit position.
+band cc,5,1,<$40        => 11 30 29 40
+band a,5,1,<$40         => 11 30 69 40
+band b,5,1,<$40         => 11 30 a9 40
+beor cc,5,1,<$40        => 11 34 29 40
+beor a,5,1,<$40         => 11 34 69 40
+beor b,5,1,<$40         => 11 34 a9 40
+biand cc,5,1,<$40       => 11 31 29 40
+biand a,5,1,<$40        => 11 31 69 40
+biand b,5,1,<$40        => 11 31 a9 40
+bieor cc,5,1,<$40       => 11 35 29 40
+bieor a,5,1,<$40        => 11 35 69 40
+bieor b,5,1,<$40        => 11 35 a9 40
+bior cc,5,1,<$40        => 11 33 29 40
+bior a,5,1,<$40         => 11 33 69 40
+bior b,5,1,<$40         => 11 33 a9 40
+bor cc,5,1,<$40         => 11 32 29 40
+bor a,5,1,<$40          => 11 32 69 40
+bor b,5,1,<$40          => 11 32 a9 40
+ldbt cc,5,1,<$40        => 11 36 29 40
+ldbt a,5,1,<$40         => 11 36 69 40
+ldbt b,5,1,<$40         => 11 36 a9 40
+stbt cc,5,1,<$40        => 11 37 29 40
+stbt a,5,1,<$40         => 11 37 69 40
+stbt b,5,1,<$40         => 11 37 a9 40
+band a,0,0,<$40         => 11 30 40 40
+band a,1,0,<$40         => 11 30 48 40
+band a,2,0,<$40         => 11 30 50 40
+band a,3,0,<$40         => 11 30 58 40
+band a,4,0,<$40         => 11 30 60 40
+band a,5,0,<$40         => 11 30 68 40
+band a,6,0,<$40         => 11 30 70 40
+band a,7,0,<$40         => 11 30 78 40
+band a,0,0,<$40         => 11 30 40 40
+band a,0,1,<$40         => 11 30 41 40
+band a,0,2,<$40         => 11 30 42 40
+band a,0,3,<$40         => 11 30 43 40
+band a,0,4,<$40         => 11 30 44 40
+band a,0,5,<$40         => 11 30 45 40
+band a,0,6,<$40         => 11 30 46 40
+band a,0,7,<$40         => 11 30 47 40
+band a,7,7,$40          => 11 30 7f 40
+band a,8,0,$40          => error
+band a,0,8,$40          => error
+band x,0,0,$40          => error
+band a,0,0,>$40         => error
+
+# tfm: all four forms with every pair of D, X, Y, U and S.
+tfm d+,d+               => 11 38 00
+tfm d+,x+               => 11 38 01
+tfm d+,y+               => 11 38 02
+tfm d+,u+               => 11 38 03
+tfm d+,s+               => 11 38 04
+tfm x+,d+               => 11 38 10
+tfm x+,x+               => 11 38 11
+tfm x+,y+               => 11 38 12
+tfm x+,u+               => 11 38 13
+tfm x+,s+               => 11 38 14
+tfm y+,d+               => 11 38 20
+tfm y+,x+               => 11 38 21
+tfm y+,y+               => 11 38 22
+tfm y+,u+               => 11 38 23
+tfm y+,s+               => 11 38 24
+tfm u+,d+               => 11 38 30
+tfm u+,x+               => 11 38 31
+tfm u+,y+               => 11 38 32
+tfm u+,u+               => 11 38 33
+tfm u+,s+               => 11 38 34
+tfm s+,d+               => 11 38 40
+tfm s+,x+               => 11 38 41
+tfm s+,y+               => 11 38 42
+tfm s+,u+               => 11 38 43
+tfm s+,s+               => 11 38 44
+tfm x-,y-               => 11 39 12
+tfm x+,y                => 11 3a 12
+tfm x,y+                => 11 3b 12
+tfm u-,s-               => 11 39 34
+tfm u+,s                => 11 3a 34
+tfm u,s+                => 11 3b 34
+tfm d-,x-               => 11 39 01
+tfm d+,x                => 11 3a 01
+tfm d,x+                => 11 3b 01
+tfm s-,d-               => 11 39 40
+tfm s+,d                => 11 3a 40
+tfm s,d+                => 11 3b 40
+tfm x,y                 => error
+tfm x-,y+               => error
+tfm pc+,x+              => error
+tfm w+,x+               => error
+
+# 6309 instructions are errors on a 6809.
+@cpu 6809
+ldq #1                  => error
+sexw                    => error
+lde #1                  => error
+ldw <$12                => error
+stq >$1234              => error
+addr a,b                => error
+tfm x+,y+               => error
+band a,1,1,$40          => error
+aim #1,$40              => error
+divd #3                 => error
+bitmd #1                => error
+
+# So are the 6309's registers.
+tfr w,d                 => error
+tfr e,a                 => error
+tfr 0,a                 => error
+lda ,w                  => error
+lda e,x                 => error

@@ -35,7 +35,11 @@ set(CA69_ENCODING_FILES
     6809-memory.gold
     6809-indexed.gold
     6809-branches.gold
-    6809-registers.gold)
+    6809-registers.gold
+    6309-instructions.gold
+    6309-registers.gold
+    6309-indexed.gold
+    smoke.gold)
 list(TRANSFORM CA69_ENCODING_FILES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/golden/)
 ca69_unit_test(test_encoding LIBS ca69asm ARGS ${CA69_ENCODING_FILES})
 

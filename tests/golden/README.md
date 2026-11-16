@@ -44,6 +44,10 @@ Lines are processed top to bottom. Leading and trailing whitespace is ignored.
   8-bit offset in lwasm.
 - **PC-relative:** `n,PCR` takes a target address and `n,PC` takes the
   offset itself, in both assemblers. Force the size of both.
+- **6309:** separate the immediate value and the address of `aim`, `oim`,
+  `eim` and `tim` with a comma (`aim #$3f,4,u`). The programming reference
+  uses `;`, which lwasm accepts but which starts a comment in ca69. Write
+  the zero register as `0` (lwasm rejects `00`).
 - ca69's size prefixes (`dp:`, `ext:`, `b5:`, `b8:`, `b16:`) don't exist in
   lwasm, so they are tested by ca69-only tests, not golden files.
 - With no `@setdp`, lwasm assumes direct page 0, so an unforced `lda $10`
