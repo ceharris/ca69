@@ -84,7 +84,7 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   library so unit tests can link it: `scanner` (tokens), `tokreader` (token
   stream with lookahead), `expr` (expression trees and evaluation),
   `exprparse` (expression parser), `symtab` (symbol table), `asm`
-  (statements, output buffer, fixups), `insn` (instruction operands and
+  (statements, fragments and layout, fixups), `insn` (instruction operands and
   encoding).
   `ca69 --dump-tokens file` prints the token stream and
   `ca69 --dump-code file` the address and bytes of each statement.
