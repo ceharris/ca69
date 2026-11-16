@@ -782,7 +782,7 @@ and "Command lines"):
 | 3 | Object format: spec in `docs/OBJECT.md`; an in-memory model, writer and reader in `src/common/objfile`; expression trees and their evaluator move from `src/ca69` to `src/common` (the parser stays). Round-trip unit tests. | merged (#14) |
 | 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | merged (#15) |
 | 5 | `ld69` config parser: ld65 config syntax, `MEMORY` and `SEGMENTS` with the milestone 2 subset, errors with `file:line:col`. Unit tests. | merged (#16) |
-| 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | in review |
+| 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | merged (#17) |
 | 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | — |
 
 Task 2 needs 1; 3 needs 1 (the tree gains segment leaves); 4 needs 2
@@ -805,8 +805,7 @@ Notes for resuming:
   "Instruction sizing and forward references".
 - `ld69 -C config [-o file] file.o...` links objects without imports
   into raw binary images (`src/ld69/link.c`).
-- **Next: milestone 2, task 7** (imports and exports), once task 6 is
-  merged.
+- **Next: milestone 2, task 7** (imports and exports).
 - Command-line tests that compare output use `ca69_output_test` in
   `tests/CMakeLists.txt` (`tests/run_and_compare.cmake`); link tests
   use `ld69_link_test`, which runs in `build/tests/link` on copies of
