@@ -1,8 +1,6 @@
 #include "common/objfile.h"
 
-#include <errno.h>
 #include <stdarg.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -378,23 +376,7 @@ bool obj_encode(const ObjFile *obj, StrBuf *out)
 bool obj_write(const ObjFile *obj, const char *path)
 {
     StrBuf data = STRBUF_INIT;
-    if (!obj_encode(obj, &data)) {
-        sb_free(&data);
-        return false;
-    }
-    errno = 0;
-    FILE *f = fopen(path, "wb");
-    if (!f) {
-        diag_error(NULL, "cannot create '%s': %s", path, errno ? strerror(errno) : "unknown error");
-        sb_free(&data);
-        return false;
-    }
-    bool ok = fwrite(sb_cstr(&data), 1, data.len, f) == data.len;
-    ok = fclose(f) == 0 && ok;
-    if (!ok) {
-        diag_error(NULL, "error writing '%s'", path);
-        remove(path);
-    }
+    bool ok = obj_encode(obj, &data) && write_file(path, sb_cstr(&data), data.len);
     sb_free(&data);
     return ok;
 }
