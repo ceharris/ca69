@@ -80,7 +80,7 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   string buffer (`strbuf`), string interning (`strpool`), source positions and
   file table (`srcpos`), diagnostics (`diag`), file reading (`fileio`),
   the 6809/6309 opcode table (`opcodes`), expression trees and their
-  evaluation (`expr`).
+  evaluation (`expr`), object files (`objfile`).
 - `src/ca69/` — the assembler. Everything but `main.c` is in the `ca69asm`
   library so unit tests can link it: `scanner` (tokens), `tokreader` (token
   stream with lookahead), `exprparse` (expression parser), `symtab` (symbol table), `asm`
@@ -111,6 +111,9 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
 - Functions private to a file are `static` (`-Wmissing-prototypes` is on).
 - The golden-file format is implemented twice (`tools/golden.py` and
   `tests/support/golden.c`); change both together.
+- The object file format is specified in `docs/OBJECT.md` and implemented
+  in `src/common/objfile.c`; change both together. Adding a section is a
+  minor version; any other change to the format is a major version.
 
 ## Reference material
 
