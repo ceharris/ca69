@@ -254,7 +254,7 @@ static void test_statements(void)
     CHECK_ASM("label:", "");
     CHECK_ASM("foo", "error: unknown instruction 'foo'");
     CHECK_ASM("foo 1", "error: unknown instruction 'foo'");
-    CHECK_ASM(".byte 1", "error: unknown or unsupported directive '.byte'");
+    CHECK_ASM(".fcb 1", "error: unknown or unsupported directive '.fcb'");
     CHECK_ASM("@local: nop", "error: cheap local labels are not supported yet");
     CHECK_ASM(": nop", "error: unnamed labels are not supported yet");
     CHECK_ASM("lda #@x", "error: cheap local labels are not supported yet");
@@ -1040,6 +1040,71 @@ static void test_imports_and_exports(void)
     CHECK_ASM_OPT(".foo", &r, "error: unknown or unsupported directive '.foo'");
 }
 
+static void test_data(void)
+{
+    CHECK_ASM(".byte 1, $ff, -128, 'a'", "01 ff 80 61");
+    CHECK_ASM(".BYT \"ab\", 1, \"c\"", "61 62 01 63");
+    CHECK_ASM(".byte \"\"", "");
+    CHECK_ASM(".word $1234, -1", "12 34 ff ff"); /* big-endian */
+    CHECK_ASM(".addr $1234\n.dbyt $5678", "12 34 56 78");
+    CHECK_ASM(".dword $12345678, -2", "12 34 56 78 ff ff ff fe");
+    CHECK_ASM(".lobytes $1234, $5678, $123456", "34 78 56");
+    CHECK_ASM(".hibytes $1234, $5678, -1", "12 56 ff");
+    CHECK_ASM(".asciiz \"ab\", \"c\"", "61 62 63 00"); /* one 0, after the last */
+    CHECK_ASM(".asciiz \"\"", "00");
+
+    /* Labels and forward references, including ones that layout moves. */
+    CHECK_ASM("nop\nl: .word l, *", "12 00 01 00 03");
+    CHECK_ASM(".word l\nlda fwd\nl: .byte l\nfwd = $1234", "00 05 b6 12 34 05");
+    CHECK_ASM(".lobytes e-s, e\ns: nop\ne:", "01 03 12");
+
+    /* '*' is the address of the value it is in. */
+    AsmOptions o = defaults();
+    o.org = 0x1000;
+    CHECK_ASM_OPT(".word *, *", &o, "10 00 10 02");
+    CHECK_ASM_OPT(".byte 1, *-$1000, *-$1000", &o, "01 01 02");
+    CHECK_ASM_OPT("lda fwd\n.word *, *\nfwd = $1234", &o, "b6 12 34 10 03 10 05");
+
+    CHECK_ASM(".byte 256", "error: value 256 doesn't fit in 8 bits");
+    CHECK_ASM(".byte -129", "error: value -129 doesn't fit in 8 bits");
+    CHECK_ASM(".word $10000", "error: value 65536 doesn't fit in 16 bits");
+    CHECK_ASM(".byte l\nl = 300", "error: value 300 doesn't fit in 8 bits");
+    CHECK_ASM(".byte", "error: expected expression, found end of line");
+    CHECK_ASM(".byte 1,", "error: expected expression, found end of line");
+    CHECK_ASM(".byte \"a\"+1", "error: expected end of line");
+    CHECK_ASM(".word \"ab\"", "error: a string can't be used as a number here");
+    CHECK_ASM(".lobytes \"a\"", "error: a string can't be used as a number here");
+    CHECK_ASM(".asciiz", "error: expected string, found end of line");
+    CHECK_ASM(".asciiz \"a\", 1", "error: expected string");
+
+    o.org = 0xFFFE;
+    CHECK_ASM_OPT(".word 1", &o, "00 01");
+    CHECK_ASM_OPT(".byte 1, 2, 3", &o, "error: code extends past address $FFFF");
+
+    /* In relocatable code, addresses are left for the linker. */
+    AsmOptions r;
+    asm_default_options(&r);
+    CHECK_ASM_OPT(".word l, *\nl:", &r, ".. .. .. ..");
+    CHECK_ASM_OPT(".dword l\nl:", &r, ".. .. .. ..");
+    CHECK_ASM_OPT(".byte 1, l\n.lobytes l\n.hibytes l\nl:", &r, "01 .. .. ..");
+    CHECK_ASM_OPT(".byte e-s\ns: .word 0\ne:", &r, "02 00 00");
+
+    Asm a;
+    asm_init(&a, &r);
+    const char *text = "l: .word 1, l, *\n.lobytes l\n";
+    CHECK(asm_assemble(&a, "<test>", text, strlen(text)));
+    CHECK_INT_EQ(a.nstmts, 2);
+    CHECK_INT_EQ(a.stmts[0].len, 6);
+    CHECK_INT_EQ(a.segs[0].nfixups, 3);
+    CHECK_INT_EQ(a.segs[0].fixups[0].offset, 2);
+    CHECK_INT_EQ(a.segs[0].fixups[1].offset, 4);
+    CHECK_INT_EQ(a.segs[0].fixups[2].offset, 6);
+    CHECK_INT_EQ(a.segs[0].fixups[2].size, OSIZE_BYTE);
+    CHECK_INT_EQ(a.segs[0].fixups[2].expr->kind, EXPR_UNARY);
+    CHECK_INT_EQ(a.segs[0].fixups[2].expr->op, OP_LOBYTE);
+    asm_free(&a);
+}
+
 int main(void)
 {
     diag_set_program("test_asm");
@@ -1070,6 +1135,7 @@ int main(void)
     RUN_TEST(test_relocatable);
     RUN_TEST(test_segments);
     RUN_TEST(test_imports_and_exports);
+    RUN_TEST(test_data);
     free(first_error);
     free(first_warning);
     return test_finish();

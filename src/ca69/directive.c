@@ -22,6 +22,8 @@ static bool valid_segment_name(const char *s)
     return true;
 }
 
+/* ---- Segments and symbols ---- */
+
 /* .segment "NAME" */
 static bool dir_segment(Asm *a)
 {
@@ -74,13 +76,110 @@ static bool dir_export(Asm *a)
     return name_list(a, symtab_export);
 }
 
+/* ---- Data ---- */
+
+/* Emit the bytes of a string, as written. */
+static void emit_string(Asm *a, StrId str)
+{
+    const char *s = strpool_str(&a->pool, str);
+    size_t len = strpool_len(&a->pool, str);
+    for (size_t i = 0; i < len; i++)
+        asm_emit_byte(a, (uint8_t)s[i]);
+}
+
+/*
+ * value[, value...]: emit each value as an operand of `size`, after
+ * applying the unary operator `op` (OP_COUNT for none). If `strings`, a
+ * value can also be a string, which gives its characters' bytes.
+ */
+static bool value_list(Asm *a, OperandSize size, ExprOp op, bool strings)
+{
+    for (;;) {
+        asm_mark_pc(a);
+        const Token *t = asm_cur(a);
+        if (strings && t->kind == TOK_STRING) {
+            emit_string(a, t->str);
+            asm_advance(a);
+        } else {
+            SrcPos pos = t->pos;
+            Expr *e = asm_parse_expr(a);
+            if (!e)
+                return false;
+            if (op != OP_COUNT)
+                e = expr_unary(pos, op, e);
+            asm_emit_operand(a, size, e, &pos);
+        }
+        if (asm_cur(a)->kind != TOK_COMMA)
+            return true;
+        asm_advance(a);
+    }
+}
+
+/* .byte (.byt) value-or-string[, ...]: bytes, -128 to 255 */
+static bool dir_byte(Asm *a)
+{
+    return value_list(a, OSIZE_BYTE, OP_COUNT, true);
+}
+
+/* .word, .addr, .dbyt value[, ...]: 16-bit big-endian words */
+static bool dir_word(Asm *a)
+{
+    return value_list(a, OSIZE_WORD, OP_COUNT, false);
+}
+
+/* .dword value[, ...]: 32-bit big-endian values */
+static bool dir_dword(Asm *a)
+{
+    return value_list(a, OSIZE_LONG, OP_COUNT, false);
+}
+
+/* .lobytes value[, ...]: the low byte of each */
+static bool dir_lobytes(Asm *a)
+{
+    return value_list(a, OSIZE_BYTE, OP_LOBYTE, false);
+}
+
+/* .hibytes value[, ...]: the high byte of each */
+static bool dir_hibytes(Asm *a)
+{
+    return value_list(a, OSIZE_BYTE, OP_HIBYTE, false);
+}
+
+/* .asciiz string[, ...]: the strings' bytes, then a 0 */
+static bool dir_asciiz(Asm *a)
+{
+    for (;;) {
+        const Token *t = asm_cur(a);
+        if (t->kind != TOK_STRING) {
+            asm_expected(a, "string");
+            return false;
+        }
+        emit_string(a, t->str);
+        asm_advance(a);
+        if (asm_cur(a)->kind != TOK_COMMA)
+            break;
+        asm_advance(a);
+    }
+    asm_emit_byte(a, 0);
+    return true;
+}
+
 static const struct {
     const char *name; /* lower case */
     DirectiveFn fn;
 } directives[] = {
+    { ".addr", dir_word },
+    { ".asciiz", dir_asciiz },
+    { ".byt", dir_byte },
+    { ".byte", dir_byte },
+    { ".dbyt", dir_word },
+    { ".dword", dir_dword },
     { ".export", dir_export },
+    { ".hibytes", dir_hibytes },
     { ".import", dir_import },
+    { ".lobytes", dir_lobytes },
     { ".segment", dir_segment },
+    { ".word", dir_word },
 };
 
 /* Compare a directive name, ignoring case, with a lower-case one. */

@@ -174,7 +174,8 @@ typedef struct Asm {
     size_t stmts_cap;
     bool laid_out;    /* layout is done: every address is known */
 
-    /* The current statement: */
+    /* The current statement, or the value in a list that '*' refers to
+       (asm_mark_pc): */
     uint32_t stmt_pc;   /* its address (see AsmSegment.pc) */
     size_t stmt_frag;   /* where it starts: fragment and */
     size_t stmt_offset; /* offset into the segment's code */
@@ -206,6 +207,13 @@ bool asm_linked_byte(const Asm *a, size_t seg, size_t offset);
  * this is its first use.
  */
 void asm_switch_segment(Asm *a, StrId name);
+
+/*
+ * Make '*' in the expressions that follow mean the current address, not
+ * the statement's: in a list of values, each '*' is the address of the
+ * value it is in (as in ca65).
+ */
+void asm_mark_pc(Asm *a);
 
 /* ---- For the instruction encoder (insn.c) ---- */
 
