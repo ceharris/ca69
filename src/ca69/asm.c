@@ -833,14 +833,20 @@ static bool is_mnemonic(Asm *a, const Token *t)
     return op && op->cpu <= a->opt.cpu;
 }
 
-/* One line; the current token is its first. */
-static void statement(Asm *a)
+void asm_mark_pc(Asm *a)
 {
     AsmSegment *sg = cur_seg(a);
     a->stmt_pc = sg->pc;
     a->stmt_frag = sg->cur_frag;
     a->stmt_offset = sg->ncode;
     a->stmt_sym = 0;
+}
+
+/* One line; the current token is its first. */
+static void statement(Asm *a)
+{
+    AsmSegment *sg = cur_seg(a);
+    asm_mark_pc(a);
     size_t seg = a->cur_seg;
     size_t start = sg->ncode;
     size_t nfrags = sg->nfrags;

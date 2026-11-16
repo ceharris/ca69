@@ -463,6 +463,9 @@ in `ld69`, `.export name = expr`, and `.error`/`.warning`/`.out` with
 - `.lobytes`, `.hibytes`: the low or high byte of each value.
 - `.asciiz`: the strings' bytes, then one 0 after the last (as ca65
   2.19: `.asciiz "ab","c"` is `61 62 63 00`).
+- In a list, `*` is the address of the value it is in, not of the
+  statement (as ca65 2.19: `.word *, *` at $1000 is $1000, $1002).
+  A string is a value of its own: `.byte "a"+1` is an error, as in ca65.
 - `.res count[, fill]`: `count` a constant known when the line is read,
   0 to 65536. Without `fill` (0 to 255) the space is uninitialized, as
   in ca65 (see "Object file format" and "Linker").
@@ -1020,8 +1023,8 @@ Notes for resuming:
 - `ca69 file` assembles relocatable code and writes `file.o` (or `-o
   name`); `od69 file.o` prints it. `--dump-code` shows each statement's
   segment, offset and bytes instead, with `..` for bytes the linker
-  fills in. The only directives are `.segment`, `.import` and
-  `.export`: CPU, an absolute origin for `CODE` and the direct page are
+  fills in. The directives are `.segment`, `.import`, `.export`
+  and the data directives (milestone 3, task 1): CPU, an absolute origin for `CODE` and the direct page are
   `AsmOptions` fields; the golden tests and most unit tests use absolute
   code, set from `@cpu`, `@org` and `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the

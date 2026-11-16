@@ -131,7 +131,7 @@ ca69_output_test(od69_two_files od69-two.out
 # ld69 links objects into raw binary images (tests/link/*.bin, checked by
 # hand and against lwasm).
 set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
-foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg)
+foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -161,6 +161,12 @@ ld69_link_test(ld69_link_two
     THEN $<TARGET_FILE:ca69> two-lib.s
     THEN $<TARGET_FILE:ld69> --config two.cfg -o two.bin two-main.o two-lib.o
     THEN ${CMAKE_COMMAND} -E compare_files two.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/two.bin)
+# Data directives whose values ld69 fills in.
+ld69_link_test(ld69_link_data
+    ${CMAKE_COMMAND} -E rm -f data.o data.bin
+    THEN $<TARGET_FILE:ca69> data.s
+    THEN $<TARGET_FILE:ld69> --config data.cfg -o data.bin data.o
+    THEN ${CMAKE_COMMAND} -E compare_files data.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/data.bin)
 # Nothing is written after an error: here, imports nothing exports.
 ld69_link_test(ld69_link_unresolved
     ${CMAKE_COMMAND} -E rm -f unresolved.bin
