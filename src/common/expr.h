@@ -24,6 +24,8 @@ typedef enum ExprKind {
     EXPR_CONST,  /* value */
     EXPR_SYMBOL, /* sym */
     EXPR_PC,     /* the program counter, '*' */
+    EXPR_SEGMENT, /* sym: the address of a segment, numbered by the
+                     environment (in object files: the object's own) */
     EXPR_UNARY,  /* op left */
     EXPR_BINARY  /* left op right */
 } ExprKind;
@@ -68,7 +70,7 @@ typedef struct Expr {
     ExprOp op;      /* EXPR_UNARY, EXPR_BINARY */
     SrcPos pos;     /* for operators, the position of the operator */
     int32_t value;  /* EXPR_CONST */
-    uint32_t sym;   /* EXPR_SYMBOL */
+    uint32_t sym;   /* EXPR_SYMBOL, EXPR_SEGMENT */
     struct Expr *left;
     struct Expr *right;
 } Expr;
@@ -76,6 +78,7 @@ typedef struct Expr {
 Expr *expr_const(SrcPos pos, int32_t value);
 Expr *expr_symbol(SrcPos pos, uint32_t sym);
 Expr *expr_pc(SrcPos pos);
+Expr *expr_segment(SrcPos pos, uint32_t seg);
 Expr *expr_unary(SrcPos pos, ExprOp op, Expr *operand);
 Expr *expr_binary(SrcPos pos, ExprOp op, Expr *left, Expr *right);
 
@@ -132,6 +135,8 @@ typedef struct ExprEnv {
     EvalStatus (*symbol_value)(void *ctx, uint32_t sym, ExprValue *value);
     /* Return true and set *value if the program counter is known. */
     bool (*pc_value)(void *ctx, int32_t *value);
+    /* The address of a segment, as for symbol_value; may be NULL. */
+    EvalStatus (*segment_value)(void *ctx, uint32_t seg, ExprValue *value);
     void *ctx;
 } ExprEnv;
 
