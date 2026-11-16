@@ -43,8 +43,10 @@ Claude's per-machine memory directory:
   them **tasks**: "Milestone 1, Task 3" in PR titles, descriptions,
   `PLAN.md` and similar text. Unnumbered references such as "a later PR"
   or "a later task" are both fine.
-- Within a PR, use logical commits that each build and pass tests, so the PR
-  can be reviewed commit by commit.
+- Within a PR, prefer logical commits, but the PR is reviewed as a whole:
+  commits needn't each build and pass tests on their own, and fixes (e.g.
+  for CI) go in as ordinary new commits rather than rewriting the branch's
+  history.
 - Branch names describe the unit of work, e.g. `milestone-0`,
   `m1-expressions`.
 - CI (`.github/workflows/ci.yml`) builds with `-DCA69_WERROR=ON` and runs
