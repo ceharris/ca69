@@ -25,6 +25,7 @@ ca69_unit_test(test_expr LIBS ca69asm)
 ca69_unit_test(test_symtab LIBS ca69asm)
 ca69_unit_test(test_asm LIBS ca69asm)
 ca69_unit_test(test_objout LIBS ca69asm)
+ca69_unit_test(test_config LIBS ld69lib)
 
 # Every golden file must parse cleanly and have an expectation on every line.
 file(GLOB CA69_GOLDEN_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/golden/*.gold)
@@ -52,6 +53,16 @@ set_tests_properties(ca69_version PROPERTIES
 add_test(NAME ld69_version COMMAND ld69 --version)
 set_tests_properties(ld69_version PROPERTIES
     PASS_REGULAR_EXPRESSION "^ld69 ${PROJECT_VERSION}\r?\n$")
+# ld69 reads its configuration (-C); linking comes in a later task.
+add_test(NAME ld69_config COMMAND ld69 -C ${CMAKE_CURRENT_SOURCE_DIR}/data/link.cfg in.o)
+set_tests_properties(ld69_config PROPERTIES
+    PASS_REGULAR_EXPRESSION "^ld69: error: linking is not implemented yet\r?\n$")
+add_test(NAME ld69_config_error COMMAND ld69 -C ${CMAKE_CURRENT_SOURCE_DIR}/data/bad.cfg in.o)
+set_tests_properties(ld69_config_error PROPERTIES
+    PASS_REGULAR_EXPRESSION "bad.cfg:5:18: error: there is no memory area 'RAM'")
+add_test(NAME ld69_no_config COMMAND ld69 in.o)
+set_tests_properties(ld69_no_config PROPERTIES
+    PASS_REGULAR_EXPRESSION "no linker configuration")
 add_test(NAME ca69_no_input COMMAND ca69)
 set_tests_properties(ca69_no_input PROPERTIES WILL_FAIL TRUE)
 
