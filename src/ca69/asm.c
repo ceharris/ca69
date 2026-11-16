@@ -6,6 +6,7 @@
 #include "ca69/cond.h"
 #include "ca69/directive.h"
 #include "ca69/insn.h"
+#include "ca69/macro.h"
 #include "ca69/scanner.h"
 #include "common/diag.h"
 #include "common/mem.h"
@@ -127,6 +128,7 @@ void asm_free(Asm *a)
     free(a->segs);
     free(a->stmts);
     free(a->conds);
+    macro_free_all(a);
     input_free(&a->input);
     symtab_free(&a->syms);
     strpool_free(&a->pool);
@@ -964,6 +966,12 @@ static bool instruction(Asm *a)
         asm_expected(a, "instruction");
         return false;
     }
+    AsmMacro *m = macro_find(a, t->str);
+    if (m) {
+        SrcPos call = t->pos;
+        asm_advance(a);
+        return macro_call(a, m, &call);
+    }
     const char *name = strpool_str(&a->pool, t->str);
     const Opcode *op = opcode_find(name);
     if (!op) {
@@ -1013,6 +1021,17 @@ static void skipped_line(Asm *a)
     skip_line(a);
 }
 
+/* Diagnostics in a macro expansion get a note at each call they are in. */
+static void expansion_notes(void *ctx)
+{
+    Asm *a = ctx;
+    for (size_t i = a->input.depth; i-- > 0;) {
+        const InputSource *s = &a->input.srcs[i];
+        if (!s->is_file)
+            diag_note(&s->call, "in a call of macro '%s'", strpool_str(&a->pool, s->macro));
+    }
+}
+
 /* One line; the current token is its first. */
 static void statement(Asm *a)
 {
@@ -1028,7 +1047,10 @@ static void statement(Asm *a)
     Token first = *asm_cur(a);
     bool ok = true;
 
-    if ((first.kind == TOK_IDENT && !is_mnemonic(a, &first)) || first.kind == TOK_LOCAL_IDENT) {
+    if (first.kind == TOK_IDENT && macro_find(a, first.str)) {
+        ok = instruction(a); /* a call, even before ':' or '=', as in ca65 */
+    } else if ((first.kind == TOK_IDENT && !is_mnemonic(a, &first)) ||
+               first.kind == TOK_LOCAL_IDENT) {
         TokenKind next = asm_peek(a)->kind;
         if (next == TOK_COLON) {
             define_label(a, &first);
@@ -1105,7 +1127,11 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     }
     a->syms.scope = 0;
 
-    /* Each file ends with its own TOK_EOF; then the file that included it goes on. */
+    /*
+     * Each file or expansion ends with its own TOK_EOF; then the source
+     * around it goes on.
+     */
+    diag_set_context(expansion_notes, a);
     for (;;) {
         if (asm_cur(a)->kind != TOK_EOF) {
             statement(a);
@@ -1117,6 +1143,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
         input_pop(&a->input);
         asm_advance(a);
     }
+    diag_set_context(NULL, NULL);
     input_free(&a->input);
 
     layout(a);

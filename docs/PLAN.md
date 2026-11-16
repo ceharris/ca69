@@ -605,6 +605,34 @@ How it works (task 5; `src/ca69/cond.c`), checked with ca65 2.19:
 - Not now: `.define`, `.delmacro`, `.macpack`, `.match`/`.xmatch`,
   `.repeat` (milestone 5).
 
+Details checked with ca65 2.19 in milestone 3, task 6 (`src/ca69/macro.c`):
+
+- Arguments replace parameters as tokens, so `m 1+1` with `.byte p * 2`
+  gives 3. Commas inside `{}` don't separate arguments, and braces
+  around a whole argument are taken off; parentheses don't group.
+- `.paramcount` is the number of arguments written, empty ones
+  included: 0 for `m`, 2 for `m 1,` and `m ,2`, 3 for `m ,,`.
+  Missing arguments are empty. More arguments than parameters is an
+  error.
+- `.ifblank`/`.ifnblank` take the rest of the line, and `.blank(...)`
+  the tokens in its parentheses; `{}` alone counts as blank. `.mac`,
+  `.endmac` and `.exitmac` are accepted, as in ca65.
+- `.local` lines can be anywhere in the body and apply to all of it.
+  Each call gets its own copy of the names (`name#n`, which no source
+  can write).
+- A macro name at the start of a line is always a call, as in ca65:
+  with macro `m`, `m: nop` is a call with too many arguments.
+- A macro can't be defined inside another (ca65 reports it at the
+  inner `.endmacro`); one in a branch that isn't assembled isn't
+  defined.
+- A conditional must end in the expansion it starts in, as in a file;
+  `.exitmacro` closes those opened in its expansion.
+- An `.include` in a macro body is looked for from the files being read
+  at the call, not the file that defined the macro.
+- The note at the call comes from a context hook in `diag` while the
+  input stack is live; errors found after reading (fixup ranges,
+  undefined symbols) are at the body's line without the note.
+
 **Assertions.** `.assert expr, action[, "message"]` with ca65's actions:
 `error` and `warning` are checked by `ca69` when `expr` is a constant
 and by `ld69` otherwise; `lderror` and `ldwarning` always by `ld69`.
@@ -1102,7 +1130,7 @@ Notes for resuming:
   and unnamed labels work (task 3; `symtab.c`), as do `.include`,
   `.incbin`, `.setcpu` and `.feature` (task 4; `input.c`), and
   conditionals, `.error`/`.warning`/`.out` and `-D` (task 5;
-  `cond.c`). An absolute
+  `cond.c`), and macros (task 6; `macro.c`). An absolute
   origin for `CODE` and the direct page are still only `AsmOptions`
   fields; the golden tests and most unit tests use absolute code, set
   from `@cpu`, `@org` and `@setdp`.

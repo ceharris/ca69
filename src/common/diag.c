@@ -1,5 +1,6 @@
 #include "common/diag.h"
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -58,6 +59,16 @@ void diag_format(StrBuf *out, const Diag *d)
     sb_printf(out, ": %s: %s", severity_names[d->severity], d->message);
 }
 
+static DiagContextFn context_fn;
+static void *context_ctx;
+static bool in_context;
+
+void diag_set_context(DiagContextFn fn, void *ctx)
+{
+    context_fn = fn;
+    context_ctx = ctx;
+}
+
 void diag_vreport(DiagSeverity sev, const SrcPos *pos, const char *fmt, va_list ap)
 {
     StrBuf msg = STRBUF_INIT;
@@ -74,6 +85,12 @@ void diag_vreport(DiagSeverity sev, const SrcPos *pos, const char *fmt, va_list 
     else
         stderr_sink(&d, NULL);
     sb_free(&msg);
+
+    if ((sev == DIAG_WARNING || sev == DIAG_ERROR) && context_fn && !in_context) {
+        in_context = true;
+        context_fn(context_ctx);
+        in_context = false;
+    }
 
     if (sev == DIAG_FATAL)
         exit(EXIT_FAILURE);

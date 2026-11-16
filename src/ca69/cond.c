@@ -11,6 +11,8 @@ typedef enum CondKind {
     COND_IFNDEF,   /* .ifndef name */
     COND_IFCONST,  /* .ifconst expr */
     COND_IFNCONST, /* .ifnconst expr */
+    COND_IFBLANK,  /* .ifblank tokens */
+    COND_IFNBLANK, /* .ifnblank tokens */
     COND_ELSEIF,
     COND_ELSE,
     COND_ENDIF
@@ -22,6 +24,7 @@ static const struct {
 } conds[] = {
     { ".if", COND_IF },           { ".ifdef", COND_IFDEF },   { ".ifndef", COND_IFNDEF },
     { ".ifconst", COND_IFCONST }, { ".ifnconst", COND_IFNCONST },
+    { ".ifblank", COND_IFBLANK }, { ".ifnblank", COND_IFNBLANK },
     { ".elseif", COND_ELSEIF },   { ".else", COND_ELSE },     { ".endif", COND_ENDIF },
 };
 
@@ -76,6 +79,17 @@ static bool end_of_line(Asm *a)
 static bool condition(Asm *a, CondKind kind, bool *result)
 {
     switch (kind) {
+    case COND_IFBLANK:
+    case COND_IFNBLANK: {
+        /* Blank if the rest of the line is empty, or only "{}". */
+        const Token *t = asm_cur(a);
+        bool blank = t->kind == TOK_EOL || t->kind == TOK_EOF ||
+                     (t->kind == TOK_LBRACE && asm_peek(a)->kind == TOK_RBRACE);
+        while (asm_cur(a)->kind != TOK_EOL && asm_cur(a)->kind != TOK_EOF)
+            asm_advance(a);
+        *result = kind == COND_IFBLANK ? blank : !blank;
+        return true;
+    }
     case COND_IFDEF:
     case COND_IFNDEF: {
         const Token *t = asm_cur(a);
@@ -119,7 +133,7 @@ static AsmCond *current(Asm *a, const Token *name)
     if (c && c->depth == a->input.depth)
         return c;
     diag_error(&name->pos, "'%s' without '.if'%s", strpool_str(&a->pool, name->str),
-               c ? " in this file" : "");
+               !c ? "" : input_top(&a->input)->is_file ? " in this file" : " in this macro");
     return NULL;
 }
 
@@ -131,7 +145,7 @@ bool cond_directive(Asm *a)
         return false;
     asm_advance(a);
 
-    if (kind <= COND_IFNCONST) {
+    if (kind <= COND_IFNBLANK) {
         bool outer = cond_active(a);
         a->conds = xgrow(a->conds, &a->conds_cap, a->nconds + 1, sizeof *a->conds);
         AsmCond *c = &a->conds[a->nconds++];
@@ -185,8 +199,10 @@ bool cond_directive(Asm *a)
 
 void cond_end_file(Asm *a)
 {
+    const InputSource *s = input_top(&a->input);
     while (a->nconds && a->conds[a->nconds - 1].depth == a->input.depth) {
         const AsmCond *c = &a->conds[--a->nconds];
-        diag_error(&c->pos, "'%s' has no '.endif' in this file", strpool_str(&a->pool, c->name));
+        diag_error(&c->pos, "'%s' has no '.endif' in this %s", strpool_str(&a->pool, c->name),
+                   s->is_file ? "file" : "macro");
     }
 }
