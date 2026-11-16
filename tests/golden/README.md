@@ -40,7 +40,10 @@ Lines are processed top to bottom. Leading and trailing whitespace is ignored.
   lwasm and ca69 (see `docs/PLAN.md`), so test lines need no translation.
 - **Zero offsets:** write `,x` for the no-offset form, or `<<0,x` for a
   5-bit zero offset. An unforced `0,x` gives `,x` in ca69 but a 5-bit
-  offset in lwasm.
+  offset in lwasm, and an unforced `[0,x]` gives `[,x]` in ca69 but an
+  8-bit offset in lwasm.
+- **PC-relative:** `n,PCR` takes a target address and `n,PC` takes the
+  offset itself, in both assemblers. Force the size of both.
 - ca69's size prefixes (`dp:`, `ext:`, `b5:`, `b8:`, `b16:`) don't exist in
   lwasm, so they are tested by ca69-only tests, not golden files.
 - With no `@setdp`, lwasm assumes direct page 0, so an unforced `lda $10`
