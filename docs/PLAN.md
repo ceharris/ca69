@@ -601,6 +601,28 @@ area or overlaps another (`start`). Gaps between segments are filled
 with the area's `fillval` (default 0); the area is padded to `size` only
 with `fill = yes`.
 
+How linking works (milestone 2, task 6; `src/ld69/link.c`):
+
+- `ld69` reads the config, then every object, then links: each object
+  segment goes to the configured segment of the same name, the
+  segments are placed area by area, the bytes are copied into an image
+  per area (gaps hold `fillval`), and the fixups are evaluated and
+  stored.
+- A segment's `start` must lie inside its area, not before the end of
+  the segments placed ahead of it, and be a multiple of its `align`.
+  An optional segment no object has is still placed (size 0), so that
+  task 7 can define its symbols.
+- Fixup values are checked against the range of their kind, with the
+  assembler's messages, at the operand's position in the source.
+  `DIRECT` takes the low byte of any address from 0 to 65535; the
+  direct-page check comes with direct segments in milestone 3.
+- Errors without a source position (a segment missing from the config)
+  name the object file. Imports are an error until task 7.
+- Each area with a file is written from its start address: to the end
+  of its last segment, or its whole `size` with `fill = yes`. Areas that
+  share a file are written one after another in `MEMORY` order. Nothing
+  is written after an error.
+
 ### Command lines
 
 - `ca69 [-o file.o] file.s`: the default output is the input name with
@@ -760,7 +782,7 @@ and "Command lines"):
 | 3 | Object format: spec in `docs/OBJECT.md`; an in-memory model, writer and reader in `src/common/objfile`; expression trees and their evaluator move from `src/ca69` to `src/common` (the parser stays). Round-trip unit tests. | merged (#14) |
 | 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | merged (#15) |
 | 5 | `ld69` config parser: ld65 config syntax, `MEMORY` and `SEGMENTS` with the milestone 2 subset, errors with `file:line:col`. Unit tests. | merged (#16) |
-| 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | — |
+| 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | in review |
 | 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | — |
 
 Task 2 needs 1; 3 needs 1 (the tree gains segment leaves); 4 needs 2
@@ -781,13 +803,14 @@ Notes for resuming:
   golden files agree with lwasm everywhere (no `=!` overrides were
   needed). Forward references are relaxed (milestone 1, task 7): see
   "Instruction sizing and forward references".
-- `ld69 -C config [-o file] file.o...` reads the configuration into a
-  `Config` (`src/ld69/config.h`) and then reports that linking isn't
-  implemented.
-- **Next: milestone 2, task 6** (linking without imports).
+- `ld69 -C config [-o file] file.o...` links objects without imports
+  into raw binary images (`src/ld69/link.c`).
+- **Next: milestone 2, task 7** (imports and exports), once task 6 is
+  merged.
 - Command-line tests that compare output use `ca69_output_test` in
-  `tests/CMakeLists.txt` (`tests/run_and_compare.cmake`); task 7's
-  end-to-end link tests can use it too.
+  `tests/CMakeLists.txt` (`tests/run_and_compare.cmake`); link tests
+  use `ld69_link_test`, which runs in `build/tests/link` on copies of
+  `tests/link/` and compares images with `cmake -E compare_files`.
 - The symbol table has one global scope; scoped names, cheap locals and
   unnamed labels report "not supported yet" (milestone 3).
 - `test_encoding` compares ca69 with the golden files in

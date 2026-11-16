@@ -94,7 +94,7 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   (`..` for bytes the linker fills in).
 - `src/ld69/` — the linker. Everything but `main.c` is in the `ld69lib`
   library so unit tests can link it: `config` (the ld65-style linker
-  configuration).
+  configuration), `link` (placement, fixups and raw binary output).
 - `src/od69/` — the object file dumper (`od69 file.o...`).
 - `tests/support/` — unit-test macros (`test.h`) and the golden-file reader.
 - `tests/unit/` — one executable per `test_*.c`, registered in
@@ -103,6 +103,10 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   Tests that compare output use `ca69_output_test` (`tests/CMakeLists.txt`),
   which runs `tests/run_and_compare.cmake` on copies of the sources in the
   build tree.
+- `tests/link/` — sources, configs and expected images for link tests
+  (`ld69_link_test` in `tests/CMakeLists.txt`). Pass ld69 `--config`,
+  not `-C`, in these tests: cmake takes `-C` as its own option even after
+  `-P`.
 - `tests/golden/` — golden instruction-encoding files; format in its README.
   `test_encoding` compares ca69 with the files listed in
   `CA69_ENCODING_FILES` (`tests/CMakeLists.txt`).

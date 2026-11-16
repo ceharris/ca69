@@ -27,3 +27,20 @@ bool read_file(const char *path, StrBuf *out)
         diag_error(NULL, "error reading '%s'", path);
     return ok;
 }
+
+bool write_file(const char *path, const void *data, size_t len)
+{
+    errno = 0;
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        diag_error(NULL, "cannot create '%s': %s", path, errno ? strerror(errno) : "unknown error");
+        return false;
+    }
+    bool ok = len == 0 || fwrite(data, 1, len, f) == len;
+    ok = fclose(f) == 0 && ok;
+    if (!ok) {
+        diag_error(NULL, "error writing '%s'", path);
+        remove(path);
+    }
+    return ok;
+}
