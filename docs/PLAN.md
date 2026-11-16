@@ -162,6 +162,33 @@ operators, and are the only way to force sizes in byte mode:
   symbols (e.g. `__DPVARS_RUN__` with `define = yes`) let code do
   `lda #.hibyte(__DPVARS_RUN__)` / `tfr a,dp`.
 
+Details decided in review of #19:
+
+- Segment attributes are `: direct` and `: absolute` (ca65 also accepts
+  `direct` for zeropage). A later `.segment` for the same name may omit
+  the attribute; giving a different one is an error.
+- A label has its segment's address size. Besides `.importdp`,
+  `.exportdp` and `.globaldp`, `name: direct` in an `.import`, `.export`
+  or `.global` list declares a symbol direct (ca65's form). A `=`
+  constant whose value is a direct symbol plus or minus a constant
+  (`count = vars + 2`) is direct; a constant value is direct or
+  absolute by its value. `.exportdp` of a label in an absolute segment
+  is an error.
+- `.global name` is an export if the file defines `name`, an import
+  otherwise (decided at the end of the file, as in ca65).
+  `.export name = expr` defines and exports in one statement, and so do
+  `.exportdp` and `.global`.
+- In `ld69`, a segment is direct when its objects say so; objects that
+  disagree about one segment are an error naming both object files. The
+  config has no segment type for direct (ld65's `type = zp` also means
+  uninitialized): direct is about addressing, initialized or not is
+  `type`, and a direct segment may be `rw` or `bss`.
+- A direct segment that crosses a page is an error at placement.
+- An import declared direct that an absolute export resolves is a
+  warning at the import, as in ld65: it is correct only if the export's
+  page is the one DP holds, which `.setdp` assertions check. Importing a
+  direct export as absolute is fine.
+
 ### `.setdp`
 
 - `.setdp "SEGNAME"` declares which direct segment DP is assumed to address
@@ -180,6 +207,23 @@ operators, and are the only way to force sizes in byte mode:
   linker assertions, so code that uses a direct segment placed elsewhere
   (e.g. at `$2000`) without any `.setdp` still links. Only an explicit
   `.setdp` creates assertions.
+
+Details decided in review of #19:
+
+- `.setdp page` takes a page number from 0 to 255, as lwasm's `setdp`
+  does: a constant known when the line is read. `.setdp "SEG"` names a
+  segment; if this file has a segment of that name it must be direct,
+  and `ld69` checks that it is.
+- Under `.setdp page`, an absolute address known while assembling and in
+  that page gets direct addressing. Every link-time direct reference (a
+  direct symbol, `<expr`, or an instruction that has only direct
+  addressing) gets a page assertion (see "Object file format").
+- Under `.setdp "SEG"`, absolute addresses get direct addressing only
+  when forced, since the page isn't known; link-time direct references
+  get page assertions for SEG.
+- Without `.setdp`, nothing creates assertions, including instructions
+  that have only direct addressing (bit operations, `OSIZE_DIRECT_PAGE`),
+  which until milestone 3 check constant values against page 0.
 
 ### Instruction sizing and forward references
 
@@ -399,6 +443,101 @@ relocatable code (no `--org`); ca65's `.org` arrives in milestone 3.
 `--dump-code` without an origin prints segment offsets and `..` for bytes
 the linker fills in.
 
+### Milestone 3 directives
+
+Decided in review of #19. Besides the milestones table's row 3,
+milestone 3 includes `.include`/`.incbin` with `-I`, `.setcpu`,
+`.feature lt_gt_bytes` with `--feature`, `.res`/`.align`, `type = bss`
+in `ld69`, `.export name = expr`, and `.error`/`.warning`/`.out` with
+`-D name[=value]`.
+
+**Data directives.**
+
+- `.byte` (`.byt`): values from -128 to 255 (`BYTE` fixups); a string
+  gives its characters' bytes, as written (no `.charmap` yet).
+- `.word` and `.addr`: 16 bits, **big-endian** as the 6809 reads them
+  (ca65's are little-endian because the 6502 is), from -32768 to 65535
+  (`WORD`). `.dbyt`, ca65's big-endian word, is a synonym. No
+  little-endian directive until something needs one.
+- `.dword`: 32 bits, big-endian (`LONG`).
+- `.lobytes`, `.hibytes`: the low or high byte of each value.
+- `.asciiz`: the strings' bytes, then one 0 after the last (as ca65
+  2.19: `.asciiz "ab","c"` is `61 62 63 00`).
+- `.res count[, fill]`: `count` a constant known when the line is read,
+  0 to 65536. Without `fill` (0 to 255) the space is uninitialized, as
+  in ca65 (see "Object file format" and "Linker").
+- `.align n[, fill]`: `n` a constant power of two from 1 to $10000.
+  Pads to a multiple of `n` from the segment's start and raises the
+  segment's alignment to `n`; in an `.org` region, pads to a multiple
+  of the address. Without `fill` the padding is uninitialized.
+- No Motorola names (`fcb`, `fdb`, `fcc`, `rmb`); macros can supply
+  them.
+
+**`.org`.** As in ca65 (checked with 2.19): `.org addr` makes the
+addresses of the code that follows absolute, starting at `addr`, and
+`.reloc` returns to relocatable addresses. The bytes stay in the current
+segment, which the linker places like any other: `.org` changes only
+the addresses code is assembled for (code that is copied to RAM to
+run). Labels in an `.org` region are constants, so objects need no
+absolute segments. Code goes at a fixed address by placing its segment
+with `start =` in the config. Nothing checks that a segment is placed
+where its `.org` says, since copied code would fail such a check.
+lwasm's placing `org` doesn't fit the ld65 model and was rejected.
+
+**Cheap locals and unnamed labels.** As in ca65 (checked with 2.19):
+
+- A cheap local's scope runs from one definition of an ordinary symbol
+  to the next: a label, and also a `=` constant (`c = 5` between `@x:`
+  and `jmp @x` makes `@x` undefined).
+- A macro expansion doesn't start a scope: a cheap local in a macro body
+  clashes with one of the same name around the call. Macros use
+  `.local` or unnamed labels.
+- `:` defines an unnamed label; `:+` and `:-` refer to the next and
+  previous one, `:++` and `:--` to the one after that, and so on. A
+  reference with no such label is an error at the reference.
+- Neither can be exported or imported.
+
+**Conditionals.**
+
+- `.if expr` needs a constant known when the line is read; a symbol not
+  yet defined is an error, not false. `.elseif`, `.else` and `.endif` as
+  in ca65.
+- `.ifdef name` and `.defined(name)`: the name is defined (label,
+  constant or import) at that point in the file. `.ifndef name` is the
+  opposite, as for include guards: `.ifndef ACIA_H` / `ACIA_H = 1` /
+  ... / `.endif`. `.ifconst expr` and `.const(expr)`: its value is a
+  constant.
+- A conditional must end in the file it starts in; one left open is an
+  error at its `.if`.
+- `.error "msg"` and `.warning "msg"` report at the directive; `.out
+  "msg"` prints the message. `-D name[=value]` defines a constant
+  (default 1) before the first line.
+- Not now: ca65's CPU conditionals (`.ifp02` and so on).
+
+**Macros.**
+
+- `.macro name [param, ...]` ... `.endmacro` (or `.endmac`); `.exitmacro`
+  (`.exitmac`) leaves an expansion early.
+- The body is stored as tokens when defined and replayed at each call,
+  with parameters replaced by the call's argument tokens, so the `<`/`>`
+  mode at expansion applies.
+- Arguments are separated by commas; `{...}` groups an argument that
+  contains commas, as in ca65. Missing arguments are empty
+  (`.paramcount`, `.ifblank`, `.ifnblank`, `.blank()`).
+- `.local name[, ...]` makes names unique to each expansion.
+- Macro names are case-sensitive, like symbols. A macro named like a
+  mnemonic of the selected CPU or a directive is an error, as in ca65.
+- A label before a call (`l: m`) is defined at the call. Macros may call
+  other macros; more than 256 nested expansions is an error.
+  Diagnostics inside an expansion name the line in the body, with a note
+  at the call.
+- Not now: `.define`, `.delmacro`, `.macpack`, `.match`/`.xmatch`,
+  `.repeat` (milestone 5).
+
+**Assertions.** `.assert expr, action[, "message"]` with ca65's actions:
+`error` and `warning` are checked by `ca69` when `expr` is a constant
+and by `ld69` otherwise; `lderror` and `ldwarning` always by `ld69`.
+
 ### Object file format
 
 - Designed so `ar69` libraries can index exports for selective linking.
@@ -450,8 +589,13 @@ zeros where fixups go) plus a list of fixups (offset, kind, expression,
 source position), not ld65's stream of literal/expression/fill
 fragments. Easier to write, dump and apply. A segment also records its
 name, alignment (1 until `.align` exists) and address size (absolute
-until direct segments exist). Later, `bss` segments get a size with no
-bytes.
+until direct segments exist).
+
+Decided in review of #19: segments carry uninitialized space (`.res`
+and `.align` padding without a fill value). A segment is its size plus
+a list of initialized runs (offset, bytes); bytes in no run are
+uninitialized, and fixups lie in runs. Objects stay small however much
+`.res` there is. ca65 does the same with fill fragments.
 
 **Fixup kinds.** The linker knows only where a value goes and what
 range it accepts:
@@ -489,6 +633,23 @@ on the command line, for diagnostics; no sizes or timestamps. Local
 labels (for map and label files), line tables and assertions are added
 as new sections when milestones 3 and 4 need them, which is what the
 section directory is for.
+
+**Assertions** (decided in review of #19) are a new section (id 6).
+Each entry has a kind, an action (error or warning), a position, and
+the kind's operands:
+
+- kind 1: an expression that must not be 0, and a message (may be
+  empty, giving "assertion failed");
+- kind 2, for `.setdp`: an expression for an address, and a page: a
+  constant, or the name of a segment.
+
+The page check is its own kind because `.setdp "SEG"` may name a
+segment this object has no bytes in, and an object's expressions can
+only refer to where *its own* piece of a segment is placed, which for an
+empty piece can be just past the end of the segment, in the next page.
+Naming the segment lets `ld69` use the segment's start, and say what
+went wrong: "'x' ($2105) is not in the direct page of DPVARS ($20xx)".
+`od69` prints the section.
 
 How it works (milestone 2, task 3; `docs/OBJECT.md` is the
 specification, `src/common/objfile.c` the implementation):
@@ -564,8 +725,9 @@ SEGMENTS {
 - `MEMORY`: `start`, `size`, `file` (a string, or `%O` for `-o`'s
   name; `""` for no output), `fill`, `fillval`, `type` (accepted, `ro`
   or `rw`).
-- `SEGMENTS`: `load`, `type` (`ro`, `rw`; `bss` and the direct type in
-  milestone 3), `align`, `start`, `optional`, `define`.
+- `SEGMENTS`: `load`, `type` (`ro`, `rw`; `bss` in milestone 3, and
+  no direct type: see "Direct page segments"), `align`, `start`,
+  `optional`, `define`.
 - Values are numbers (`$hex`, `%binary`, decimal) and names only;
   expressions and the `SYMBOLS` section come later, as do `run` (copying
   from ROM to RAM), `offset`, `align_load`, `bank`, `FILES` (output
@@ -601,6 +763,21 @@ a non-optional segment that is missing, a segment that overflows its
 area or overlaps another (`start`). Gaps between segments are filled
 with the area's `fillval` (default 0); the area is padded to `size` only
 with `fill = yes`.
+
+Uninitialized space and `bss` (decided in review of #19, after checking
+ld65 2.19, which writes `fillval` for `.res` space in `ro`/`rw`
+segments, even at the end of an area, and writes nothing for `bss`):
+
+- `ld69` gives uninitialized bytes the area's `fillval` wherever the
+  image includes them, as ld65 does. Unlike ld65, an area's image ends
+  at its last initialized byte (unless `fill = yes`), so trailing `.res`
+  space isn't written: a segment made only of `.res`, last in its area,
+  works as a `bss` segment even without `type = bss`. Milestone 4's
+  S-record and Intel HEX files can leave out uninitialized bytes
+  anywhere.
+- `type = bss` makes initialized bytes in the segment an error, naming
+  the object and segment (ld65 warns and drops them). It changes nothing
+  in the output.
 
 How linking works (milestone 2, task 6; `src/ld69/link.c`):
 
@@ -724,6 +901,15 @@ How symbols are resolved (milestone 2, task 7; `src/ld69/link.c`):
   file or stdout with an expected file (`cmake -E compare_files`), so
   tests are portable to Windows without a shell. Expected images are
   small, checked-in binaries next to their sources under `tests/link/`.
+- Milestone 3's "real programs build" is shown by the SB 6809 Mk2 ROM
+  (`../mk2/rom`: `monitor`, `acia`, `stdio`, `registers`, `vectors` and
+  their include files), ported from lwasm syntax to ca65 syntax and
+  copied into `tests/link/` with the user's agreement (review of #19).
+  ca69's image is compared with lwlink's build of the original; where
+  lwasm gives forward references their largest size and ca69 relaxes
+  them, the lwasm sources force the sizes. MS BASIC, which the ROM
+  includes as a binary, isn't copied: the test's `.incbin` reads a small
+  stand-in file, and the lwlink build uses the same file.
 
 ### Validating the golden files
 
@@ -770,296 +956,6 @@ to load and run.
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator |
 | 5 | Later: `ar69` and library search; `.proc`/`.scope`, `.struct`/`.union`, `.enum`, `.repeat`, `.define`, `.charmap`, string functions; `ld69` `run` and `SYMBOLS`; debug info | — |
 
-## Milestone 3 plan (draft for review)
-
-*Drafted 2026-11-16. Once reviewed, the decisions move into "Design
-decisions" and the task table into "Current status".*
-
-### Scope
-
-The milestones table's row 3, plus what "real programs build" needs
-that the row left out (Q1):
-
-- `.include` and `.incbin`, with `-I` directories to search;
-- `.setcpu` (promised to milestone 3 under "Syntax") and
-  `.feature lt_gt_bytes` with `--feature` (the `<`/`>` mode directive,
-  decided under "Meaning of `<` and `>`");
-- `.res` and `.align` with the data directives;
-- `type = bss` segments in `ld69`;
-- `.export name = expr`, and the same for `.exportdp` and `.global`;
-- `.error`, `.warning`, `.out` and `-D name=value`, without which
-  conditionals are of little use.
-
-Still later (milestone 5): `.proc`/`.scope`, `.repeat`, `.define`,
-`.struct`, `.charmap`, string functions, and in `ld69` `run` (copying
-from ROM to RAM), the `SYMBOLS` section and expressions in the config.
-
-What earlier milestones left to build on:
-
-- The object format has an address-size field on segments, imports and
-  exports, always written as absolute. `ld69` rejects `type = bss`, and
-  accepts any address from 0 to 65535 in a `DIRECT` fixup.
-- The fixup kinds data directives need (`BYTE`, `WORD`, `LONG`) exist.
-- The scanner and expression parser recognize `@name`, `:` and
-  `:+`/`:-`; the symbol table reports them as "not supported yet".
-- Parsers read tokens through the token reader rather than the scanner,
-  so that they can read replayed macro bodies.
-- `AsmOptions` has `setdp`/`dp_page` and `lt_gt_bytes`, which no
-  directive sets yet, and `absolute`/`org`, which tests use but which
-  `objout.c` can't write ("absolute code can't be written to an object
-  file yet").
-
-### Tasks
-
-Milestone 2's tasks ran over their estimates (about 450 to 950 lines of
-non-test source, against 250 to 500), so these estimates are more
-generous, and a task that grows past about 700 lines is split.
-
-| Task | Work | Size (non-test) |
-|---|---|---|
-| 1 | Data directives (Q2): `.byte`, `.word`, `.addr`, `.dbyt`, `.dword`, `.lobytes`, `.hibytes`, `.asciiz`. | ~350 |
-| 2 | Reserved space (Q2, Q6): `.res` and `.align` (a padding fragment that layout recomputes); uninitialized space and segment alignment in object files (`OBJECT.md`, `objfile`, `od69`); `ld69` fills uninitialized bytes with `fillval`, ends images at the last initialized byte, and accepts `type = bss`. | ~450 |
-| 3 | Cheap locals and unnamed labels (Q9): `@name` scopes in the symbol table, `:` and `:+`/`:-` references, errors for references with no target. | ~350 |
-| 4 | Input files and modes: a stack of input sources under the token reader; `.include`, `.incbin`, `-I`; `.setcpu`; `.feature lt_gt_bytes` and `--feature`. | ~450 |
-| 5 | Conditionals (Q10): `.if`, `.elseif`, `.else`, `.endif`, `.ifdef`, `.ifndef`, `.ifconst`; `.defined()`, `.const()`; `.error`, `.warning`, `.out`; `-D`. | ~400 |
-| 6 | Macros (Q11): `.macro`/`.endmacro`, parameters, `.local`, `.exitmacro`, `.paramcount`, `.ifblank`/`.ifnblank`/`.blank()`; an expansion is another input source, replaying stored tokens. | ~600 |
-| 7 | `.org` and `.reloc` (Q3): absolute regions inside a segment, written to object files; `AsmOptions.absolute` becomes an implicit `.org`. | ~300 |
-| 8 | Address sizes in `ca69` (Q4): `.segment "NAME": direct`, `.importdp`, `.exportdp`, `.globaldp`, `.global`, `name: direct` in their lists, `.export name = expr`; direct addressing for direct symbols; address sizes written to objects. | ~400 |
-| 9 | Address sizes in `ld69` (Q5): the one-page rule for direct segments, consistent address sizes across objects, direct imports of absolute exports. | ~250 |
-| 10 | Assertions (Q7): an assertions section in object files (`OBJECT.md`, `objfile`, `od69`); `.assert`; `ld69` checks assertions after placement. | ~450 |
-| 11 | `.setdp` (Q8): both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references. The end-to-end program (Q12). Milestone 3 done. | ~400 |
-
-Task 2 needs 1 (they share the data-directive code). Task 6 needs 4
-(an expansion is an input source) and 5 (`.ifblank`, and skipping
-`.macro` bodies in false conditionals). Task 9 needs 8; task 11 needs
-8, 9 and 10, and its end-to-end program uses everything. Tasks 1, 3, 4,
-7, 8 and 10 depend on nothing else in the milestone. The proposed order
-is the table's: data directives first, because they make every later
-task's tests easier to write, then symbols, input and macros, then the
-segment and linker work.
-
-### Design questions (with recommendations)
-
-**Q1. Scope.** As above. Alternative: leave `.include`, `.incbin` and
-`bss` to milestone 4. Not recommended: nearly every real program has an
-include file and an uninitialized RAM segment.
-
-**Q2. Data directives.**
-
-- `.byte` (`.byt`): values from -128 to 255 (`BYTE` fixups); a string
-  gives its characters' bytes, as written (no `.charmap` yet).
-- `.word` and `.addr`: 16 bits, **big-endian**, as the 6809 reads them
-  (ca65's are little-endian because the 6502 is), from -32768 to 65535
-  (`WORD`). `.dbyt`, ca65's big-endian word, is accepted as a synonym.
-  No little-endian directive, until something needs one.
-- `.dword`: 32 bits, big-endian (`LONG`).
-- `.lobytes`, `.hibytes`: the low or high byte of each value (split
-  address tables).
-- `.asciiz`: the strings' bytes, then one 0 after the last string (as
-  ca65 2.19: `.asciiz "ab","c"` is `61 62 63 00`).
-- `.res count[, fill]`: `count` a constant known when the line is read
-  (as already decided), 0 to 65536. Without `fill` (0 to 255) the space
-  is uninitialized, as in ca65 (Q6).
-- `.align n[, fill]`: `n` a constant power of two from 1 to $10000. Pads
-  to a multiple of `n` from the segment's start and raises the
-  segment's alignment to `n`, so the linker places it on such a
-  boundary; in an `.org` region, pads to a multiple of the address.
-  Without `fill` the padding is uninitialized, as with `.res`.
-- No Motorola names (`fcb`, `fdb`, `fcc`, `rmb`): ca69 uses ca65
-  syntax, and macros can supply them.
-
-**Q3. `.org`.** Follow ca65: `.org addr` makes the addresses of the
-code that follows absolute, starting at `addr`, and `.reloc` returns to
-relocatable addresses. The bytes stay in the current segment, which the
-linker places like any other: `.org` changes only the addresses code is
-assembled for (the use being code that is copied to RAM to run, as
-checked with ca65 2.19). So objects need no absolute segments and the
-format doesn't change: labels in an `.org` region are constants. To put
-code at a fixed address, the config places its segment with `start =`.
-Nothing checks that a segment is placed where its `.org` says, as in
-ca65, since copied code would fail such a check. Alternative: lwasm's
-`org`, which places the code; that needs absolute segments in objects
-and in `ld69`, and doesn't fit the ld65 model. Not recommended.
-
-**Q4. Address sizes in the assembler.**
-
-- Segment attributes `: direct` and `: absolute` (6809 names only, as
-  decided; ca65 also accepts `direct` for zeropage). A later
-  `.segment` for the same name may omit the attribute; giving a
-  different one is an error.
-- A label has its segment's address size. `.importdp`, `.exportdp` and
-  `.globaldp` declare a symbol direct, as does `name: direct` in an
-  `.import`, `.export` or `.global` list (ca65's form).
-- A `=` constant whose value is a direct symbol plus or minus a constant
-  (`count = vars + 2`) is direct; a constant value is direct or absolute
-  by its value, as today.
-- `.exportdp` of a label in an absolute segment is an error.
-- `.global name`: an export if the file defines `name`, an import
-  otherwise (decided at the end of the file, as in ca65).
-- `.export name = expr` defines and exports in one statement; likewise
-  `.exportdp` and `.global`.
-
-**Q5. Address sizes in the linker.**
-
-- A segment is direct when its objects say so; objects that disagree
-  about one segment are an error, naming both object files.
-- The config doesn't say: no segment type for direct (ld65 has
-  `type = zp`, which also means uninitialized). Whether a segment is
-  direct is a matter of addressing, and whether it is initialized is
-  its `type`: a direct segment may be `rw` (initialized variables loaded
-  with the program) or `bss`. Alternative: a config type `dp`.
-- A direct segment that crosses a 256-byte page is an error at
-  placement (already decided).
-- An import declared direct that an absolute export resolves is a
-  warning at the import, as in ld65. It is correct only if the export's
-  page is the one DP holds, which `.setdp` assertions check (Q8).
-  Importing a direct export as absolute is fine.
-
-**Q6. Reserved space and `bss` segments.** Revised in review: what ca65
-and ld65 2.19 do, checked:
-
-- `.res n` without a fill value, and `.align` padding without one, are
-  stored in the object as uninitialized space (a fill fragment with no
-  data). `.res n, v` is ordinary data.
-- In a `ro` or `rw` segment, ld65 writes the memory area's `fillval`
-  for uninitialized space, not zeros. It does so even for a segment
-  made only of `.res` at the end of an area, so such a segment gives a
-  file no shorter than data would.
-- For a `bss` segment ld65 writes nothing, and it warns about (and
-  drops) any data in one.
-
-Recommended:
-
-- Objects carry uninitialized space: a segment is its size plus a list
-  of initialized runs (offset, bytes), and bytes in no run are
-  uninitialized. Fixups lie in runs. Objects stay small however much
-  `.res` there is. The format is changed in place, keeping version 1.0,
-  since it hasn't been published (decided in review).
-- `ld69` gives uninitialized bytes the area's `fillval` wherever the
-  image includes them, as ld65 does. Unlike ld65, an area's image ends
-  at its last initialized byte (unless `fill = yes`), so trailing
-  `.res` space isn't written: a segment made only of `.res`, last in
-  its area, works as a `bss` segment even without `type = bss`.
-  Milestone 4's S-record and Intel HEX files can leave out
-  uninitialized bytes anywhere.
-- `type = bss` in the config makes initialized bytes in the segment an
-  error, naming the object and segment, since they would be lost (ld65
-  warns). It changes nothing in the output: a `bss` segment has only
-  uninitialized bytes anyway.
-
-Alternative: ld65's behavior exactly, writing trailing `.res` space as
-`fillval`. Not recommended: it only makes files longer.
-
-**Q7. Assertions.**
-
-- `.assert expr, action[, "message"]` with ca65's actions: `error` and
-  `warning` are checked by `ca69` when `expr` is a constant and by
-  `ld69` otherwise; `lderror` and `ldwarning` always by `ld69`.
-- A new assertions section (id 6), with the version unchanged (Q6).
-  Each entry has a kind,
-  an action (error or warning), a position, and the kind's operands:
-  - kind 1: an expression that must not be 0, and a message (may be
-    empty, giving "assertion failed");
-  - kind 2, for `.setdp` (Q8): an expression for an address, and a page:
-    a constant, or the name of a segment.
-- Why a separate kind for the page check: `.setdp "SEG"` may name a
-  segment that this object has no bytes in, and an object's expressions
-  can only refer to where *its own* piece of a segment is placed. An
-  empty piece can lie just past the end of the segment, in the next
-  page. A kind that names the segment lets `ld69` use the segment's
-  start, and say what went wrong: "'x' ($2105) is not in the direct
-  page of DPVARS ($20xx)". Alternative: a new expression leaf for "the
-  start of segment NAME", which would be useful only here and gives
-  only "assertion failed".
-- `od69` prints the section.
-
-**Q8. `.setdp`.** What it means is decided under "`.setdp`"; details:
-
-- `.setdp page` takes a page number from 0 to 255 (lwasm's `setdp`
-  does), a constant known when the line is read. `.setdp "SEG"` names a
-  segment; if this file has a segment of that name, it must be direct,
-  and `ld69` checks that it is.
-- Under `.setdp page`, an absolute address known while assembling and
-  in that page gets direct addressing; a forced direct address outside
-  it is an error (already decided). Every link-time direct reference (a
-  direct symbol, `<expr`, or an instruction that has only direct
-  addressing) gets a kind-2 assertion for the page.
-- Under `.setdp "SEG"`, absolute addresses get direct addressing only
-  when forced, since the page isn't known; link-time direct references
-  get kind-2 assertions for SEG.
-- Without `.setdp`, nothing creates assertions, including instructions
-  that have only direct addressing (bit operations), which today check
-  constant values against page 0. Recommended so that code using a
-  direct segment placed at, say, $2000 without `.setdp` still links, as
-  "`.setdp`" already decides for everything else.
-
-**Q9. Cheap locals and unnamed labels.** Follow ca65 exactly (checked
-with ca65 2.19):
-
-- A cheap local's scope runs from one definition of an ordinary symbol
-  to the next: a label, and also a `=` constant. (In ca65, `c = 5`
-  between `@x:` and `jmp @x` makes `@x` undefined.)
-- A macro expansion doesn't start a scope: a cheap local in a macro
-  body clashes with one of the same name around the call (ca65 reports
-  it as defined twice). Macros use `.local` or unnamed labels.
-- `:` defines an unnamed label; `:+` and `:-` refer to the next and
-  previous one, `:++` and `:--` to the one after that, and so on. A
-  reference with no such label is an error at the reference.
-- Neither can be exported or imported.
-
-**Q10. Conditionals.**
-
-- `.if expr` needs a constant known when the line is read (already
-  decided); a symbol not yet defined is an error, not false. `.elseif`,
-  `.else` and `.endif` as in ca65.
-- `.ifdef name` and `.defined(name)`: the name is defined (label,
-  constant or import) at that point in the file, as in ca65. `.ifndef
-  name` is the opposite, as for include guards:
-  `.ifndef ACIA_H` / `ACIA_H = 1` / ... / `.endif`.
-  `.ifconst expr` and `.const(expr)`: its value is a constant.
-- A conditional must end in the file it starts in; one left open is an
-  error at its `.if`.
-- `.error "msg"` and `.warning "msg"` report at the directive; `.out
-  "msg"` prints the message. `-D name[=value]` defines a constant
-  (default 1) before the first line.
-- Not now: ca65's CPU conditionals (`.ifp02` and so on); `.if` on a
-  CPU-specific symbol does the same once there is one to test.
-
-**Q11. Macros.**
-
-- `.macro name [param, ...]` ... `.endmacro` (or `.endmac`); `.exitmacro`
-  (`.exitmac`) leaves an expansion early.
-- The body is stored as tokens when defined and replayed at each call,
-  with parameters replaced by the call's argument tokens, so the `<`/`>`
-  mode at expansion applies (as decided).
-- Arguments are separated by commas; `{...}` groups an argument that
-  contains commas, as in ca65. Missing arguments are empty
-  (`.paramcount`, `.ifblank`, `.blank()`).
-- `.local name[, ...]` makes names unique to each expansion.
-- Macro names are case-sensitive, like symbols. A macro named like a
-  mnemonic of the selected CPU or a directive is an error, as in ca65.
-- A label before a call (`l: m`) is defined at the call. Macros may call
-  other macros; more than 256 nested expansions is an error (catches
-  runaway recursion). Diagnostics inside an expansion name the line in
-  the body, with a note at the call.
-- Not now: `.define`, `.delmacro`, `.macpack`, `.match`/`.xmatch`,
-  `.repeat` (milestone 5).
-
-**Q12. The end-to-end program.** "Real programs build" needs a real
-program. Recommended: port the SB 6809 Mk2 ROM (`../mk2/rom`: `monitor`,
-`acia`, `stdio`, `registers`, `vectors` and their include files, about
-1000 lines, without MS BASIC) from lwasm syntax to ca65 syntax, add it
-under `tests/link/`, and compare ca69's image with lwlink's build of the
-original. It has several modules, include files, macros, a direct-page
-segment, and data in RAM. Where lwasm gives forward references their
-largest size and ca69 relaxes them, the lwasm sources force those
-sizes, as milestone 2's tests did. Running it on the board waits for
-milestone 4's Intel HEX output. Agreed in review: copy the Mk2 ROM
-program into this repository. MS BASIC, which the ROM includes as a
-binary (`includebin "msbasic.bin"`), isn't copied: the test's `.incbin`
-reads a small stand-in file, and the lwlink build it is compared with
-uses the same file.
-
 ## Current status
 
 *Updated 2026-11-16. Update this section whenever a PR merges.*
@@ -1093,10 +989,31 @@ and "Command lines"):
 | 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | merged (#17) |
 | 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | merged (#18) |
 
-**Milestone 3 — planning.** The task breakdown and design questions are
-in "Milestone 3 plan (draft for review)", under review in a PR that
-changes only this file. Once it is settled, its decisions move into
-"Design decisions" and its tasks into a table here.
+**Milestone 3 — in progress.** Planned in #19 as these tasks
+(decisions under "Milestone 3 directives", "Direct page segments",
+"`.setdp`", "Object file format", "Linker" and "Testing"):
+
+| Task | Work | Status |
+|---|---|---|
+| 1 | Data directives: `.byte`, `.word`, `.addr`, `.dbyt`, `.dword`, `.lobytes`, `.hibytes`, `.asciiz`. | next |
+| 2 | Reserved space: `.res` and `.align` (a padding fragment that layout recomputes); uninitialized space and segment alignment in object files (`OBJECT.md`, `objfile`, `od69`); `ld69` fills uninitialized bytes with `fillval`, ends images at the last initialized byte, and accepts `type = bss`. | — |
+| 3 | Cheap locals and unnamed labels: `@name` scopes in the symbol table, `:` and `:+`/`:-` references, errors for references with no target. | — |
+| 4 | Input files and modes: a stack of input sources under the token reader; `.include`, `.incbin`, `-I`; `.setcpu`; `.feature lt_gt_bytes` and `--feature`. | — |
+| 5 | Conditionals: `.if`, `.elseif`, `.else`, `.endif`, `.ifdef`, `.ifndef`, `.ifconst`; `.defined()`, `.const()`; `.error`, `.warning`, `.out`; `-D`. | — |
+| 6 | Macros: `.macro`/`.endmacro`, parameters, `.local`, `.exitmacro`, `.paramcount`, `.ifblank`/`.ifnblank`/`.blank()`; an expansion is another input source, replaying stored tokens. | — |
+| 7 | `.org` and `.reloc`: absolute regions inside a segment, written to object files; `AsmOptions.absolute` becomes an implicit `.org`. | — |
+| 8 | Address sizes in `ca69`: `.segment "NAME": direct`, `.importdp`, `.exportdp`, `.globaldp`, `.global`, `name: direct` in their lists, `.export name = expr`; direct addressing for direct symbols; address sizes written to objects. | — |
+| 9 | Address sizes in `ld69`: the one-page rule for direct segments, consistent address sizes across objects, direct imports of absolute exports. | — |
+| 10 | Assertions: an assertions section in object files (`OBJECT.md`, `objfile`, `od69`); `.assert`; `ld69` checks assertions after placement. | — |
+| 11 | `.setdp`: both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references. The end-to-end Mk2 ROM test. Milestone 3 done. | — |
+
+Task 2 needs 1 (they share the data-directive code). Task 6 needs 4
+(an expansion is an input source) and 5 (`.ifblank`, and skipping
+`.macro` bodies in false conditionals). Task 9 needs 8; task 11 needs
+8, 9 and 10. Tasks 1, 3, 4, 7, 8 and 10 depend on nothing else in the
+milestone. Estimates were 250 to 600 lines of non-test source each
+(milestone 2's ran over theirs); a task that grows past about 700 lines
+is split.
 
 Notes for resuming:
 
@@ -1123,8 +1040,7 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Next: settle the milestone 3 draft**, then do its tasks, one PR
-each, starting with task 1 (data directives).
+**Next: milestone 3, task 1** (data directives).
 
 ## Open questions
 
