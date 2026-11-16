@@ -480,7 +480,9 @@ Notes for resuming:
   needed). Forward references are relaxed (task 7): see "Instruction
   sizing and forward references".
 - **Next: milestone 2** (object format, `od69`, minimal `ld69`). It
-  needs planning into tasks first.
+  needs planning into tasks first: the first step when work resumes is
+  to draft the task breakdown (each task's scope, and the design
+  questions to settle) for review before writing any code.
 - Layout today places one block of code at an absolute origin. Milestone
   2/3 segments will lay out each segment separately, and labels in
   relocatable segments won't have known absolute addresses at all, only
