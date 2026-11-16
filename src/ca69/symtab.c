@@ -26,6 +26,16 @@ uint32_t symtab_find(const SymTab *t, StrId name)
     return name < t->nby_name ? t->by_name[name] : 0;
 }
 
+static uint32_t new_symbol(SymTab *t, StrId name)
+{
+    t->syms = xgrow(t->syms, &t->cap, t->count + 1, sizeof *t->syms);
+    Symbol *s = &t->syms[t->count++];
+    memset(s, 0, sizeof *s);
+    s->name = name;
+    s->kind = SYM_UNDEFINED;
+    return (uint32_t)t->count;
+}
+
 static uint32_t add_symbol(SymTab *t, StrId name)
 {
     if (name >= t->nby_name) {
@@ -36,12 +46,7 @@ static uint32_t add_symbol(SymTab *t, StrId name)
         memset(t->by_name + t->nby_name, 0, (n - t->nby_name) * sizeof *t->by_name);
         t->nby_name = n;
     }
-    t->syms = xgrow(t->syms, &t->cap, t->count + 1, sizeof *t->syms);
-    Symbol *s = &t->syms[t->count++];
-    memset(s, 0, sizeof *s);
-    s->name = name;
-    s->kind = SYM_UNDEFINED;
-    uint32_t handle = (uint32_t)t->count;
+    uint32_t handle = new_symbol(t, name);
     t->by_name[name] = handle;
     return handle;
 }
@@ -85,6 +90,15 @@ Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos)
     return s;
 }
 
+uint32_t symtab_add_hidden(SymTab *t, StrId name, const SrcPos *pos)
+{
+    uint32_t h = new_symbol(t, name);
+    Symbol *s = symtab_get(t, h);
+    s->kind = SYM_LABEL;
+    s->def_pos = *pos;
+    return h;
+}
+
 static bool env_symbol_value(void *ctx, uint32_t sym, int32_t *value)
 {
     return symtab_value(ctx, sym, value);
@@ -96,18 +110,33 @@ ExprEnv symtab_env(SymTab *t)
     return env;
 }
 
-/* Evaluate a pending constant; true once its value is known. */
-static bool evaluate(SymTab *t, Symbol *s, bool report)
+/*
+ * The value of a symbol, evaluating a pending constant if necessary; false
+ * if it isn't known. A constant's value is kept once it is final.
+ */
+static bool evaluate(SymTab *t, Symbol *s, bool report, int32_t *value)
 {
-    if (s->known)
+    if (s->known || s->provisional) {
+        if (s->provisional)
+            t->provisional_uses++;
+        *value = s->value;
         return true;
+    }
     if (!s->expr || s->failed || s->busy)
         return false;
     ExprEnv env = symtab_env(t);
     int32_t v;
+    uint32_t uses = t->provisional_uses;
     s->busy = true;
     EvalStatus st = expr_eval(s->expr, &env, report, &v);
     s->busy = false;
+    if (t->provisional_uses != uses) {
+        /* Depends on layout in progress: evaluate again next time. */
+        if (st != EVAL_OK)
+            return false;
+        *value = v;
+        return true;
+    }
     if (st == EVAL_ERROR) {
         s->failed = true;
     } else if (st == EVAL_OK) {
@@ -115,17 +144,14 @@ static bool evaluate(SymTab *t, Symbol *s, bool report)
         s->value = v;
         expr_free(s->expr);
         s->expr = NULL;
+        *value = v;
     }
     return s->known;
 }
 
 bool symtab_value(SymTab *t, uint32_t handle, int32_t *value)
 {
-    Symbol *s = symtab_get(t, handle);
-    if (!evaluate(t, s, false))
-        return false;
-    *value = s->value;
-    return true;
+    return evaluate(t, symtab_get(t, handle), false, value);
 }
 
 /* Whether `e` refers to `target`, directly or through pending constants. */
@@ -154,7 +180,8 @@ void symtab_check(SymTab *t)
     }
     for (size_t i = 0; i < t->count; i++) {
         Symbol *s = &t->syms[i];
-        if (!s->expr || evaluate(t, s, true) || s->failed)
+        int32_t v;
+        if (!s->expr || evaluate(t, s, true, &v) || s->failed)
             continue;
         t->epoch++;
         if (depends_on(t, s->expr, (uint32_t)(i + 1)))
