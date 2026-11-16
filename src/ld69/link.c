@@ -92,6 +92,11 @@ static bool collect(Linker *l)
                 ok = false;
                 continue;
             }
+            if (l->cfg->segs[s].bss && o->obj.segs[j].nruns > 0) {
+                diag_error(NULL, "%s: segment '%s' has initialized bytes, but its type is bss",
+                           o->name, name);
+                ok = false;
+            }
             LinkSegment *ls = &l->segs[s];
             ls->pieces = xgrow(ls->pieces, &ls->pieces_cap, ls->npieces + 1, sizeof *ls->pieces);
             ls->pieces[ls->npieces++] = (LinkPiece){ i, j };
@@ -112,11 +117,8 @@ static uint64_t align_up(uint64_t addr, uint32_t align)
     return (addr + align - 1) / align * align;
 }
 
-/*
- * Place the segments that load into memory area `m`; `*end` is set to
- * the end of the last one. False after reporting an error.
- */
-static bool place_area(Linker *l, size_t m, uint64_t *end)
+/* Place the segments that load into memory area `m`. False after reporting an error. */
+static bool place_area(Linker *l, size_t m)
 {
     const CfgMemory *mem = &l->cfg->mems[m];
     uint64_t limit = (uint64_t)mem->start + mem->size;
@@ -167,7 +169,6 @@ static bool place_area(Linker *l, size_t m, uint64_t *end)
         }
         ls->size = (uint32_t)(pc - ls->start);
     }
-    *end = pc;
     return ok;
 }
 
@@ -420,32 +421,36 @@ bool link_run(Linker *l)
         return false;
 
     const Config *cfg = l->cfg;
-    uint64_t *ends = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *ends);
     bool ok = true;
     for (size_t m = 0; m < cfg->nmems; m++)
-        ok = place_area(l, m, &ends[m]) && ok;
-    if (!ok || !define_symbols(l)) {
-        free(ends);
+        ok = place_area(l, m) && ok;
+    if (!ok || !define_symbols(l))
         return false;
-    }
 
+    /*
+     * Each area starts out as fillval, which uninitialized bytes keep, and
+     * its image ends at its last initialized byte unless `fill = yes`.
+     */
     l->areas = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *l->areas);
     for (size_t m = 0; m < cfg->nmems; m++) {
         const CfgMemory *mem = &cfg->mems[m];
         LinkArea *a = &l->areas[m];
         a->data = xmalloc(mem->size ? mem->size : 1);
         memset(a->data, mem->fillval, mem->size);
-        a->len = mem->fill ? mem->size : (uint32_t)(ends[m] - mem->start);
+        a->len = mem->fill ? mem->size : 0;
     }
-    free(ends);
     for (size_t i = 0; i < l->nobjs; i++) {
         const LinkObject *o = &l->objs[i];
         for (size_t j = 0; j < o->obj.nsegs; j++) {
             const ObjSegment *sg = &o->obj.segs[j];
-            size_t m = o->seg_area[j];
-            if (sg->size)
-                memcpy(l->areas[m].data + (o->seg_addr[j] - cfg->mems[m].start), sg->data,
-                       sg->size);
+            LinkArea *a = &l->areas[o->seg_area[j]];
+            uint32_t base = o->seg_addr[j] - cfg->mems[o->seg_area[j]].start;
+            for (size_t k = 0; k < sg->nruns; k++) {
+                const ObjRun *r = &sg->runs[k];
+                memcpy(a->data + base + r->offset, sg->data + r->offset, r->len);
+                if (base + r->offset + r->len > a->len)
+                    a->len = base + r->offset + r->len;
+            }
         }
     }
     return apply_fixups(l);

@@ -317,7 +317,7 @@ static bool parse_bool(Parser *p, Value *v)
     return true;
 }
 
-/* ro or rw: v->num is 1 for rw. */
+/* ro, rw, or for a segment bss: v->num is 0, 1 or 2. */
 static bool parse_type(Parser *p, ItemKind kind, Value *v)
 {
     if (tok_is(&p->tok, "ro")) {
@@ -325,10 +325,9 @@ static bool parse_type(Parser *p, ItemKind kind, Value *v)
     } else if (tok_is(&p->tok, "rw")) {
         v->num = 1;
     } else if (kind == ITEM_SEGMENT && tok_is(&p->tok, "bss")) {
-        diag_error(&v->pos, "segment type 'bss' is not supported yet");
-        p->failed = true;
+        v->num = 2;
     } else {
-        return expected(p, "ro or rw");
+        return expected(p, kind == ITEM_SEGMENT ? "ro, rw or bss" : "ro or rw");
     }
     next(p);
     return true;
@@ -400,7 +399,10 @@ static void set_segment_attr(Parser *p, size_t index, AttrId id, const Value *v)
     CfgSegment *s = &p->cfg->segs[index];
     switch (id) {
     case A_LOAD: p->load_name[index] = v->name; p->load_pos[index] = v->pos; break;
-    case A_TYPE: s->writable = v->num != 0; break;
+    case A_TYPE:
+        s->writable = v->num != 0;
+        s->bss = v->num == 2;
+        break;
     case A_ALIGN: s->align = v->num; break;
     case A_START: s->has_start = true; s->start = v->num; break;
     case A_OPTIONAL: s->optional = v->num != 0; break;

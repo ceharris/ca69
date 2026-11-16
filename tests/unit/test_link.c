@@ -65,6 +65,22 @@ static uint32_t segment(ObjFile *o, const char *name, uint32_t align, const char
     return (uint32_t)obj_add_segment(o, name, OBJ_ADDR_ABSOLUTE, align, data, (uint32_t)n);
 }
 
+/*
+ * Add a segment of `size` uninitialized bytes, then initialize those at
+ * `offset` with the bytes given in hex (none if empty).
+ */
+static uint32_t reserved(ObjFile *o, const char *name, uint32_t size, uint32_t offset,
+                         const char *bytes)
+{
+    size_t n = strlen(bytes) / 2;
+    uint8_t data[64];
+    for (size_t i = 0; i < n; i++)
+        data[i] = (uint8_t)strtoul((char[]){ bytes[2 * i], bytes[2 * i + 1], 0 }, NULL, 16);
+    size_t seg = obj_add_segment(o, name, OBJ_ADDR_ABSOLUTE, 1, NULL, size);
+    obj_add_run(o, seg, offset, data, (uint32_t)n);
+    return (uint32_t)seg;
+}
+
 static SrcPos at(uint32_t line)
 {
     SrcPos pos = { 0, line, 1 };
@@ -174,6 +190,50 @@ static void test_alignment_and_start(void)
 }
 
 /* Without fill, an area is written up to the end of its last segment. */
+/*
+ * Uninitialized bytes get the fill value; an image ends at its last
+ * initialized byte.
+ */
+static void test_uninitialized(void)
+{
+    setup("MEMORY { ROM: start = $8000, size = $20, fillval = $FF;\n"
+          "         RAM: start = 0, size = $100, file = \"\"; }\n"
+          "SEGMENTS { CODE: load = ROM; RES: load = ROM; DATA: load = RAM;\n"
+          "           BSS: load = RAM, type = bss; }");
+    ObjFile *a = object();
+    uint32_t code = reserved(a, "CODE", 6, 1, "0102");
+    obj_add_run(a, code, 5, (const uint8_t *)"\xcc", 1);
+    fixup(a, code, 1, OBJ_FIX_WORD, seg_plus(code, 0), 1);
+    reserved(a, "RES", 8, 0, ""); /* trailing: not written */
+    reserved(a, "DATA", 4, 0, "aa");
+    reserved(a, "BSS", 16, 0, "");
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    CHECK_STR_EQ(image(0), "ff8000ffffcc");
+    CHECK_STR_EQ(image(1), "aa");
+    CHECK_INT_EQ(lk.segs[1].start, 0x8006);
+    CHECK_INT_EQ(lk.segs[3].start, 4);
+    teardown();
+
+    /* With fill = yes, the whole area. */
+    setup("MEMORY { ROM: start = $8000, size = 4, fill = yes, fillval = $EE; }\n"
+          "SEGMENTS { CODE: load = ROM; }");
+    reserved(object(), "CODE", 3, 0, "");
+    CHECK(do_link());
+    CHECK_STR_EQ(image(0), "eeeeeeee");
+    teardown();
+
+    /* A bss segment can't have initialized bytes. */
+    setup("MEMORY { RAM: start = 0, size = $100; }\n"
+          "SEGMENTS { BSS: load = RAM, type = bss; }");
+    reserved(object(), "BSS", 4, 0, "");
+    reserved(object(), "BSS", 4, 2, "00");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "0:0: b.o: segment 'BSS' has initialized bytes, but its type is bss");
+    teardown();
+}
+
 static void test_areas(void)
 {
     setup("MEMORY { LO: start = $1000, size = $10, fillval = $EE;\n"
@@ -456,6 +516,7 @@ int main(void)
 {
     RUN_TEST(test_concatenate);
     RUN_TEST(test_alignment_and_start);
+    RUN_TEST(test_uninitialized);
     RUN_TEST(test_areas);
     RUN_TEST(test_fixups);
     RUN_TEST(test_fixup_errors);

@@ -11,12 +11,15 @@
  *   alignment.
  * - Segments are placed in the order SEGMENTS lists them within each
  *   memory area, from the area's start or a segment's `start`, aligned to
- *   the segment's `align`. Gaps are filled with the area's `fillval`.
+ *   the segment's `align`. Gaps and uninitialized bytes are filled with
+ *   the area's `fillval`. A segment of type bss may have no initialized
+ *   bytes.
  * - Fixups are evaluated with each segment leaf the address of that
  *   object's piece, checked against the range of their kind, and stored.
  *
  * Each memory area is then written to its file, as a raw binary image
- * starting at the area's start address.
+ * starting at the area's start address and ending at its last
+ * initialized byte (or at its end, with `fill = yes`).
  *
  * Symbols: each object's exports, and for each segment with `define =
  * yes` __NAME_LOAD__ and __NAME_RUN__ (its address) and __NAME_SIZE__.
@@ -59,7 +62,7 @@ typedef struct LinkSegment {
 typedef struct LinkArea {
     uint8_t *data;      /* the area's `size` bytes */
     uint32_t len;       /* how many to write: `size` with `fill = yes`,
-                           otherwise up to the end of its last segment */
+                           otherwise up to its last initialized byte */
 } LinkArea;
 
 typedef enum LinkSymState {

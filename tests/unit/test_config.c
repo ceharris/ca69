@@ -118,6 +118,7 @@ static void test_values(void)
                 "segments {\n"
                 "  X: load = B, start = $FF10, define = yes, optional = false;\n"
                 "  Y: load = A, Type = RW, Align = 1, Optional = TRUE;\n"
+                "  Z: load = A, type = BSS;\n"
                 "}\n"));
     CHECK_INT_EQ(cfg.mems[0].start, 4096);
     CHECK_INT_EQ(cfg.mems[0].size, 256);
@@ -134,7 +135,10 @@ static void test_values(void)
     CHECK(!cfg.segs[0].optional);
     CHECK_INT_EQ(cfg.segs[1].load, 0);
     CHECK(cfg.segs[1].writable);
+    CHECK(!cfg.segs[1].bss);
     CHECK(cfg.segs[1].optional);
+    CHECK(cfg.segs[2].writable);
+    CHECK(cfg.segs[2].bss);
 }
 
 /* Comments, repeated sections, and areas defined after their segments. */
@@ -223,12 +227,11 @@ static void test_unsupported(void)
     CHECK_STR_EQ(errors("MEMORY {}\nSTUFF {}"), "2:1: unknown section 'STUFF'");
     /* Attributes are reported, and parsing goes on. */
     CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, bank = 2, colour = red; }\n"
-                        "SEGMENTS { S: load = M, run = M, offset = 4, type = bss; }"),
+                        "SEGMENTS { S: load = M, run = M, offset = 4; }"),
                  "1:34: memory area attribute 'bank' is not supported yet\n"
                  "1:44: unknown memory area attribute 'colour'\n"
                  "2:25: segment attribute 'run' is not supported yet\n"
-                 "2:34: segment attribute 'offset' is not supported yet\n"
-                 "2:53: segment type 'bss' is not supported yet");
+                 "2:34: segment attribute 'offset' is not supported yet");
 }
 
 static void test_syntax_errors(void)
@@ -246,6 +249,10 @@ static void test_syntax_errors(void)
                  "1:41: expected yes or no, found '1'");
     CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, type = rx; }"),
                  "1:41: expected ro or rw, found 'rx'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, type = bss; }"),
+                 "1:41: expected ro or rw, found 'bss'");
+    CHECK_STR_EQ(errors("SEGMENTS { S: load = M, type = rx; }"),
+                 "1:32: expected ro, rw or bss, found 'rx'");
     CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, file = out; }"),
                  "1:41: expected a file name or %O, found 'out'");
     CHECK_STR_EQ(errors("SEGMENTS { S: load = \"M\"; }"),
