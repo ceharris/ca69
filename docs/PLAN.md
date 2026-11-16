@@ -258,7 +258,9 @@ How it works (milestone 1, task 7; `asm.c`):
   where `L` is behind the instruction and the target is ahead of it.
   Those can keep a 16-bit offset where 8 bits would fit. The result is
   always correct, just not always minimal; in random tests this happened
-  in about 1 program in 200.
+  in about 1 program in 200. Decided in review of #10: accept this, with
+  no shrink pass (which would need a guard against sizes oscillating); a
+  forced `<` gives the short form where it matters.
 - Running past $FFFF because instructions grew is reported after layout,
   at the first statement that crosses it.
 
