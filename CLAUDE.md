@@ -96,7 +96,8 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   (conditional assembly), `macro` (macro definitions and expansions), `objout`
   (the object file for an assembled source).
   `ca69 --dump-tokens file` prints the token stream and
-  `ca69 --dump-code file` the segment, offset and bytes of each statement
+  `ca69 --dump-code file` the segment, address (outside `.org`, the offset
+  in the segment) and bytes of each statement
   (`..` for bytes the linker fills in).
 - `src/ld69/` — the linker. Everything but `main.c` is in the `ld69lib`
   library so unit tests can link it: `config` (the ld65-style linker

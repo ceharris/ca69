@@ -152,13 +152,35 @@ static void test_imports_and_exports(void)
                                                     "export g: absolute = (+ f 1)  at t.s:3:1\n");
 }
 
-static void test_absolute_code(void)
+static void test_org(void)
 {
+    /* Labels in an .org region are constants; the bytes stay in the segment. */
+    CHECK_OBJECT(".export l\nnop\n.org $8000\nl: bra l\njmp l",
+                 "segment CODE: absolute, align 1, 6 bytes\n"
+                 "  0000: 12 20 fe 7e 80 00\n"
+                 "export l: absolute = 32768  at t.s:4:1\n");
+    /* Branches between an .org region and relocatable code are left for the linker. */
+    CHECK_OBJECT("nop\n.org $8000\nlbra r\n.reloc\nr: lbra l\n.org $9000\nl:",
+                 "segment CODE: absolute, align 1, 7 bytes\n"
+                 "  0000: 12 16 00 00 16 00 00\n"
+                 "  fixup 0002 WRAP16 = (- [CODE] 32767)  at t.s:3:6\n"
+                 "  fixup 0005 WRAP16 = (+ (neg [CODE]) 36857)  at t.s:5:9\n");
+    CHECK_OBJECT(".org $8000\nbra d\n.segment \"DATA\"\nd:",
+                 "segment CODE: absolute, align 1, 2 bytes\n"
+                 "  0000: 20 00\n"
+                 "  fixup 0001 SBYTE = (- (& (+ (- [DATA] 32770) 32768) 65535) 32768)"
+                 "  at t.s:2:5\n"
+                 "segment DATA: absolute, align 1, 0 bytes\n");
+
+    /* AsmOptions.absolute is an implicit .org at the start of CODE. */
     AsmOptions opt;
     asm_default_options(&opt);
     opt.absolute = true;
-    char *got = object_of("nop", &opt);
-    CHECK_STR_EQ(got, "error: absolute code can't be written to an object file yet");
+    opt.org = 0x1000;
+    char *got = object_of(".export l\nl: jmp l", &opt);
+    CHECK_STR_EQ(got, "segment CODE: absolute, align 1, 3 bytes\n"
+                      "  0000: 7e 10 00\n"
+                      "export l: absolute = 4096  at t.s:2:1\n");
     free(got);
     got = object_of("", &opt); /* nothing to write */
     CHECK_STR_EQ(got, "");
@@ -171,7 +193,7 @@ int main(void)
     RUN_TEST(test_segments);
     RUN_TEST(test_fixups);
     RUN_TEST(test_imports_and_exports);
-    RUN_TEST(test_absolute_code);
+    RUN_TEST(test_org);
     free(first_error);
     return test_finish();
 }

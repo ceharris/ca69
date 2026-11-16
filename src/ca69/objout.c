@@ -145,10 +145,12 @@ static void add_fixup(Builder *b, size_t seg, const Fixup *f)
     }
     Expr *x;
     if (relative) {
-        /* target - (segment + offset of the next byte) */
+        /* target - (segment + offset of the next byte), or in an .org region, its address */
         SrcPos pos = f->pos;
-        uint32_t end = (uint32_t)f->offset + obj_fixup_width(kind);
-        Expr *here = expr_binary(pos, OP_ADD, expr_symbol(pos, sg->base), expr_const(pos, (int32_t)end));
+        uint32_t width = obj_fixup_width(kind);
+        Expr *here = f->absolute ? expr_const(pos, (int32_t)(f->addr + width))
+                                 : expr_binary(pos, OP_ADD, expr_symbol(pos, sg->base),
+                                               expr_const(pos, (int32_t)(f->offset + width)));
         Expr *d = expr_binary(pos, OP_SUB, expr_copy(f->expr), here);
         x = convert(b, d);
         expr_free(d);
@@ -223,11 +225,6 @@ bool objout_build(Asm *a, ObjFile *obj)
         const AsmSegment *sg = &a->segs[i];
         if (sg->ncode == 0 && !b.seg_used[i])
             continue;
-        if (sg->absolute) {
-            diag_error(NULL, "absolute code can't be written to an object file yet");
-            b.failed = true;
-            break;
-        }
         size_t seg = obj_add_segment(obj, strpool_str(&a->pool, sg->name), OBJ_ADDR_ABSOLUTE,
                                      sg->align, NULL, (uint32_t)sg->ncode);
         for (size_t j = 0; j < sg->nruns; j++)

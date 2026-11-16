@@ -255,6 +255,28 @@ static bool dir_align(Asm *a)
     return true;
 }
 
+/* .org addr: absolute addresses from `addr` on, in the current segment */
+static bool dir_org(Asm *a)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    int32_t addr;
+    if (!asm_constant(a, "the address", &addr))
+        return false;
+    if (addr < 0 || addr > 0xFFFF) {
+        diag_error(&pos, "the address must be from 0 to $FFFF, not %ld", (long)addr);
+        return false;
+    }
+    asm_org(a, (uint16_t)addr);
+    return true;
+}
+
+/* .reloc: back to addresses relative to the segment */
+static bool dir_reloc(Asm *a)
+{
+    asm_reloc(a);
+    return true;
+}
+
 /* ---- Input files and modes ---- */
 
 /*
@@ -365,7 +387,10 @@ static bool dir_setcpu(Asm *a)
     return true;
 }
 
-/* .feature name [+|-][, ...]: only lt_gt_bytes */
+/*
+ * .feature name [+|-][, ...]: lt_gt_bytes, and org_per_seg, which is
+ * always on
+ */
 static bool dir_feature(Asm *a)
 {
     for (;;) {
@@ -375,18 +400,28 @@ static bool dir_feature(Asm *a)
             return false;
         }
         const char *name = strpool_str(&a->pool, t->str);
-        if (!same_name(name, "lt_gt_bytes")) {
+        bool per_seg = same_name(name, "org_per_seg");
+        if (!per_seg && !same_name(name, "lt_gt_bytes")) {
             diag_error(&t->pos, "feature '%s' is not supported (only lt_gt_bytes is)", name);
             return false;
         }
+        SrcPos pos = t->pos;
         asm_advance(a);
         bool on = true;
         if (asm_cur(a)->kind == TOK_PLUS || asm_cur(a)->kind == TOK_MINUS) {
             on = asm_cur(a)->kind == TOK_PLUS;
             asm_advance(a);
         }
-        a->opt.lt_gt_bytes = on;
-        a->ep.lt_gt_bytes = on;
+        if (per_seg) {
+            if (!on) {
+                diag_error(&pos, "org_per_seg can't be turned off: each segment has its own "
+                           "'.org'");
+                return false;
+            }
+        } else {
+            a->opt.lt_gt_bytes = on;
+            a->ep.lt_gt_bytes = on;
+        }
         if (asm_cur(a)->kind != TOK_COMMA)
             return true;
         asm_advance(a);
@@ -492,7 +527,9 @@ static const struct {
     { ".local", dir_local },
     { ".mac", dir_macro },
     { ".macro", dir_macro },
+    { ".org", dir_org },
     { ".out", dir_out },
+    { ".reloc", dir_reloc },
     { ".res", dir_res },
     { ".segment", dir_segment },
     { ".setcpu", dir_setcpu },
