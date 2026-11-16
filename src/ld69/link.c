@@ -1,0 +1,309 @@
+#include "ld69/link.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "common/diag.h"
+#include "common/mem.h"
+
+void link_init(Linker *l, const Config *cfg)
+{
+    memset(l, 0, sizeof *l);
+    l->cfg = cfg;
+    l->segs = xcalloc(cfg->nsegs ? cfg->nsegs : 1, sizeof *l->segs);
+}
+
+void link_free(Linker *l)
+{
+    for (size_t i = 0; i < l->nobjs; i++) {
+        free(l->objs[i].name);
+        obj_free(&l->objs[i].obj);
+        free(l->objs[i].seg_addr);
+        free(l->objs[i].seg_area);
+    }
+    free(l->objs);
+    for (size_t i = 0; i < l->cfg->nsegs; i++)
+        free(l->segs[i].pieces);
+    free(l->segs);
+    if (l->areas) {
+        for (size_t i = 0; i < l->cfg->nmems; i++)
+            free(l->areas[i].data);
+        free(l->areas);
+    }
+    memset(l, 0, sizeof *l);
+}
+
+void link_add_object(Linker *l, ObjFile *obj, const char *name)
+{
+    l->objs = xgrow(l->objs, &l->objs_cap, l->nobjs + 1, sizeof *l->objs);
+    LinkObject *o = &l->objs[l->nobjs++];
+    memset(o, 0, sizeof *o);
+    o->name = xstrdup(name);
+    o->obj = *obj;
+    obj_init(obj);
+    size_t n = o->obj.nsegs ? o->obj.nsegs : 1;
+    o->seg_addr = xcalloc(n, sizeof *o->seg_addr);
+    o->seg_area = xcalloc(n, sizeof *o->seg_area);
+}
+
+bool link_read_object(Linker *l, const char *path)
+{
+    ObjFile obj;
+    obj_init(&obj);
+    bool ok = obj_read(&obj, path);
+    if (ok)
+        link_add_object(l, &obj, path);
+    obj_free(&obj);
+    return ok;
+}
+
+/* ------------------------------------------------------------------ */
+
+static const char *cfg_seg_name(const Linker *l, size_t i)
+{
+    return strpool_str(&l->cfg->pool, l->cfg->segs[i].name);
+}
+
+static const char *cfg_mem_name(const Linker *l, size_t i)
+{
+    return strpool_str(&l->cfg->pool, l->cfg->mems[i].name);
+}
+
+/* Give each object segment to its configured segment, as a piece. */
+static bool collect(Linker *l)
+{
+    bool ok = true;
+    for (size_t i = 0; i < l->nobjs; i++) {
+        const LinkObject *o = &l->objs[i];
+        for (size_t j = 0; j < o->obj.nsegs; j++) {
+            const char *name = strpool_str(&o->obj.pool, o->obj.segs[j].name);
+            long s = config_find_segment(l->cfg, name);
+            if (s < 0) {
+                diag_error(NULL, "%s: segment '%s' isn't in the linker configuration", o->name,
+                           name);
+                ok = false;
+                continue;
+            }
+            LinkSegment *ls = &l->segs[s];
+            ls->pieces = xgrow(ls->pieces, &ls->pieces_cap, ls->npieces + 1, sizeof *ls->pieces);
+            ls->pieces[ls->npieces++] = (LinkPiece){ i, j };
+        }
+        for (size_t j = 0; j < o->obj.nimports; j++) {
+            const ObjImport *imp = &o->obj.imports[j];
+            diag_error(&imp->pos, "'%s' is imported, which ld69 doesn't support yet",
+                       strpool_str(&o->obj.pool, imp->name));
+            ok = false;
+        }
+    }
+    for (size_t s = 0; s < l->cfg->nsegs; s++) {
+        if (l->segs[s].npieces == 0 && !l->cfg->segs[s].optional) {
+            diag_error(&l->cfg->segs[s].pos, "segment '%s' isn't in any object file (add "
+                       "'optional = yes' if it may be missing)", cfg_seg_name(l, s));
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+static uint64_t align_up(uint64_t addr, uint32_t align)
+{
+    return (addr + align - 1) / align * align;
+}
+
+/*
+ * Place the segments that load into memory area `m`; `*end` is set to
+ * the end of the last one. False after reporting an error.
+ */
+static bool place_area(Linker *l, size_t m, uint64_t *end)
+{
+    const CfgMemory *mem = &l->cfg->mems[m];
+    uint64_t limit = (uint64_t)mem->start + mem->size;
+    uint64_t pc = mem->start;
+    bool ok = true;
+    for (size_t s = 0; s < l->cfg->nsegs; s++) {
+        const CfgSegment *cs = &l->cfg->segs[s];
+        LinkSegment *ls = &l->segs[s];
+        if (cs->load != m)
+            continue;
+        const char *name = cfg_seg_name(l, s);
+        if (cs->has_start) {
+            if (cs->start < mem->start || cs->start >= limit) {
+                diag_error(&cs->pos, "segment '%s' starts at $%04X, outside memory area '%s' "
+                           "($%04X-$%04X)", name, (unsigned)cs->start, cfg_mem_name(l, m),
+                           (unsigned)mem->start, (unsigned)(limit - 1));
+                return false;
+            }
+            if (cs->start < pc) {
+                diag_error(&cs->pos, "segment '%s' starts at $%04X, but the segments before it "
+                           "in '%s' end at $%04X", name, (unsigned)cs->start,
+                           cfg_mem_name(l, m), (unsigned)pc);
+                return false;
+            }
+            if (cs->start % cs->align != 0) {
+                diag_error(&cs->pos, "segment '%s' starts at $%04X, which isn't a multiple of "
+                           "its alignment ($%X)", name, (unsigned)cs->start, (unsigned)cs->align);
+                ok = false;
+            }
+            pc = cs->start;
+        } else {
+            pc = align_up(pc, cs->align);
+        }
+        ls->start = (uint32_t)(pc < limit ? pc : limit);
+        for (size_t i = 0; i < ls->npieces; i++) {
+            LinkObject *o = &l->objs[ls->pieces[i].obj];
+            size_t j = ls->pieces[i].seg;
+            pc = align_up(pc, o->obj.segs[j].align);
+            o->seg_addr[j] = (uint32_t)(pc < limit ? pc : limit);
+            o->seg_area[j] = m;
+            pc += o->obj.segs[j].size;
+        }
+        if (pc > limit) {
+            diag_error(&cs->pos, "segment '%s' overflows memory area '%s' by %llu byte%s", name,
+                       cfg_mem_name(l, m), (unsigned long long)(pc - limit),
+                       pc - limit == 1 ? "" : "s");
+            return false;
+        }
+        ls->size = (uint32_t)(pc - ls->start);
+    }
+    *end = pc;
+    return ok;
+}
+
+/* ------------------------------------------------------------------ */
+/* Fixups                                                              */
+
+static EvalStatus import_value(void *ctx, uint32_t sym, ExprValue *value)
+{
+    (void)ctx;
+    (void)sym;
+    (void)value;
+    return EVAL_UNKNOWN;
+}
+
+static EvalStatus segment_value(void *ctx, uint32_t seg, ExprValue *value)
+{
+    const LinkObject *o = ctx;
+    if (seg >= o->obj.nsegs)
+        return EVAL_UNKNOWN;
+    *value = expr_value_const((int32_t)o->seg_addr[seg]);
+    return EVAL_OK;
+}
+
+/* Check a value against the range of its kind and store it at `p`. */
+static bool store(uint8_t *p, ObjFixupKind kind, int32_t v, const SrcPos *pos)
+{
+    long lv = (long)v;
+    switch (kind) {
+    case OBJ_FIX_BYTE:
+        if (v < -128 || v > 255) {
+            diag_error(pos, "value %ld doesn't fit in 8 bits (-128 to 255)", lv);
+            return false;
+        }
+        p[0] = (uint8_t)(v & 0xFF);
+        return true;
+    case OBJ_FIX_SBYTE:
+        if (v < -128 || v > 127) {
+            diag_error(pos, "offset %ld doesn't fit in 8 bits (-128 to 127)", lv);
+            return false;
+        }
+        p[0] = (uint8_t)(v & 0xFF);
+        return true;
+    case OBJ_FIX_WORD:
+        if (v < -32768 || v > 0xFFFF) {
+            diag_error(pos, "value %ld doesn't fit in 16 bits (-32768 to 65535)", lv);
+            return false;
+        }
+        p[0] = (uint8_t)(((uint32_t)v >> 8) & 0xFF);
+        p[1] = (uint8_t)(v & 0xFF);
+        return true;
+    case OBJ_FIX_WRAP16:
+        p[0] = (uint8_t)(((uint32_t)v >> 8) & 0xFF);
+        p[1] = (uint8_t)(v & 0xFF);
+        return true;
+    case OBJ_FIX_LONG:
+        for (int i = 0; i < 4; i++)
+            p[i] = (uint8_t)(((uint32_t)v >> (24 - 8 * i)) & 0xFF);
+        return true;
+    case OBJ_FIX_OFFSET5:
+        if (v < -16 || v > 15) {
+            diag_error(pos, "offset %ld doesn't fit in 5 bits (-16 to 15)", lv);
+            return false;
+        }
+        p[0] = (uint8_t)((p[0] & 0xE0) | (v & 0x1F));
+        return true;
+    case OBJ_FIX_DIRECT:
+        if (v < 0 || v > 0xFFFF) {
+            diag_error(pos, "address %ld doesn't fit in 16 bits (0 to 65535)", lv);
+            return false;
+        }
+        p[0] = (uint8_t)(v & 0xFF);
+        return true;
+    }
+    diag_error(pos, "internal error: unknown fixup kind %d", (int)kind);
+    return false;
+}
+
+/* Evaluate and store the fixups of every object. */
+static bool apply_fixups(Linker *l)
+{
+    bool ok = true;
+    for (size_t i = 0; i < l->nobjs; i++) {
+        LinkObject *o = &l->objs[i];
+        ExprEnv env = { import_value, NULL, segment_value, o };
+        for (size_t j = 0; j < o->obj.nsegs; j++) {
+            const ObjSegment *sg = &o->obj.segs[j];
+            const CfgMemory *mem = &l->cfg->mems[o->seg_area[j]];
+            uint8_t *data = l->areas[o->seg_area[j]].data + (o->seg_addr[j] - mem->start);
+            for (size_t k = 0; k < sg->nfixups; k++) {
+                const ObjFixup *f = &sg->fixups[k];
+                int32_t v;
+                EvalStatus st = expr_eval(f->expr, &env, true, &v);
+                if (st == EVAL_OK) {
+                    ok = store(data + f->offset, f->kind, v, &f->pos) && ok;
+                } else {
+                    if (st != EVAL_ERROR)
+                        diag_error(&f->pos, "internal error: the value can't be computed");
+                    ok = false;
+                }
+            }
+        }
+    }
+    return ok;
+}
+
+bool link_run(Linker *l)
+{
+    if (!collect(l))
+        return false;
+
+    const Config *cfg = l->cfg;
+    uint64_t *ends = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *ends);
+    bool ok = true;
+    for (size_t m = 0; m < cfg->nmems; m++)
+        ok = place_area(l, m, &ends[m]) && ok;
+    if (!ok) {
+        free(ends);
+        return false;
+    }
+
+    l->areas = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *l->areas);
+    for (size_t m = 0; m < cfg->nmems; m++) {
+        const CfgMemory *mem = &cfg->mems[m];
+        LinkArea *a = &l->areas[m];
+        a->data = xmalloc(mem->size ? mem->size : 1);
+        memset(a->data, mem->fillval, mem->size);
+        a->len = mem->fill ? mem->size : (uint32_t)(ends[m] - mem->start);
+    }
+    free(ends);
+    for (size_t i = 0; i < l->nobjs; i++) {
+        const LinkObject *o = &l->objs[i];
+        for (size_t j = 0; j < o->obj.nsegs; j++) {
+            const ObjSegment *sg = &o->obj.segs[j];
+            size_t m = o->seg_area[j];
+            if (sg->size)
+                memcpy(l->areas[m].data + (o->seg_addr[j] - cfg->mems[m].start), sg->data,
+                       sg->size);
+        }
+    }
+    return apply_fixups(l);
+}
