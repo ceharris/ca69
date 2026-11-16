@@ -84,3 +84,45 @@ set_tests_properties(ca69_cpu_6809_rejects_6309 PROPERTIES
 add_test(NAME ca69_cpu_unknown COMMAND ca69 --cpu 6502 ${CMAKE_CURRENT_SOURCE_DIR}/data/6309.s)
 set_tests_properties(ca69_cpu_unknown PROPERTIES
     PASS_REGULAR_EXPRESSION "--cpu needs 6809 or 6309")
+
+# Object files: ca69 writes them and od69 prints them. The sources are
+# copied into the build tree and named relative to it, so the names that
+# od69 prints don't depend on where the tree is.
+# ca69_output_test(<name> <expected-file> <command> [args...] [THEN ...])
+# runs the commands there (see run_and_compare.cmake).
+set(OBJ_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/objects)
+foreach(f object.s basic.s error.s)
+    configure_file(data/${f} ${OBJ_TEST_DIR}/${f} COPYONLY)
+endforeach()
+function(ca69_output_test name expected)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/${expected} ${ARGN}
+        WORKING_DIRECTORY ${OBJ_TEST_DIR})
+endfunction()
+
+ca69_output_test(ca69_object_default_name object.od69
+    ${CMAKE_COMMAND} -E rm -f object.o
+    THEN $<TARGET_FILE:ca69> object.s
+    THEN $<TARGET_FILE:od69> object.o)
+ca69_output_test(ca69_object_output_option object.od69
+    $<TARGET_FILE:ca69> -o explicit.o object.s
+    THEN $<TARGET_FILE:od69> explicit.o)
+# No object file is written after an error.
+ca69_output_test(ca69_object_not_written_after_error empty.out
+    ${CMAKE_COMMAND} -E rm -f error.o
+    THEN FAILS $<TARGET_FILE:ca69> error.s
+    THEN FAILS $<TARGET_FILE:od69> error.o)
+ca69_output_test(od69_two_files od69-two.out
+    $<TARGET_FILE:ca69> -o two-1.o object.s
+    THEN $<TARGET_FILE:ca69> -o two-2.o basic.s
+    THEN $<TARGET_FILE:od69> two-1.o two-2.o)
+
+add_test(NAME od69_version COMMAND od69 --version)
+set_tests_properties(od69_version PROPERTIES
+    PASS_REGULAR_EXPRESSION "^od69 ${PROJECT_VERSION}\r?\n$")
+add_test(NAME od69_no_input COMMAND od69)
+set_tests_properties(od69_no_input PROPERTIES WILL_FAIL TRUE)
+add_test(NAME od69_not_an_object COMMAND od69 ${CMAKE_CURRENT_SOURCE_DIR}/data/object.s)
+set_tests_properties(od69_not_an_object PROPERTIES
+    PASS_REGULAR_EXPRESSION "object.s: not a valid object file: it doesn't start with the ca69 object file header")
