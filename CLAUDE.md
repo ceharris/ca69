@@ -29,6 +29,11 @@ Claude's per-machine memory directory:
   not `main`, unless the base branch is deleted first. Before a stacked PR is
   merged, retarget it with `gh pr edit <n> --base main` once its base PR has
   merged. Prefer not stacking when the work can wait.
+- "PR reviewed with comments" means the user has finished reviewing a PR
+  without merging it, and left review comments on it, at the top level or
+  inline on the code. Read both kinds: `gh pr view <n> --comments` shows
+  top-level comments and reviews; inline comments need
+  `gh api repos/ceharris/ca69/pulls/<n>/comments`.
 - Each PR is a unit sized for review by a human: one coherent change,
   typically a few hundred lines of non-test code. Milestones larger than that
   are split into several PRs (e.g. milestone 1 might be scanner and
