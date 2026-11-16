@@ -84,6 +84,25 @@ operators, and are the only way to force sizes in byte mode:
   does, while DP = 0 is only the default assumption. Under an explicit
   `.setdp`, forcing direct on a constant address outside that page is an
   error.
+- An unforced indexed offset whose value is known uses the smallest form:
+  none for 0 (from X, Y, U or S), then 5, 8 or 16 bits. There is no 5-bit
+  indirect offset, so small indirect offsets use 8 bits, as the datasheet
+  says.
+
+### Indexed operands
+
+- `n,PCR` takes a target address; the offset stored is from the end of
+  the instruction, wrapping around the 64K address space. `n,PC` takes the
+  offset itself. Both follow lwasm.
+- `A,R`, `B,R` and `D,R` are accumulator offsets: an accumulator name
+  followed by a comma is always the register, never a symbol.
+- Offset ranges: 5-bit -16 to 15, 8-bit -128 to 127, and 16-bit -32768 to
+  65535 (like a 16-bit address, so `$C000,x` works).
+- Errors, from the datasheet's table of legal forms: 5-bit indirect and
+  5-bit PC-relative offsets, `[,R+]` and `[,-R]`, auto-increment or
+  decrement with an offset or with PC, accumulator offsets from PC, a
+  PC-relative operand without an offset, and `[<addr]` (there is no
+  direct-page indirect mode; `[addr]` and `[>addr]` are extended indirect).
 
 ### Direct page segments (analog of ca65 zeropage)
 
@@ -167,7 +186,9 @@ get the smallest form without being forced by hand.
   decided when an instruction is read: an unforced memory operand uses
   direct addressing if its value is already known and in the assumed
   direct page, and extended addressing otherwise (including every forward
-  reference). Forward references are patched once the source has been read.
+  reference). An unforced indexed or PC-relative offset that isn't known
+  yet uses 16 bits. Forward references are patched once the source has
+  been read.
 
 ### Statements and operand values
 
@@ -357,8 +378,8 @@ PRs #2/#3 (GitHub Actions CI).
 | 1 | Scanner (`scanner`, `--dump-tokens`) | merged (#4) |
 | 2 | Token reader, expression parser and evaluator (`tokreader`, `expr`, `exprparse`) | merged (#5) |
 | 3 | Opcode tables; a statement parser reading `label: mnemonic operand`; 6809 inherent, immediate, direct and extended modes; first golden-file comparisons with lwasm | merged (#6) |
-| 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | **next** |
-| 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | planned |
+| 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | **in review** (#7) |
+| 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | next |
 | 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | planned |
 | 7 | Relaxation of forward references (sizable fragments and the layout pass) | planned |
 
@@ -370,15 +391,17 @@ Notes for resuming:
   `AsmOptions` fields, which the golden tests set from `@cpu`, `@org` and
   `@setdp`.
 - The opcode table (`src/common/opcodes.c`) has every 6809 instruction
-  with all its opcodes, including indexed, branch and register forms;
-  `insn.c` reports "not supported yet" for those operands. Task 4 adds
-  indexed operand parsing where `memory_operand` currently stops at `,`
-  or `[`, and enables the force kinds `FORCE_B5`/`B8`/`B16` there.
+  with all its opcodes, including branch and register forms; `insn.c`
+  reports "not supported yet" for those operands (`OPND_REL8/16`,
+  `OPND_REG_PAIR/LIST`). For task 5, branches can emit their offset with
+  `asm_emit_operand` and `OSIZE_REL8` / `OSIZE_REL16`, which already
+  compute the offset from the end of the operand (with fixups for forward
+  references) and report out-of-range targets.
 - The symbol table has one global scope; scoped names, cheap locals and
   unnamed labels report "not supported yet" (milestone 3).
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there. `smoke.gold`
-  stays out until branches, indexed modes and 6309 are supported.
+  stays out until branches and 6309 are supported.
 
 ## Open questions
 

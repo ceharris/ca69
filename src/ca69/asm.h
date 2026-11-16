@@ -50,9 +50,16 @@ typedef struct AsmStmt {
 
 /* How an operand value is stored, and the values it accepts. */
 typedef enum OperandSize {
-    OSIZE_BYTE,   /* 8 bits: -128 to 255 */
-    OSIZE_WORD,   /* 16 bits: -32768 to 65535 */
-    OSIZE_DIRECT  /* low byte of a 16-bit address in the direct page */
+    OSIZE_BYTE,    /* 8 bits: -128 to 255 */
+    OSIZE_WORD,    /* 16 bits: -32768 to 65535 */
+    OSIZE_DIRECT,  /* low byte of a 16-bit address in the direct page */
+    OSIZE_SBYTE,   /* signed 8-bit offset: -128 to 127 */
+    OSIZE_OFFSET5, /* signed 5-bit offset, -16 to 15, stored in the low 5
+                      bits of the byte emitted last (an indexed postbyte) */
+    OSIZE_REL8,    /* a 16-bit target address, stored as an 8-bit offset
+                      from the end of the operand: -128 to 127 */
+    OSIZE_REL16    /* a 16-bit target address, stored as a 16-bit offset
+                      from the end of the operand (wrapping around 64K) */
 } OperandSize;
 
 /* An operand to be filled in once its value is known. */
@@ -61,6 +68,7 @@ typedef struct Fixup {
     size_t offset; /* into Asm.code */
     Expr *expr;    /* owned */
     SrcPos pos;    /* start of the operand expression */
+    uint32_t base; /* OSIZE_REL8/16: address the offset is relative to */
 } Fixup;
 
 typedef struct Asm {
@@ -110,6 +118,9 @@ Expr *asm_parse_expr(Asm *a);
 /* Evaluate without reporting errors. */
 EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value);
 
+/* Emit one byte, such as an indexed postbyte. */
+void asm_emit_byte(Asm *a, uint8_t b);
+
 /*
  * Emit an opcode from the opcode table: one byte, or for a value above
  * $FF, the page prefix ($10 or $11) followed by the opcode byte.
@@ -118,8 +129,16 @@ void asm_emit_opcode(Asm *a, uint16_t op);
 
 /*
  * Emit an operand, now if its value is known and otherwise as a fixup.
- * Takes ownership of `e`. `pos` is where the operand starts.
+ * Takes ownership of `e`. `pos` is where the operand starts. A relative
+ * operand (OSIZE_REL8/16) must be the last part of the instruction, since
+ * its offset is from the address after it.
  */
 void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos);
+
+/*
+ * The offset from `base` to `target` in the 64K address space, as stored
+ * by OSIZE_REL8/16: -32768 to 32767.
+ */
+int32_t asm_wrapped_offset(int32_t target, uint32_t base);
 
 #endif

@@ -136,7 +136,7 @@ EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value)
 
 /* ---- Output ---- */
 
-static void emit_byte(Asm *a, uint8_t b)
+void asm_emit_byte(Asm *a, uint8_t b)
 {
     if (a->pc > 0xFFFF && !a->overflowed) {
         diag_error(&asm_cur(a)->pos, "code extends past address $FFFF");
@@ -150,18 +150,79 @@ static void emit_byte(Asm *a, uint8_t b)
 void asm_emit_opcode(Asm *a, uint16_t op)
 {
     if (op > 0xFF)
-        emit_byte(a, (uint8_t)(op >> 8));
-    emit_byte(a, (uint8_t)op);
+        asm_emit_byte(a, (uint8_t)(op >> 8));
+    asm_emit_byte(a, (uint8_t)op);
 }
 
 /*
  * Check `value` against an operand size and store it at `offset`.
  * Reports and returns false if it doesn't fit.
  */
-static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset,
-                          const SrcPos *pos)
+/* The number of bytes an operand adds to the instruction. */
+static int operand_bytes(OperandSize size)
 {
     switch (size) {
+    case OSIZE_WORD:
+    case OSIZE_REL16:
+        return 2;
+    case OSIZE_OFFSET5:
+        return 0;
+    default:
+        return 1;
+    }
+}
+
+static bool check_address(int32_t value, const SrcPos *pos)
+{
+    if (value < -32768 || value > 0xFFFF) {
+        diag_error(pos, "value %ld doesn't fit in 16 bits (-32768 to 65535)", (long)value);
+        return false;
+    }
+    return true;
+}
+
+int32_t asm_wrapped_offset(int32_t target, uint32_t base)
+{
+    uint32_t d = ((uint32_t)target - base) & 0xFFFF;
+    return d > 0x7FFF ? (int32_t)d - 0x10000 : (int32_t)d;
+}
+
+static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset,
+                          uint32_t base, const SrcPos *pos)
+{
+    switch (size) {
+    case OSIZE_SBYTE:
+        if (value < -128 || value > 127) {
+            diag_error(pos, "offset %ld doesn't fit in 8 bits (-128 to 127)", (long)value);
+            return false;
+        }
+        a->code[offset] = (uint8_t)(value & 0xFF);
+        return true;
+    case OSIZE_OFFSET5:
+        if (value < -16 || value > 15) {
+            diag_error(pos, "offset %ld doesn't fit in 5 bits (-16 to 15)", (long)value);
+            return false;
+        }
+        a->code[offset] |= (uint8_t)(value & 0x1F);
+        return true;
+    case OSIZE_REL8:
+    case OSIZE_REL16: {
+        if (!check_address(value, pos))
+            return false;
+        int32_t d = asm_wrapped_offset(value, base);
+        if (size == OSIZE_REL8) {
+            if (d < -128 || d > 127) {
+                diag_error(pos, "target is %ld bytes away, which doesn't fit in an 8-bit offset "
+                           "(-128 to 127)", (long)d);
+                return false;
+            }
+            a->code[offset] = (uint8_t)(d & 0xFF);
+        } else {
+            a->code[offset] = (uint8_t)(((uint32_t)d >> 8) & 0xFF);
+            a->code[offset + 1] = (uint8_t)(d & 0xFF);
+        }
+        return true;
+    }
     case OSIZE_BYTE:
         if (value < -128 || value > 255) {
             diag_error(pos, "value %ld doesn't fit in 8 bits (-128 to 255)", (long)value);
@@ -171,10 +232,8 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
         return true;
     case OSIZE_WORD:
     case OSIZE_DIRECT:
-        if (value < -32768 || value > 0xFFFF) {
-            diag_error(pos, "value %ld doesn't fit in 16 bits (-32768 to 65535)", (long)value);
+        if (!check_address(value, pos))
             return false;
-        }
         if (size == OSIZE_WORD) {
             a->code[offset] = (uint8_t)(((uint32_t)value >> 8) & 0xFF);
             a->code[offset + 1] = (uint8_t)(value & 0xFF);
@@ -194,8 +253,12 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
 void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos)
 {
     size_t offset = a->ncode;
-    for (int i = size == OSIZE_WORD ? 2 : 1; i > 0; i--)
-        emit_byte(a, 0);
+    int n = operand_bytes(size);
+    if (n == 0)
+        offset--; /* OSIZE_OFFSET5: the byte already emitted */
+    for (int i = 0; i < n; i++)
+        asm_emit_byte(a, 0);
+    uint32_t base = a->pc;
 
     int32_t value;
     EvalStatus st = eval(a, e, true, &value);
@@ -206,10 +269,11 @@ void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos)
         f->offset = offset;
         f->expr = e;
         f->pos = *pos;
+        f->base = base;
         return;
     }
     if (st == EVAL_OK)
-        store_operand(a, size, value, offset, pos);
+        store_operand(a, size, value, offset, base, pos);
     expr_free(e);
 }
 
@@ -221,7 +285,7 @@ static void resolve_fixups(Asm *a, unsigned errors_before)
         int32_t value;
         EvalStatus st = eval(a, f->expr, true, &value);
         if (st == EVAL_OK)
-            store_operand(a, f->size, value, f->offset, &f->pos);
+            store_operand(a, f->size, value, f->offset, f->base, &f->pos);
         else if (st == EVAL_UNKNOWN && diag_error_count() == errors_before)
             diag_error(&f->pos, "operand value can't be determined"); /* shouldn't happen */
     }

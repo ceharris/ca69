@@ -249,7 +249,12 @@ static Expr *parse_unary(ExprParser *p)
     case TOK_LT:
     case TOK_GT:
     case TOK_SHL:
-        if (!p->lt_gt_bytes || t->kind == TOK_SHL) {
+        if (p->lt_gt_bytes && t->kind == TOK_SHL) {
+            diag_error(&pos, "'<<' can't start an expression; with lt_gt_bytes, use 'b5:' to "
+                             "force a 5-bit offset");
+            return NULL;
+        }
+        if (!p->lt_gt_bytes) {
             diag_error(&pos,
                        "'%s' forces an operand size and is allowed only at the start of an "
                        "operand; use .lobyte() or .hibyte() for byte extraction",

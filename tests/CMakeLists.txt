@@ -32,7 +32,8 @@ ca69_unit_test(test_golden ARGS ${CA69_GOLDEN_FILES})
 # A file is added here once ca69 supports everything it contains.
 set(CA69_ENCODING_FILES
     6809-inherent.gold
-    6809-memory.gold)
+    6809-memory.gold
+    6809-indexed.gold)
 list(TRANSFORM CA69_ENCODING_FILES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/golden/)
 ca69_unit_test(test_encoding LIBS ca69asm ARGS ${CA69_ENCODING_FILES})
 
