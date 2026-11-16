@@ -443,7 +443,7 @@ to load and run.
 | # | Milestone | Done when |
 |---|-----------|-----------|
 | 0 | Skeleton: CMake project, common library, diagnostics, test harness, golden-file generator | `ctest` runs a trivial test (**done**) |
-| 1 | Scanner, expressions, full 6809/6309 instruction encoder (split into tasks; see "Current status") | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand (**in progress**) |
+| 1 | Scanner, expressions, full 6809/6309 instruction encoder (split into tasks; see "Current status") | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand (**done**) |
 | 2 | Object format, `od69`, minimal `ld69` (config parsing, raw binary output) | Two modules assemble, link, and produce a correct image |
 | 3 | Core ca65 features: segments, `.import`/`.export`, data directives, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, direct segments, `.setdp` | Real programs build |
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator |
@@ -456,7 +456,7 @@ to load and run.
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
 
-**Milestone 1 — in progress.** Planned as these tasks, each its own PR:
+**Milestone 1 — done.** Done as these tasks, each its own PR:
 
 | Task | Work | Status |
 |---|---|---|
@@ -466,7 +466,7 @@ PRs #2/#3 (GitHub Actions CI).
 | 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | merged (#7) |
 | 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | merged (#8) |
 | 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | merged (#9) |
-| 7 | Relaxation of forward references (sizable fragments and the layout pass) | **in review** (#10) |
+| 7 | Relaxation of forward references (sizable fragments and the layout pass) | merged (#10) |
 
 Notes for resuming:
 
@@ -478,9 +478,9 @@ Notes for resuming:
 - Every 6809 and 6309 instruction and operand form is assembled, and the
   golden files agree with lwasm everywhere (no `=!` overrides were
   needed). Forward references are relaxed (task 7): see "Instruction
-  sizing and forward references". Once task 7 merges, milestone 1 is
-  done and milestone 2 (object format, `od69`, minimal `ld69`) is next;
-  it needs planning into tasks first.
+  sizing and forward references".
+- **Next: milestone 2** (object format, `od69`, minimal `ld69`). It
+  needs planning into tasks first.
 - Layout today places one block of code at an absolute origin. Milestone
   2/3 segments will lay out each segment separately, and labels in
   relocatable segments won't have known absolute addresses at all, only
