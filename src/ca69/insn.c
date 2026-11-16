@@ -154,7 +154,19 @@ typedef struct Operand {
     IdxMode mode;
     int reg;
     uint8_t acc_bits; /* IDX_ACC */
+    Expr *imm;        /* aim/oim/eim/tim: byte between opcode and address */
+    SrcPos imm_pos;
 } Operand;
+
+/* Emit an operand's opcode, then the immediate byte of aim/oim/eim/tim. */
+static void emit_opcode(Asm *a, Operand *o, uint16_t opcode)
+{
+    asm_emit_opcode(a, opcode);
+    if (o->imm) {
+        asm_emit_operand(a, OSIZE_BYTE, o->imm, &o->imm_pos);
+        o->imm = NULL;
+    }
+}
 
 /*
  * An accumulator name followed by ','? Returns its mode bits, or 0. On a
@@ -281,12 +293,6 @@ static bool parse_operand(Asm *a, Operand *o)
 
 /* ---- Encoding ---- */
 
-static bool not_supported_yet(const SrcPos *pos, const char *what)
-{
-    diag_error(pos, "%s is not supported yet", what);
-    return false;
-}
-
 static bool immediate(Asm *a, const Opcode *op)
 {
     SrcPos pos = asm_cur(a)->pos;
@@ -345,7 +351,7 @@ static bool direct_or_extended(Asm *a, const Opcode *op, Operand *o)
                    mode == MEM_DIR ? "direct" : "extended");
         return false;
     }
-    asm_emit_opcode(a, op->mem[mode]);
+    emit_opcode(a, o, op->mem[mode]);
     asm_emit_operand(a, mode == MEM_DIR ? OSIZE_DIRECT : OSIZE_WORD, o->expr, &o->epos);
     o->expr = NULL;
     return true;
@@ -377,7 +383,7 @@ static bool extended_indirect(Asm *a, const Opcode *op, Operand *o)
     default:
         return offset_force_not_allowed(&o->force);
     }
-    asm_emit_opcode(a, op->mem[MEM_IDX]);
+    emit_opcode(a, o, op->mem[MEM_IDX]);
     asm_emit_byte(a, 0x9F);
     asm_emit_operand(a, OSIZE_WORD, o->expr, &o->epos);
     o->expr = NULL;
@@ -440,7 +446,7 @@ static OffsetSize choose_offset_size(Asm *a, const Opcode *op, const Operand *o)
         return OFFSET_16;
     if (o->mode == IDX_PCR) {
         /* The offset is from the end of the instruction with an 8-bit offset. */
-        uint32_t end = a->pc + (uint32_t)opcode_size(op->mem[MEM_IDX]) + 2;
+        uint32_t end = a->pc + (uint32_t)opcode_size(op->mem[MEM_IDX]) + (o->imm ? 3 : 2);
         if (v < -32768 || v > 0xFFFF)
             return OFFSET_16; /* reported when stored */
         v = asm_wrapped_offset(v, end);
@@ -488,7 +494,7 @@ static bool indexed_w(Asm *a, const Opcode *op, Operand *o, OffsetSize size)
             post = o->indirect ? 0xB0 : 0xAF;
         break;
     }
-    asm_emit_opcode(a, op->mem[MEM_IDX]);
+    emit_opcode(a, o, op->mem[MEM_IDX]);
     asm_emit_byte(a, post);
     if (o->expr && size == OFFSET_16) {
         asm_emit_operand(a, OSIZE_WORD, o->expr, &o->epos);
@@ -555,13 +561,30 @@ static bool indexed(Asm *a, const Opcode *op, Operand *o)
         break;
     }
 
-    asm_emit_opcode(a, op->mem[MEM_IDX]);
+    emit_opcode(a, o, op->mem[MEM_IDX]);
     asm_emit_byte(a, post);
     if (o->expr && size != OFFSET_NONE) {
         asm_emit_operand(a, osize, o->expr, &o->epos);
         o->expr = NULL;
     }
     return true;
+}
+
+/* Parse and encode a direct, extended or indexed operand; frees o's trees. */
+static bool address_operand(Asm *a, const Opcode *op, Operand *o)
+{
+    bool ok = parse_operand(a, o);
+    if (ok) {
+        if (o->indexed)
+            ok = indexed(a, op, o);
+        else if (o->indirect)
+            ok = extended_indirect(a, op, o);
+        else
+            ok = direct_or_extended(a, op, o);
+    }
+    expr_free(o->expr);
+    expr_free(o->imm);
+    return ok;
 }
 
 static bool memory_operand(Asm *a, const Opcode *op)
@@ -574,17 +597,35 @@ static bool memory_operand(Asm *a, const Opcode *op)
         return immediate(a, op);
 
     Operand o = { 0 };
-    bool ok = parse_operand(a, &o);
-    if (ok) {
-        if (o.indexed)
-            ok = indexed(a, op, &o);
-        else if (o.indirect)
-            ok = extended_indirect(a, op, &o);
-        else
-            ok = direct_or_extended(a, op, &o);
+    return address_operand(a, op, &o);
+}
+
+/*
+ * aim/oim/eim/tim #imm,address (6309): the immediate byte follows the
+ * opcode, then the direct, indexed or extended address. The programming
+ * reference separates the two with ';', which starts a comment in ca65
+ * syntax, so ca69 uses ',' (as lwasm also allows).
+ */
+static bool immediate_and_memory(Asm *a, const Opcode *op)
+{
+    if (!cur_is(a, TOK_HASH)) {
+        diag_error(&asm_cur(a)->pos, "'%s' needs an immediate value and an address "
+                                     "('%s #value,address')", op->name, op->name);
+        return false;
     }
-    expr_free(o.expr);
-    return ok;
+    asm_advance(a);
+    Operand o = { 0 };
+    o.imm_pos = asm_cur(a)->pos;
+    o.imm = asm_parse_expr(a);
+    if (!o.imm)
+        return false;
+    if (!cur_is(a, TOK_COMMA)) {
+        asm_expected(a, "','");
+        expr_free(o.imm);
+        return false;
+    }
+    asm_advance(a);
+    return address_operand(a, op, &o);
 }
 
 /* ---- Branches ---- */
@@ -762,6 +803,147 @@ static bool register_pair(Asm *a, const Opcode *op)
     return true;
 }
 
+/* ---- 6309 bit operations and tfm ---- */
+
+static bool expect_comma(Asm *a)
+{
+    if (!cur_is(a, TOK_COMMA)) {
+        asm_expected(a, "','");
+        return false;
+    }
+    asm_advance(a);
+    return true;
+}
+
+/* A bit number, 0 to 7, whose value must be known when it is read. */
+static bool bit_number(Asm *a, uint8_t *bit)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    Expr *e = asm_parse_expr(a);
+    if (!e)
+        return false;
+    int32_t v;
+    EvalStatus st = asm_eval(a, e, &v);
+    expr_free(e);
+    if (st != EVAL_OK || v < 0 || v > 7) {
+        diag_error(&pos, "a bit number must be a constant from 0 to 7");
+        return false;
+    }
+    *bit = (uint8_t)v;
+    return true;
+}
+
+/* Bit-manipulation postbyte register codes (programming reference). */
+static const RegName bit_registers[] = {
+    { "cc", 0, CPU_6309 }, { "a", 1, CPU_6309 }, { "b", 2, CPU_6309 },
+};
+
+/*
+ * band/biand/bor/bior/beor/bieor/ldbt/stbt r,sBit,dBit,addr (6309).
+ * Postbyte: register in bits 7-6, source bit in 5-3, destination bit in
+ * 2-0. The address is always direct; unless the size is forced, it must
+ * be in the assumed direct page.
+ */
+static bool bit_operation(Asm *a, const Opcode *op)
+{
+    if (at_end_of_line(a)) {
+        diag_error(&asm_cur(a)->pos, "'%s' needs a register, two bit numbers and an address",
+                   op->name);
+        return false;
+    }
+    const RegName *r =
+        find_register(a, bit_registers, sizeof bit_registers / sizeof bit_registers[0]);
+    if (!r) {
+        asm_expected(a, "register (CC, A or B)");
+        return false;
+    }
+    asm_advance(a);
+    uint8_t sbit, dbit;
+    if (!expect_comma(a) || !bit_number(a, &sbit) || !expect_comma(a) ||
+        !bit_number(a, &dbit) || !expect_comma(a))
+        return false;
+
+    ForceSpec force = parse_force(a);
+    OperandSize size = OSIZE_DIRECT_PAGE;
+    switch (force.force) {
+    case FORCE_NONE:
+        break;
+    case FORCE_LT:
+    case FORCE_DP:
+        size = OSIZE_DIRECT;
+        break;
+    default:
+        diag_error(&force.pos, "'%s' only has direct addressing", op->name);
+        return false;
+    }
+    SrcPos epos = asm_cur(a)->pos;
+    Expr *e = asm_parse_expr(a);
+    if (!e)
+        return false;
+    asm_emit_opcode(a, op->base);
+    asm_emit_byte(a, (uint8_t)(r->code << 6 | sbit << 3 | dbit));
+    asm_emit_operand(a, size, e, &epos);
+    return true;
+}
+
+/* tfm's registers, with their inter-register codes. */
+static const RegName tfm_registers[] = {
+    { "d", 0x0, CPU_6309 }, { "x", 0x1, CPU_6309 }, { "y", 0x2, CPU_6309 },
+    { "u", 0x3, CPU_6309 }, { "s", 0x4, CPU_6309 },
+};
+
+/* One tfm register and its '+' or '-' (0 if none). */
+static bool tfm_register(Asm *a, uint8_t *code, char *step)
+{
+    const RegName *r =
+        find_register(a, tfm_registers, sizeof tfm_registers / sizeof tfm_registers[0]);
+    if (!r) {
+        asm_expected(a, "register (D, X, Y, U or S)");
+        return false;
+    }
+    *code = r->code;
+    asm_advance(a);
+    *step = 0;
+    if (cur_is(a, TOK_PLUS) || cur_is(a, TOK_MINUS)) {
+        *step = cur_is(a, TOK_PLUS) ? '+' : '-';
+        asm_advance(a);
+    }
+    return true;
+}
+
+/*
+ * tfm r0+,r1+ / r0-,r1- / r0+,r1 / r0,r1+ (6309): four opcodes in that
+ * order from op->base, and a postbyte with the registers' codes.
+ */
+static bool transfer_memory(Asm *a, const Opcode *op)
+{
+    if (at_end_of_line(a)) {
+        diag_error(&asm_cur(a)->pos, "'%s' needs two registers", op->name);
+        return false;
+    }
+    SrcPos pos = asm_cur(a)->pos;
+    uint8_t r0, r1;
+    char s0, s1;
+    if (!tfm_register(a, &r0, &s0) || !expect_comma(a) || !tfm_register(a, &r1, &s1))
+        return false;
+    int form;
+    if (s0 == '+' && s1 == '+')
+        form = 0;
+    else if (s0 == '-' && s1 == '-')
+        form = 1;
+    else if (s0 == '+' && s1 == 0)
+        form = 2;
+    else if (s0 == 0 && s1 == '+')
+        form = 3;
+    else {
+        diag_error(&pos, "tfm's forms are r0+,r1+  r0-,r1-  r0+,r1  and r0,r1+");
+        return false;
+    }
+    asm_emit_opcode(a, (uint16_t)(op->base + form));
+    asm_emit_byte(a, (uint8_t)(r0 << 4 | r1));
+    return true;
+}
+
 bool insn_assemble(Asm *a, const Opcode *op)
 {
     switch (op->kind) {
@@ -782,9 +964,15 @@ bool insn_assemble(Asm *a, const Opcode *op)
     case OPND_REG_LIST:
         return register_list(a, op);
     case OPND_IMM_MEMORY:
+        if (at_end_of_line(a)) {
+            diag_error(&asm_cur(a)->pos, "'%s' needs an operand", op->name);
+            return false;
+        }
+        return immediate_and_memory(a, op);
     case OPND_BIT:
+        return bit_operation(a, op);
     case OPND_TFM:
-        return not_supported_yet(&asm_cur(a)->pos, "this 6309 operand");
+        return transfer_memory(a, op);
     }
     return false;
 }

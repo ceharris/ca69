@@ -578,6 +578,67 @@ static void test_6309_registers(void)
     CHECK_ASM("e = 3\nlda e,x", "a6 03");
 }
 
+static void test_6309_memory_and_bits(void)
+{
+    AsmOptions opt = cpu6309();
+    opt.org = 0x1000;
+    /* aim/oim/eim/tim: opcode, immediate byte, then the address. */
+    CHECK_ASM_OPT("aim #$3f,4,u", &opt, "62 3f 44");
+    CHECK_ASM_OPT("oim #$12,$40", &opt, "01 12 40");
+    CHECK_ASM_OPT("oim #$12,<$1240", &opt, "01 12 40");
+    CHECK_ASM_OPT("oim #$12,>$40", &opt, "71 12 00 40");
+    CHECK_ASM_OPT("eim #1,$1234", &opt, "75 01 12 34");
+    CHECK_ASM_OPT("tim #1,[,x]", &opt, "6b 01 94");
+    CHECK_ASM_OPT("tim #1,[$1234]", &opt, "6b 01 9f 12 34");
+    CHECK_ASM_OPT("aim #mask,$40\nmask = 3", &opt, "02 03 40");
+    /* The PC-relative offset is still from the end of the instruction. */
+    CHECK_ASM_OPT("oim #1,$1010,pcr", &opt, "61 01 8c 0c");
+    CHECK_ASM_OPT("oim #1,>$1010,pcr", &opt, "61 01 8d 00 0b");
+    CHECK_ASM_OPT("oim #$100,$40", &opt, "error: value 256 doesn't fit in 8 bits");
+    CHECK_ASM_OPT("aim", &opt, "error: 'aim' needs an operand");
+    CHECK_ASM_OPT("aim $40", &opt, "error: 'aim' needs an immediate value and an address");
+    CHECK_ASM_OPT("aim #1", &opt, "error: expected ',', found end of line");
+    CHECK_ASM_OPT("aim #1,#2", &opt, "error: expected expression, found '#'");
+
+    /* Bit operations: register, source bit, destination bit, direct address. */
+    CHECK_ASM_OPT("band a,5,1,$40", &opt, "11 30 69 40");
+    CHECK_ASM_OPT("ldbt cc,7,0,$40", &opt, "11 36 38 40");
+    CHECK_ASM_OPT("stbt B,0,7,<$1234", &opt, "11 37 87 34");
+    CHECK_ASM_OPT("bor a,1,2,dp:$40", &opt, "11 32 4a 40");
+    CHECK_ASM_OPT("band a,1,1,fwd\nfwd = $40", &opt, "11 30 49 40");
+    CHECK_ASM_OPT("band a,5,1,$1240", &opt,
+                  "error: address $1240 is not in the direct page ($0000-$00FF)");
+    CHECK_ASM_OPT("band a,1,1,fwd\nfwd = $1240", &opt, "error: address $1240 is not in the direct page");
+    CHECK_ASM_OPT("band a,5,1,>$40", &opt, "error: 'band' only has direct addressing");
+    CHECK_ASM_OPT("band a,5,1,b8:$40", &opt, "error: 'band' only has direct addressing");
+    CHECK_ASM_OPT("band a,8,1,$40", &opt, "error: a bit number must be a constant from 0 to 7");
+    CHECK_ASM_OPT("band a,n,1,$40\nn = 1", &opt, "error: a bit number must be a constant");
+    CHECK_ASM_OPT("band x,1,1,$40", &opt, "error: expected register (CC, A or B), found "
+                                          "identifier 'x'");
+    CHECK_ASM_OPT("band a,1,1", &opt, "error: expected ',', found end of line");
+    CHECK_ASM_OPT("band", &opt, "error: 'band' needs a register, two bit numbers and an address");
+    AsmOptions page = opt;
+    page.setdp = true;
+    page.dp_page = 0x12;
+    CHECK_ASM_OPT("band a,5,1,$1240", &page, "11 30 69 40");
+
+    /* tfm: four forms, and only D, X, Y, U and S. */
+    CHECK_ASM_OPT("tfm x+,y+", &opt, "11 38 12");
+    CHECK_ASM_OPT("tfm x-,y-", &opt, "11 39 12");
+    CHECK_ASM_OPT("tfm x+,y", &opt, "11 3a 12");
+    CHECK_ASM_OPT("tfm x,y+", &opt, "11 3b 12");
+    CHECK_ASM_OPT("TFM D+,S+", &opt, "11 38 04");
+    CHECK_ASM_OPT("tfm x,y", &opt, "error: tfm's forms are r0+,r1+  r0-,r1-  r0+,r1  and r0,r1+");
+    CHECK_ASM_OPT("tfm x+,y-", &opt, "error: tfm's forms are");
+    CHECK_ASM_OPT("tfm pc+,x+", &opt, "error: expected register (D, X, Y, U or S), found "
+                                      "identifier 'pc'");
+    CHECK_ASM_OPT("tfm x+", &opt, "error: expected ',', found end of line");
+    CHECK_ASM_OPT("tfm", &opt, "error: 'tfm' needs two registers");
+
+    CHECK_ASM("aim #1,$40", "error: 'aim' is a 6309 instruction");
+    CHECK_ASM("tfm x+,y+", "error: 'tfm' is a 6309 instruction");
+}
+
 static void test_positions(void)
 {
     AsmOptions opt = defaults();
@@ -710,6 +771,7 @@ int main(void)
     RUN_TEST(test_register_pairs);
     RUN_TEST(test_6309_instructions);
     RUN_TEST(test_6309_registers);
+    RUN_TEST(test_6309_memory_and_bits);
     RUN_TEST(test_positions);
     RUN_TEST(test_statement_records);
     RUN_TEST(test_address_overflow);

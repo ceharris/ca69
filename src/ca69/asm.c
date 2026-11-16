@@ -238,6 +238,7 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
         return true;
     case OSIZE_WORD:
     case OSIZE_DIRECT:
+    case OSIZE_DIRECT_PAGE:
         if (!check_address(value, pos))
             return false;
         if (size == OSIZE_WORD) {
@@ -245,7 +246,8 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
             a->code[offset + 1] = (uint8_t)(value & 0xFF);
             return true;
         }
-        if (a->opt.setdp && (((uint32_t)value >> 8) & 0xFF) != a->opt.dp_page) {
+        if ((a->opt.setdp || size == OSIZE_DIRECT_PAGE) &&
+            (((uint32_t)value >> 8) & 0xFF) != a->opt.dp_page) {
             diag_error(pos, "address $%04lX is not in the direct page ($%02X00-$%02XFF)",
                        (unsigned long)(value & 0xFFFF), a->opt.dp_page, a->opt.dp_page);
             return false;
