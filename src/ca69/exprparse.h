@@ -19,8 +19,9 @@
  * Primaries: integers, character constants, symbols (`name`, `a::b`,
  * `::name`, `@local`, unnamed references `:+` / `:--`), `*` (the program
  * counter), parenthesized expressions, and the functions .lobyte, .hibyte,
- * .bankbyte, .loword, .hiword, .min, .max and .strlen, and .defined (.def)
- * and .const, which are decided when they are read (a constant 0 or 1).
+ * .bankbyte, .loword, .hiword, .min, .max and .strlen, and .defined (.def),
+ * .const and .blank, which are decided when they are read (a constant 0
+ * or 1).
  *
  * Unary `<` and `>`: in byte mode (`.feature lt_gt_bytes`) they are ca65's
  * low-byte and high-byte operators. Otherwise they force operand sizes,

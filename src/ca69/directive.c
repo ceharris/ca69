@@ -6,6 +6,7 @@
 #include <stdio.h>
 
 #include "ca69/cond.h"
+#include "ca69/macro.h"
 #include "ca69/scanner.h"
 #include "common/diag.h"
 #include "common/fileio.h"
@@ -291,8 +292,8 @@ static bool dir_include(Asm *a)
         free(path);
         return true; /* the caller reports what follows */
     }
-    if (a->input.depth >= INPUT_MAX_DEPTH) {
-        diag_error(&pos, "includes are nested more than %d deep", INPUT_MAX_DEPTH);
+    if (a->input.nfiles >= INPUT_MAX_FILES) {
+        diag_error(&pos, "includes are nested more than %d deep", INPUT_MAX_FILES);
         free(path);
         return false;
     }
@@ -436,6 +437,35 @@ static bool dir_out(Asm *a)
     return msg != NULL;
 }
 
+/* ---- Macros ---- */
+
+/* .macro name [param, ...] ... .endmacro */
+static bool dir_macro(Asm *a)
+{
+    SrcPos pos = a->dir_pos;
+    return macro_define(a, &pos);
+}
+
+/* .endmacro, .local: only in a macro body, where .macro takes them */
+static bool dir_endmacro(Asm *a)
+{
+    diag_error(&a->dir_pos, "'.endmacro' without '.macro'");
+    return false;
+}
+
+static bool dir_local(Asm *a)
+{
+    diag_error(&a->dir_pos, "'.local' can only be used in a macro body");
+    return false;
+}
+
+/* .exitmacro */
+static bool dir_exitmacro(Asm *a)
+{
+    SrcPos pos = a->dir_pos;
+    return macro_exit(a, &pos);
+}
+
 static const struct {
     const char *name; /* lower case */
     DirectiveFn fn;
@@ -447,7 +477,11 @@ static const struct {
     { ".byte", dir_byte },
     { ".dbyt", dir_word },
     { ".dword", dir_dword },
+    { ".endmac", dir_endmacro },
+    { ".endmacro", dir_endmacro },
     { ".error", dir_error },
+    { ".exitmac", dir_exitmacro },
+    { ".exitmacro", dir_exitmacro },
     { ".export", dir_export },
     { ".feature", dir_feature },
     { ".hibytes", dir_hibytes },
@@ -455,6 +489,9 @@ static const struct {
     { ".incbin", dir_incbin },
     { ".include", dir_include },
     { ".lobytes", dir_lobytes },
+    { ".local", dir_local },
+    { ".mac", dir_macro },
+    { ".macro", dir_macro },
     { ".out", dir_out },
     { ".res", dir_res },
     { ".segment", dir_segment },
@@ -471,6 +508,7 @@ bool directive_assemble(Asm *a)
     const char *text = strpool_str(&a->pool, name.str);
     for (size_t i = 0; i < sizeof directives / sizeof directives[0]; i++) {
         if (same_name(text, directives[i].name)) {
+            a->dir_pos = name.pos;
             asm_advance(a);
             return directives[i].fn(a);
         }

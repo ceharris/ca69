@@ -36,6 +36,14 @@ void diag_set_program(const char *name);
 /* Install a sink; NULL restores the default stderr sink. */
 void diag_set_sink(DiagSink sink, void *ctx);
 
+/*
+ * A function called after each warning or error is reported, to add notes
+ * about where it happened (such as the macro call it is in). NULL for
+ * none.
+ */
+typedef void (*DiagContextFn)(void *ctx);
+void diag_set_context(DiagContextFn fn, void *ctx);
+
 /* Reset the error and warning counters. */
 void diag_reset(void);
 

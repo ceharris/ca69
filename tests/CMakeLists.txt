@@ -133,6 +133,11 @@ add_test(NAME ca69_define_value COMMAND ca69 --dump-code -DDEBUG=0 -D LEVEL=0x2A
 set_tests_properties(ca69_define_value PROPERTIES
     PASS_REGULAR_EXPRESSION "^4: CODE 0000 3f\r?\n9: CODE 0001 2a\r?\n$")
 
+# A macro defined in an included file, with an .include in its body.
+add_test(NAME ca69_macros COMMAND ca69 --dump-code ${INCLUDE_DIR}/macro.s)
+set_tests_properties(ca69_macros PROPERTIES
+    PASS_REGULAR_EXPRESSION "^6: CODE 0000 86 42\r?\n$")
+
 # --feature lt_gt_bytes, as .feature.
 add_test(NAME ca69_feature_option
     COMMAND ca69 --feature lt_gt_bytes --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/feature.s)

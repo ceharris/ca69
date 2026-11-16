@@ -187,6 +187,35 @@ static Expr *parse_const(ExprParser *p, SrcPos pos)
     return expr_const(pos, c ? 1 : 0);
 }
 
+/*
+ * .blank(tokens): 1 if there are none between the parentheses (or only
+ * "{}"), as ca65 does; the tokens aren't otherwise read.
+ */
+static Expr *parse_blank(ExprParser *p, SrcPos pos)
+{
+    if (!expect(p, TOK_LPAREN))
+        return NULL;
+    bool blank = cur(p)->kind == TOK_RPAREN ||
+                 (cur(p)->kind == TOK_LBRACE && tokreader_peek(p->in)->kind == TOK_RBRACE);
+    int depth = 0;
+    for (;;) {
+        TokenKind k = cur(p)->kind;
+        if (k == TOK_EOL || k == TOK_EOF) {
+            expected(p, "')'");
+            return NULL;
+        }
+        if (k == TOK_RPAREN && depth == 0)
+            break;
+        if (k == TOK_LPAREN)
+            depth++;
+        else if (k == TOK_RPAREN)
+            depth--;
+        advance(p);
+    }
+    advance(p);
+    return expr_const(pos, blank ? 1 : 0);
+}
+
 /* A function call (the current token is TOK_DOT_IDENT). */
 static Expr *parse_function(ExprParser *p)
 {
@@ -205,6 +234,14 @@ static Expr *parse_function(ExprParser *p)
     if (ieq(name, ".const")) {
         advance(p);
         return parse_const(p, pos);
+    }
+    if (ieq(name, ".blank")) {
+        advance(p);
+        return parse_blank(p, pos);
+    }
+    if (ieq(name, ".paramcount")) {
+        diag_error(&pos, "'.paramcount' can only be used in a macro body");
+        return NULL;
     }
 
     const FuncInfo *fn = NULL;

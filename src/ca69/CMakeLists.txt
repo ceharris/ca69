@@ -6,6 +6,7 @@ add_library(ca69asm STATIC
     exprparse.c
     input.c
     insn.c
+    macro.c
     objout.c
     scanner.c
     symtab.c

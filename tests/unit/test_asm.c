@@ -18,10 +18,16 @@ static char *first_error;
 static SrcPos first_error_pos;
 static unsigned warnings;
 static char *first_warning;
+static unsigned notes;
+static SrcPos last_note_pos;
 
 static void capture_sink(const Diag *d, void *ctx)
 {
     (void)ctx;
+    if (d->severity == DIAG_NOTE) {
+        notes++;
+        last_note_pos = d->pos;
+    }
     if (d->severity == DIAG_WARNING && warnings++ == 0)
         first_warning = xstrdup(d->message);
     if (d->severity < DIAG_ERROR)
@@ -62,6 +68,7 @@ static char *assemble_opt(const char *text, const AsmOptions *opt)
     free(first_error);
     first_error = NULL;
     warnings = 0;
+    notes = 0;
     free(first_warning);
     first_warning = NULL;
 
@@ -1394,6 +1401,78 @@ static void test_defines(void)
     CHECK_ASM_OPT("@x: nop", &o, "error: cheap local '@x' must come after a label or constant");
 }
 
+static void test_macros(void)
+{
+    CHECK_ASM(".macro m\nnop\n.endmacro\nm\nm", "12 12");
+    CHECK_ASM(".MACRO m\nnop\n.ENDMAC\n.mac n\nswi\n.endmacro\nm\nn", "12 3f");
+    /* Arguments replace parameters as tokens. */
+    CHECK_ASM(".macro m p\n.byte p * 2\n.endmacro\nm 1+1\nm {1+1}", "03 03");
+    CHECK_ASM(".macro m p, q, r\n.byte .paramcount\n.endmacro\nm\nm 1\nm 1,\nm 1,,\nm ,2\n"
+              "m 1,2,3\nm ,,",
+              "00 01 02 03 02 03 03");
+    CHECK_ASM(".macro m p, q\n.byte p\n.endmacro\nm (1),2\nm {3,4}", "01 03 04");
+    CHECK_ASM(".macro m p, q\n.byte p+q\n.endmacro\nm (1,2)", "03"); /* parentheses don't group */
+    CHECK_ASM(".macro m p, q\n.byte p q\n.endmacro\nm 1", "01");
+    CHECK_ASM(".macro m p\n.ifblank p\n.byte 1\n.else\n.byte 2\n.endif\n"
+              ".byte .blank(p), .blank({p})\n.endmacro\nm\nm 5",
+              "01 01 01 02 00 00");
+    CHECK_ASM(".macro m p\n.ifnblank p\n.byte p\n.endif\n.endmacro\nm\nm {}\nm 7", "07");
+    /* .local names are unique to each call, wherever .local is in the body. */
+    CHECK_ASM(".macro m\n.local l\nl: bra l\n.endmacro\nm\nm", "20 fe 20 fe");
+    CHECK_ASM(".macro m\nl: nop\n.local l, k\nk: .word l\n.endmacro\nm\nm", "12 00 00 12 00 03");
+    /* A label before a call is defined at the call. */
+    CHECK_ASM(".macro m p\n.word p\n.endmacro\nl: nop\nx: m x", "12 00 01");
+    /* Calls in expansions, and recursion that ends. */
+    CHECK_ASM(".macro inner\nnop\n.endmacro\n.macro outer\ninner\nswi\n.endmacro\nouter",
+              "12 3f");
+    CHECK_ASM(".macro count n\n.if n > 0\n.byte n\ncount n-1\n.endif\n.endmacro\ncount 3",
+              "03 02 01");
+    CHECK_ASM(".macro m\nm\n.endmacro\nm", "error: macro calls are nested more than 256 deep");
+    CHECK_INT_EQ(errors, 1);
+    /* .exitmacro, from inside a conditional. */
+    CHECK_ASM(".macro m\n.if 1\n.exitmacro\n.endif\n.byte 1\n.endmacro\nm\n.byte 2", "02");
+    CHECK_ASM(".exitmacro", "error: '.exitmacro' outside of a macro");
+    /* An expansion doesn't start a scope for cheap locals. */
+    CHECK_ASM("g:\n.macro m\n@x: nop\n.endmacro\nm\nbra @x", "12 20 fd");
+    CHECK_ASM("g:\n.macro m\n@x: nop\n.endmacro\nm\nm", "error: '@x' is already defined");
+    /* Conditionals end in the expansion they start in. */
+    CHECK_ASM(".macro m\n.if 1\n.endmacro\nm", "error: '.if' has no '.endif' in this macro");
+    CHECK_ASM(".if 1\n.macro m\n.endif\n.endmacro\nm\n.endif",
+              "error: '.endif' without '.if' in this macro");
+    /* A macro in a branch that isn't assembled isn't defined. */
+    CHECK_ASM(".if 0\n.macro m\nnop\n.endmacro\n.endif\nm", "error: unknown instruction 'm'");
+    /* The mode at the call applies. */
+    CHECK_ASM(".macro m\nlda #<$1234\n.endmacro\n.feature lt_gt_bytes\nm", "86 34");
+    /* Names are case-sensitive, and a call comes before a label, as in ca65. */
+    CHECK_ASM(".macro M\nnop\n.endmacro\nm", "error: unknown instruction 'm'");
+    CHECK_ASM(".macro m\nnop\n.endmacro\nm: nop",
+              "error: too many arguments for macro 'm' (it takes 0)");
+    CHECK_ASM(".macro sexw\nnop\n.endmacro\nsexw", "12"); /* not a 6809 instruction */
+
+    /* Errors in an expansion are at the body's line, with a note at the call. */
+    CHECK_ASM(".macro m\nlda #300\n.endmacro\nnop\nm", "error: value 300 doesn't fit in 8 bits");
+    CHECK_INT_EQ(first_error_pos.line, 2);
+    CHECK_INT_EQ(notes, 1);
+    CHECK_INT_EQ(last_note_pos.line, 5);
+
+    CHECK_ASM(".macro lda\n.endmacro", "error: 'lda' is an instruction, so it can't be a macro name");
+    CHECK_ASM(".macro m\n.endmacro\n.macro m\n.endmacro", "error: macro 'm' is already defined");
+    CHECK_ASM(".macro m p, p\n.endmacro", "error: 'p' is given twice");
+    CHECK_ASM(".macro m p q\n.endmacro", "error: expected ',' or end of line, found identifier 'q'");
+    CHECK_ASM(".macro 1\n.endmacro", "error: expected macro name, found integer 1");
+    CHECK_ASM("nop\n.macro m\nnop", "error: '.macro' has no '.endmacro'");
+    CHECK_INT_EQ(first_error_pos.line, 2);
+    CHECK_ASM(".macro m\n.macro n\n.endmacro", "error: a macro can't be defined inside another");
+    CHECK_ASM(".macro m\n.local 1\n.endmacro", "error: expected local name");
+    CHECK_ASM(".endmacro", "error: '.endmacro' without '.macro'");
+    CHECK_ASM(".local x", "error: '.local' can only be used in a macro body");
+    CHECK_ASM(".byte .paramcount", "error: '.paramcount' can only be used in a macro body");
+    CHECK_ASM(".macro m p\n.byte p\n.endmacro\nm 1, 2",
+              "error: too many arguments for macro 'm' (it takes 1)");
+    CHECK_ASM(".macro m p\n.byte p\n.endmacro\nm {1", "error: missing '}'");
+    CHECK_ASM(".macro m p\n.byte p\n.endmacro\nm 1}", "error: '}' without '{'");
+}
+
 int main(void)
 {
     diag_set_program("test_asm");
@@ -1433,6 +1512,7 @@ int main(void)
     RUN_TEST(test_conditionals);
     RUN_TEST(test_messages);
     RUN_TEST(test_defines);
+    RUN_TEST(test_macros);
     free(first_error);
     free(first_warning);
     return test_finish();

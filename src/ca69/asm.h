@@ -217,6 +217,20 @@ typedef struct AsmCond {
     bool seen_else;
 } AsmCond;
 
+/* A macro (macro.h). */
+typedef struct AsmMacro {
+    StrId name;
+    SrcPos pos;          /* of its `.macro` */
+    StrId *params;       /* owned */
+    size_t nparams;
+    StrId *locals;       /* `.local` names; owned */
+    size_t nlocals;
+    size_t locals_cap;
+    Token *body;         /* the body's lines, each ending in TOK_EOL; owned */
+    size_t nbody;
+    size_t body_cap;
+} AsmMacro;
+
 typedef struct Asm {
     AsmOptions opt;
     StrPool pool;
@@ -237,8 +251,13 @@ typedef struct Asm {
     size_t stmt_frag;   /* where it starts: fragment and */
     size_t stmt_offset; /* offset into the segment's code */
     uint32_t stmt_sym;  /* hidden label for '*' in it, or 0 */
+    SrcPos dir_pos;     /* the directive being assembled (directive.c) */
 
     InputStack input; /* while assembling: the files being read */
+    AsmMacro *macros;
+    size_t nmacros;
+    size_t macros_cap;
+    uint32_t nexpanded; /* macro calls so far, to make .local names unique */
     AsmCond *conds;   /* open conditionals, innermost last */
     size_t nconds;
     size_t conds_cap;

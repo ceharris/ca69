@@ -15,16 +15,27 @@ void input_init(InputStack *in, StrPool *pool)
 
 void input_pop(InputStack *in)
 {
-    InputFile *f = &in->files[--in->depth];
-    sb_free(&f->text);
-    free(f->dir);
+    InputSource *s = &in->srcs[--in->depth];
+    if (s->is_file) {
+        in->nfiles--;
+        sb_free(&s->text);
+        free(s->dir);
+    } else {
+        in->nexpansions--;
+        free(s->toks);
+    }
+}
+
+InputSource *input_top(InputStack *in)
+{
+    return in->depth ? &in->srcs[in->depth - 1] : NULL;
 }
 
 void input_free(InputStack *in)
 {
     while (in->depth)
         input_pop(in);
-    free(in->files);
+    free(in->srcs);
     memset(in, 0, sizeof *in);
 }
 
@@ -58,19 +69,43 @@ static bool is_absolute(const char *path)
 
 void input_push(InputStack *in, const char *name, const char *text, size_t len)
 {
-    in->files = xgrow(in->files, &in->cap, in->depth + 1, sizeof *in->files);
-    InputFile *f = &in->files[in->depth++];
+    in->srcs = xgrow(in->srcs, &in->cap, in->depth + 1, sizeof *in->srcs);
+    InputSource *f = &in->srcs[in->depth++];
     memset(f, 0, sizeof *f);
+    f->is_file = true;
+    in->nfiles++;
     sb_init(&f->text);
     sb_appendn(&f->text, text, len);
     f->dir = dir_of(name);
     scanner_init(&f->scanner, in->pool, srcfile_add(name), sb_cstr(&f->text), f->text.len);
 }
 
+void input_push_tokens(InputStack *in, StrId macro, const SrcPos *call, Token *toks,
+                       size_t ntoks)
+{
+    in->srcs = xgrow(in->srcs, &in->cap, in->depth + 1, sizeof *in->srcs);
+    InputSource *s = &in->srcs[in->depth++];
+    memset(s, 0, sizeof *s);
+    s->toks = toks;
+    s->ntoks = ntoks;
+    s->macro = macro;
+    s->call = *call;
+    in->nexpansions++;
+}
+
 void input_token_source(void *stack, Token *tok)
 {
     InputStack *in = stack;
-    scanner_next(&in->files[in->depth - 1].scanner, tok);
+    InputSource *s = &in->srcs[in->depth - 1];
+    if (s->is_file) {
+        scanner_next(&s->scanner, tok);
+    } else if (s->next < s->ntoks) {
+        *tok = s->toks[s->next++];
+    } else {
+        memset(tok, 0, sizeof *tok);
+        tok->kind = TOK_EOF;
+        tok->pos = s->ntoks ? s->toks[s->ntoks - 1].pos : s->call;
+    }
 }
 
 /* `dir` + `name` if that file exists (caller frees), otherwise NULL. */
@@ -92,7 +127,9 @@ char *input_find(const InputStack *in, const char *const *dirs, size_t ndirs, co
     if (is_absolute(name))
         return file_exists(name) ? xstrdup(name) : NULL;
     for (size_t i = in->depth; i-- > 0;) {
-        char *path = try_path(in->files[i].dir, name);
+        if (!in->srcs[i].is_file)
+            continue;
+        char *path = try_path(in->srcs[i].dir, name);
         if (path)
             return path;
     }
