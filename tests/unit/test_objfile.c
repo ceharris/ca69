@@ -574,6 +574,35 @@ static void test_damage(void)
     sb_free(&enc);
 }
 
+static void test_print(void)
+{
+    ObjFile obj;
+    build_sample(&obj);
+    StrBuf out = STRBUF_INIT;
+    obj_print(&out, &obj);
+    CHECK_STR_EQ(sb_cstr(&out),
+                 "segment CODE: absolute, align 1, 18 bytes\n"
+                 "  0000: bd 00 00 20 00 86 00 a6 80 96 00 16 00 00 00 00\n"
+                 "  0010: 00 00\n"
+                 "  fixup 0001 WORD = putc  at a.s:5:13\n"
+                 "  fixup 0004 SBYTE = (- [DATA] (+ [CODE] 5))  at a.s:5:13\n"
+                 "  fixup 0006 BYTE = (.hibyte (+ [DATA] 2))  at b.inc:1:2\n"
+                 "  fixup 0008 OFFSET5 = -3\n"
+                 "  fixup 000A DIRECT = dp_var  at a.s:5:13\n"
+                 "  fixup 000C WRAP16 = (.max -70000 -2147483648)  at a.s:5:13\n"
+                 "  fixup 000E LONG = (* 74565 -1)  at a.s:5:13\n"
+                 "segment DATA: direct, align 256, 3 bytes\n"
+                 "  0000: 01 02 03\n"
+                 "segment EMPTY: absolute, align 1, 0 bytes\n"
+                 "import putc: absolute  at a.s:3:9\n"
+                 "import dp_var: direct  at b.inc:1:2\n"
+                 "export start: absolute = [CODE]  at a.s:1:1\n"
+                 "export count: absolute = 42\n"
+                 "export zp: direct = (+ [DATA] 1)  at b.inc:1:2\n");
+    sb_free(&out);
+    obj_free(&obj);
+}
+
 static void test_files(void)
 {
     ObjFile a, b;
@@ -607,6 +636,7 @@ int main(void)
     RUN_TEST(test_bad_expressions);
     RUN_TEST(test_bad_entries);
     RUN_TEST(test_damage);
+    RUN_TEST(test_print);
     RUN_TEST(test_files);
     free(last_error);
     return test_finish();

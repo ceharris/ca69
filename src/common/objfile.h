@@ -131,6 +131,13 @@ bool obj_encode(const ObjFile *obj, StrBuf *out);
  */
 bool obj_decode(ObjFile *obj, const char *name, const uint8_t *data, size_t len);
 
+/*
+ * Append a readable description of an object (what od69 prints): one line
+ * per segment, row of bytes, fixup, import and export. Expressions are in
+ * prefix form, with imports by name and segments as [NAME].
+ */
+void obj_print(StrBuf *out, const ObjFile *obj);
+
 /* Encode and write to a file; false after reporting an error. */
 bool obj_write(const ObjFile *obj, const char *path);
 
