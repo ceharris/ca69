@@ -1,5 +1,6 @@
 /* Tests for the expression parser (exprparse) and evaluator (expr). */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,6 +19,8 @@ typedef struct MockSyms {
     char *names[MAX_SYMS];
     bool known[MAX_SYMS];
     int32_t values[MAX_SYMS];
+    uint32_t bases[MAX_SYMS]; /* value is bases[i] + values[i] if not 0 */
+    bool link[MAX_SYMS];      /* known only at link time, not linear */
     size_t count;
     int32_t pc;
     bool pc_known;
@@ -58,6 +61,19 @@ static void define(const char *name, int32_t value)
     syms.values[h - 1] = value;
 }
 
+/* A symbol whose value is `offset` from the link-time base `base`. */
+static void define_rel(const char *name, uint32_t base, int32_t offset)
+{
+    define(name, offset);
+    syms.bases[mock_lookup(name) - 1] = base;
+}
+
+/* A symbol known only at link time whose value isn't a linear form. */
+static void define_link(const char *name)
+{
+    syms.link[mock_lookup(name) - 1] = true;
+}
+
 static uint32_t mock_ref(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
 {
     (void)ctx;
@@ -79,13 +95,20 @@ static uint32_t mock_ref(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
     return h;
 }
 
-static bool mock_value(void *ctx, uint32_t sym, int32_t *value)
+static EvalStatus mock_value(void *ctx, uint32_t sym, ExprValue *value)
 {
     (void)ctx;
-    if (sym == 0 || sym > syms.count || !syms.known[sym - 1])
-        return false;
-    *value = syms.values[sym - 1];
-    return true;
+    if (sym == 0 || sym > syms.count)
+        return EVAL_UNKNOWN;
+    if (syms.link[sym - 1])
+        return EVAL_LINK;
+    if (!syms.known[sym - 1])
+        return EVAL_UNKNOWN;
+    if (syms.bases[sym - 1])
+        *value = expr_value_base(syms.bases[sym - 1], syms.values[sym - 1]);
+    else
+        *value = expr_value_const(syms.values[sym - 1]);
+    return EVAL_OK;
 }
 
 static bool mock_pc(void *ctx, int32_t *value)
@@ -400,6 +423,105 @@ static void test_eval_errors(void)
     expr_free(e);
 }
 
+/* Evaluate `text` to a linear form, printed as "c +k*#base ...", or "status N". */
+static char *linear(const char *text)
+{
+    StrBuf sb = STRBUF_INIT;
+    Expr *e = parse(text);
+    if (!e)
+        return sb_detach(&sb);
+    ExprValue v;
+    diag_set_sink(capture_sink, NULL);
+    EvalStatus st = expr_eval_value(e, &env, true, &v);
+    diag_set_sink(NULL, NULL);
+    if (st != EVAL_OK) {
+        sb_printf(&sb, "status %d", (int)st);
+    } else {
+        sb_printf(&sb, "%ld", (long)v.value);
+        for (int i = 0; i < v.nterms; i++)
+            sb_printf(&sb, " %+ld*#%lu", (long)v.terms[i].coef, (unsigned long)v.terms[i].base);
+    }
+    expr_free(e);
+    return sb_detach(&sb);
+}
+
+static void check_linear_(const char *text, const char *expect, int line)
+{
+    char *got = linear(text);
+    if (strcmp(got, expect) != 0)
+        test_fail_(__FILE__, line, "'%s': got \"%s\", expected \"%s\"", text, got, expect);
+    free(got);
+}
+
+#define CHECK_LINEAR(text, expect) check_linear_((text), (expect), __LINE__)
+
+static void test_link_time_values(void)
+{
+    reset();
+    define_rel("a1", 100, 10);
+    define_rel("a2", 100, 25);
+    define_rel("b1", 200, 4);
+    define_link("hb");
+    char status_link[16], status_unknown[16], status_error[16];
+    snprintf(status_link, sizeof status_link, "status %d", (int)EVAL_LINK);
+    snprintf(status_unknown, sizeof status_unknown, "status %d", (int)EVAL_UNKNOWN);
+    snprintf(status_error, sizeof status_error, "status %d", (int)EVAL_ERROR);
+
+    /* Differences of addresses from the same base are constants. */
+    CHECK_VALUE("a2 - a1", 15);
+    CHECK_VALUE("(a2 - a1) * 2 + 1", 31);
+    CHECK_VALUE("a1 - a1", 0);
+    CHECK_VALUE("-a1 + a2", 15);
+    CHECK_VALUE("2 * a2 - a1 - a1", 30);
+    CHECK_VALUE("(a1 - a2) * a2 - a2 * (a1 - a2)", 0);
+
+    /* Other linear combinations keep their terms. */
+    CHECK_LINEAR("a1", "10 +1*#100");
+    CHECK_LINEAR("a1 + 3", "13 +1*#100");
+    CHECK_LINEAR("3 + a1", "13 +1*#100");
+    CHECK_LINEAR("a1 - b1", "6 +1*#100 -1*#200");
+    CHECK_LINEAR("a1 * 3", "30 +3*#100");
+    CHECK_LINEAR("-a1", "-10 -1*#100");
+    CHECK_LINEAR("a1 * 0", "0");
+
+    /* expr_eval gives only constants. */
+    int32_t v;
+    Expr *e = parse("a1 + 1");
+    if (e)
+        CHECK_INT_EQ(expr_eval(e, &env, true, &v), EVAL_LINK);
+    expr_free(e);
+
+    /* Anything else is evaluated by the linker. */
+    CHECK_LINEAR("a1 * a2", status_link);
+    CHECK_LINEAR(".hibyte(a1)", status_link);
+    CHECK_LINEAR("a1 < a2", status_link);
+    CHECK_LINEAR("a1 / 2", status_link);
+    CHECK_LINEAR("~a1", status_link);
+    CHECK_LINEAR("hb + 1", status_link);
+    CHECK_LINEAR("hb - hb", status_link);
+
+    /* Unknown and error win over link time. */
+    CHECK_LINEAR("hb + undefined_sym", status_unknown);
+    CHECK_LINEAR("a1 + undefined_sym", status_unknown);
+    CHECK_LINEAR("(1 / 0) + hb", status_error);
+
+    /* Division by a constant zero is an error now, whatever it divides. */
+    errors = 0;
+    CHECK_LINEAR("a1 / 0", status_error);
+    CHECK_LINEAR("hb .mod (2 - 2)", status_error);
+    CHECK_INT_EQ(errors, 2);
+    CHECK_STR_EQ(last_error, "modulo by zero");
+
+    /* Too many different bases: no longer a linear form. */
+    define_rel("c1", 1, 0);
+    define_rel("c2", 2, 0);
+    define_rel("c3", 3, 0);
+    define_rel("c4", 4, 0);
+    define_rel("c5", 5, 0);
+    CHECK_LINEAR("c1 + c2 + c3 + c4 - c1", "0 +1*#2 +1*#3 +1*#4");
+    CHECK_LINEAR("c1 + c2 + c3 + c4 + c5", status_link);
+}
+
 static void test_stops_at_end_of_expression(void)
 {
     reset();
@@ -460,6 +582,7 @@ int main(void)
     RUN_TEST(test_symbols);
     RUN_TEST(test_unknown_values);
     RUN_TEST(test_eval_errors);
+    RUN_TEST(test_link_time_values);
     RUN_TEST(test_stops_at_end_of_expression);
     RUN_TEST(test_syntax_errors);
     RUN_TEST(test_invalid_token_not_reported_twice);

@@ -99,9 +99,13 @@ uint32_t symtab_add_hidden(SymTab *t, StrId name, const SrcPos *pos)
     return h;
 }
 
-static bool env_symbol_value(void *ctx, uint32_t sym, int32_t *value)
+static EvalStatus env_symbol_value(void *ctx, uint32_t sym, ExprValue *value)
 {
-    return symtab_value(ctx, sym, value);
+    int32_t v;
+    if (!symtab_value(ctx, sym, &v))
+        return EVAL_UNKNOWN;
+    *value = expr_value_const(v);
+    return EVAL_OK;
 }
 
 ExprEnv symtab_env(SymTab *t)

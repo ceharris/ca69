@@ -10,7 +10,8 @@
  *
  * Symbols are referred to by an opaque handle assigned by whoever owns the
  * symbol table (see ExprParser.ref_symbol); evaluation asks the environment
- * for their values.
+ * for their values. A value may depend on addresses that are known only
+ * when the program is linked; see ExprValue.
  */
 
 #include <stdbool.h>
@@ -84,25 +85,71 @@ int32_t expr_wrap(uint32_t bits);
 /* Free a tree; NULL is allowed. */
 void expr_free(Expr *e);
 
-/* Supplies the values of symbols and the program counter during evaluation. */
-typedef struct ExprEnv {
-    /* Return true and set *value if the symbol's value is known. */
-    bool (*symbol_value)(void *ctx, uint32_t sym, int32_t *value);
-    /* Return true and set *value if the program counter is known. */
-    bool (*pc_value)(void *ctx, int32_t *value);
-    void *ctx;
-} ExprEnv;
-
 typedef enum EvalStatus {
     EVAL_OK,      /* *value is set */
+    EVAL_LINK,    /* known only when the program is linked (see ExprValue) */
     EVAL_UNKNOWN, /* depends on something not known yet */
     EVAL_ERROR    /* e.g. division by zero */
 } EvalStatus;
 
 /*
- * Evaluate an expression. env may be NULL, in which case every symbol and
- * the program counter are unknown. When `report` is true, errors are
- * reported through diag at the offending operator.
+ * A value as a linear form: a constant plus a sum of terms, each a
+ * coefficient times a *base*, a value known only when the program is
+ * linked (such as the address where a segment is placed, or an imported
+ * symbol). Bases are handles chosen by the environment. With no terms,
+ * the value is a constant.
+ *
+ * Adding and subtracting values combines their terms, so the difference
+ * of two addresses in the same segment is a constant. Multiplying by a
+ * constant and negating scale them. Any other operation on a value with
+ * terms gives EVAL_LINK: it can only be evaluated by the linker, from
+ * the expression tree.
+ */
+#define EXPR_MAX_TERMS 4
+
+typedef struct ExprTerm {
+    uint32_t base;
+    int32_t coef; /* never 0 */
+} ExprTerm;
+
+typedef struct ExprValue {
+    int32_t value; /* the constant part */
+    int nterms;
+    ExprTerm terms[EXPR_MAX_TERMS];
+} ExprValue;
+
+/* A constant, and a base plus a constant offset. */
+ExprValue expr_value_const(int32_t value);
+ExprValue expr_value_base(uint32_t base, int32_t offset);
+
+/* Supplies the values of symbols and the program counter during evaluation. */
+typedef struct ExprEnv {
+    /*
+     * The value of a symbol: EVAL_OK with *value set (a constant or a
+     * linear form), EVAL_LINK if it is known only at link time and isn't
+     * a linear form, or EVAL_UNKNOWN.
+     */
+    EvalStatus (*symbol_value)(void *ctx, uint32_t sym, ExprValue *value);
+    /* Return true and set *value if the program counter is known. */
+    bool (*pc_value)(void *ctx, int32_t *value);
+    void *ctx;
+} ExprEnv;
+
+/*
+ * Evaluate an expression to a linear form. env may be NULL, in which case
+ * every symbol and the program counter are unknown. When `report` is
+ * true, errors are reported through diag at the offending operator.
+ *
+ * Statuses combine as the worst of an expression's parts: an error, then
+ * unknown, then link time. An error that doesn't depend on link-time
+ * values (division by a constant zero) is found even when the other
+ * operand is known only at link time.
+ */
+EvalStatus expr_eval_value(const Expr *e, const ExprEnv *env, bool report, ExprValue *value);
+
+/*
+ * Evaluate an expression to a constant: as expr_eval_value, but a value
+ * with terms gives EVAL_LINK.
  */
 EvalStatus expr_eval(const Expr *e, const ExprEnv *env, bool report, int32_t *value);
 
