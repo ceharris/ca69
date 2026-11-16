@@ -354,9 +354,8 @@ static bool instruction(Asm *a)
         diag_error(&t->pos, "'%s' is a 6309 instruction", name);
         return false;
     }
-    Token mnemonic = *t;
     asm_advance(a);
-    return insn_assemble(a, op, &mnemonic);
+    return insn_assemble(a, op);
 }
 
 /* One line; the current token is its first. */

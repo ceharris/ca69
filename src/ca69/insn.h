@@ -4,10 +4,9 @@
 /*
  * Instruction operands: parsing and encoding.
  *
- * Supported so far: inherent, immediate, direct, extended and indexed
- * addressing (every 6809 postbyte form, including PC-relative and extended
- * indirect). Relative branches and register operands come in later PRs and
- * are reported as not supported yet.
+ * Every 6809 operand form: inherent, immediate, direct, extended and
+ * indexed addressing (including PC-relative and extended indirect),
+ * relative branches, register lists (pshs) and register pairs (tfr).
  */
 
 #include <stdbool.h>
@@ -20,6 +19,6 @@
  * mnemonic. Returns false after reporting an error; the caller skips the
  * rest of the line.
  */
-bool insn_assemble(Asm *a, const Opcode *op, const Token *mnemonic);
+bool insn_assemble(Asm *a, const Opcode *op);
 
 #endif

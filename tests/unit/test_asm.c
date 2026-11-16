@@ -16,10 +16,14 @@
 static unsigned errors;
 static char *first_error;
 static SrcPos first_error_pos;
+static unsigned warnings;
+static char *first_warning;
 
 static void capture_sink(const Diag *d, void *ctx)
 {
     (void)ctx;
+    if (d->severity == DIAG_WARNING && warnings++ == 0)
+        first_warning = xstrdup(d->message);
     if (d->severity < DIAG_ERROR)
         return;
     if (errors++ == 0) {
@@ -34,6 +38,9 @@ static char *assemble_opt(const char *text, const AsmOptions *opt)
     errors = 0;
     free(first_error);
     first_error = NULL;
+    warnings = 0;
+    free(first_warning);
+    first_warning = NULL;
 
     Asm a;
     asm_init(&a, opt);
@@ -228,8 +235,6 @@ static void test_statements(void)
     CHECK_ASM("lda #@x", "error: cheap local labels are not supported yet");
     CHECK_ASM("123", "error: expected instruction, found integer 123");
     /* Not yet supported operand kinds. */
-    CHECK_ASM("bra *", "error: relative branching is not supported yet");
-    CHECK_ASM("tfr a,b", "error: a register operand is not supported yet");
     /* Errors are reported once per line, and assembly continues. */
     CHECK_ASM("lda #1 2 3\nfoo", "error: expected end of line");
     CHECK_INT_EQ(errors, 2);
@@ -397,6 +402,93 @@ static void test_indexed_errors(void)
     CHECK_ASM("cwai [$1234]", "error: 'cwai' doesn't allow indexed addressing");
 }
 
+static void test_branches(void)
+{
+    AsmOptions opt = defaults();
+    opt.org = 0x1000;
+    /* The offset is from the end of the instruction. */
+    CHECK_ASM_OPT("bra *", &opt, "20 fe");
+    CHECK_ASM_OPT("BRA *+2", &opt, "20 00");
+    CHECK_ASM_OPT("bra *+129", &opt, "20 7f");
+    CHECK_ASM_OPT("bra *-126", &opt, "20 80");
+    CHECK_ASM_OPT("bra *+130", &opt, "error: target is 128 bytes away");
+    CHECK_ASM_OPT("bra *-127", &opt, "error: target is -129 bytes away");
+    CHECK_ASM_OPT("bsr *", &opt, "8d fe");
+    CHECK_ASM_OPT("lbra *", &opt, "16 ff fd");
+    CHECK_ASM_OPT("lbsr *", &opt, "17 ff fd");
+    CHECK_ASM_OPT("lbeq *", &opt, "10 27 ff fc");
+    CHECK_ASM_OPT("lbrn *", &opt, "10 21 ff fc");
+    /* Long branches reach anywhere by wrapping around 64K. */
+    CHECK_ASM_OPT("lbra 0", &opt, "16 ef fd");
+    CHECK_ASM_OPT("lbeq $ffff", &opt, "10 27 ef fb");
+    /* Backward and forward references. */
+    CHECK_ASM_OPT("loop: deca\nbne loop", &opt, "4a 26 fd");
+    CHECK_ASM_OPT("bne done\nnop\ndone:", &opt, "26 01 12");
+    CHECK_ASM_OPT("lbne done\nnop\ndone:", &opt, "10 26 00 01 12");
+    CHECK_ASM_OPT("bra far\nfar = $1100", &opt, "error: target is 254 bytes away");
+    CHECK_ASM_OPT("bra nowhere", &opt, "error: undefined symbol 'nowhere'");
+
+    CHECK_ASM("bra", "error: 'bra' needs a target address");
+    CHECK_ASM("bra <*", "error: '<' can't be used on a branch target; short and long branches "
+                        "are separate instructions");
+    CHECK_ASM("lbra >*", "error: '>' can't be used on a branch target");
+    CHECK_ASM("bra b8:*", "error: 'b8:' can't be used on a branch target");
+    CHECK_ASM("bra #1", "error: expected expression, found '#'");
+    CHECK_ASM("bra 1,x", "error: expected end of line, found ','");
+}
+
+static void test_register_lists(void)
+{
+    CHECK_ASM("pshs a,b", "34 06");
+    CHECK_ASM("pshs d", "34 06");
+    CHECK_ASM("PULS A,B", "35 06");
+    CHECK_ASM("pshs x,a", "34 12"); /* the order of the list doesn't matter */
+    CHECK_ASM("pshs cc,a,b,dp,x,y,u,pc", "34 ff");
+    CHECK_ASM("pulu cc,a,b,dp,x,y,s,pc", "37 ff");
+    CHECK_ASM("pshu s", "36 40");
+    CHECK_ASM("puls pc", "35 80");
+    CHECK_ASM("pshs #$ff", "34 ff");
+    CHECK_ASM("pshs #mask\nmask = $16", "34 16");
+    CHECK_INT_EQ(warnings, 0);
+
+    /* Duplicates are harmless but probably mistakes. */
+    CHECK_ASM("pshs a,a", "34 02");
+    CHECK_INT_EQ(warnings, 1);
+    CHECK_STR_EQ(first_warning, "'a' is already in the register list");
+    CHECK_ASM("pshs d,b", "34 06");
+    CHECK_INT_EQ(warnings, 1);
+
+    CHECK_ASM("pshs s", "error: 'pshs' can't push or pull S, its own stack pointer");
+    CHECK_ASM("pulu u", "error: 'pulu' can't push or pull U, its own stack pointer");
+    CHECK_ASM("pshs", "error: 'pshs' needs a register list");
+    CHECK_ASM("pshs a,", "error: expected register (CC, A, B, D, DP, X, Y, U, S or PC), found "
+                         "end of line");
+    CHECK_ASM("pshs a b", "error: expected end of line, found identifier 'b'");
+    CHECK_ASM("pshs w", "error: expected register");
+    CHECK_ASM("pshs #$100", "error: value 256 doesn't fit in 8 bits");
+}
+
+static void test_register_pairs(void)
+{
+    CHECK_ASM("tfr a,b", "1f 89");
+    CHECK_ASM("exg d,x", "1e 01");
+    CHECK_ASM("tfr x,y", "1f 12");
+    CHECK_ASM("tfr cc,dp", "1f ab");
+    CHECK_ASM("tfr x,pc", "1f 15");
+    CHECK_ASM("TFR S,U", "1f 43");
+    /* Registers of different sizes are allowed (the result is documented). */
+    CHECK_ASM("tfr a,x", "1f 81");
+    CHECK_ASM("exg dp,d", "1e b0");
+
+    CHECK_ASM("tfr", "error: 'tfr' needs two registers");
+    CHECK_ASM("tfr a", "error: expected ',', found end of line");
+    CHECK_ASM("tfr a,z", "error: expected register (A, B, D, CC, DP, X, Y, U, S or PC), found "
+                         "identifier 'z'");
+    CHECK_ASM("tfr w,d", "error: expected register");
+    CHECK_ASM("tfr #1,a", "error: expected register");
+    CHECK_ASM("tfr a,b,x", "error: expected end of line, found ','");
+}
+
 static void test_positions(void)
 {
     AsmOptions opt = defaults();
@@ -524,10 +616,14 @@ int main(void)
     RUN_TEST(test_indexed_offset_sizes);
     RUN_TEST(test_pc_relative);
     RUN_TEST(test_indexed_errors);
+    RUN_TEST(test_branches);
+    RUN_TEST(test_register_lists);
+    RUN_TEST(test_register_pairs);
     RUN_TEST(test_positions);
     RUN_TEST(test_statement_records);
     RUN_TEST(test_address_overflow);
     RUN_TEST(test_operand_sizes);
     free(first_error);
+    free(first_warning);
     return test_finish();
 }
