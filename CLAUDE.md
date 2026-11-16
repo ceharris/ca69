@@ -38,10 +38,11 @@ Claude's per-machine memory directory:
   typically a few hundred lines of non-test code. Milestones larger than that
   are split into several tasks, each its own PR (e.g. milestone 1 might be
   scanner and expressions, then 6809 encoding, then 6309 extensions).
-- Call these units of work **tasks**, not PRs, in PR titles, descriptions,
-  `PLAN.md` and similar text ("Milestone 1, Task 3"), so a number can't be
-  mistaken for a GitHub PR or issue number. "PR" with a number always means
-  the GitHub identifier, written `#6` or "PR #6".
+- "PR" followed by a number always means a GitHub PR/issue identifier
+  ("PR #6", "#6"). To number the units of work within a milestone, call
+  them **tasks**: "Milestone 1, Task 3" in PR titles, descriptions,
+  `PLAN.md` and similar text. Unnumbered references such as "a later PR"
+  or "a later task" are both fine.
 - Within a PR, use logical commits that each build and pass tests, so the PR
   can be reviewed commit by commit.
 - Branch names describe the unit of work, e.g. `milestone-0`,
