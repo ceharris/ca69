@@ -421,8 +421,8 @@ Segments and directives (milestone 2, task 2; `asm.c`, `directive.c`,
 `symtab.c`):
 
 - Each segment (`AsmSegment`) has its own code, fragments, fixups and
-  program counter. `CODE` is the first, absolute when `AsmOptions` say
-  so; segments created by `.segment` are relocatable. Statements and
+  program counter. `CODE` is the first. All segments are relocatable;
+  `.org` makes regions of them absolute (milestone 3, task 7). Statements and
   labels record their segment. A relative operand is known when
   assembling only if its target is in the operand's own segment.
 - Layout relaxes all segments in one loop rather than one segment after
@@ -443,12 +443,12 @@ Segments and directives (milestone 2, task 2; `asm.c`, `directive.c`,
   imported, and exporting one that is never defined. An exported
   symbol may be any label or `=` constant, whatever its value.
 
-**Absolute code.** `AsmOptions.org` stays, as an option that makes
-the default segment absolute at that address; golden tests, unit tests
-and `--dump-code` keep using it. The `ca69` command line produces only
-relocatable code (no `--org`); ca65's `.org` arrives in milestone 3.
-`--dump-code` without an origin prints segment offsets and `..` for bytes
-the linker fills in.
+**Absolute code.** `AsmOptions.absolute` and `org` stay, as options
+for an implicit `.org org` at the start of `CODE` (milestone 3, task 7;
+before that they made `CODE` an absolute segment); golden tests and unit
+tests keep using them. The `ca69` command line has no `--org`.
+`--dump-code` prints addresses, which outside `.org` regions are
+segment offsets, and `..` for bytes the linker fills in.
 
 ### Milestone 3 directives
 
@@ -519,6 +519,35 @@ absolute segments. Code goes at a fixed address by placing its segment
 with `start =` in the config. Nothing checks that a segment is placed
 where its `.org` says, since copied code would fail such a check.
 lwasm's placing `org` doesn't fit the ld65 model and was rejected.
+
+Details (milestone 3, task 7; `asm.c`):
+
+- Each segment has its own region, as with ca65's `.feature
+  org_per_seg`. By default ca65's `.org` is global: after `.org $8000`
+  in `CODE`, switching to `DATA` keeps absolute mode, and `DATA`'s code
+  continues at `CODE`'s absolute PC. That was judged a trap (review
+  question in task 7). `.feature org_per_seg` (and `--feature
+  org_per_seg`) is accepted, as already on; turning it off is an error.
+- `.org addr` takes a constant known when the line is read, 0 to $FFFF,
+  and may follow another `.org` directly. `.reloc` outside a region does
+  nothing (as in ca65). After `.reloc`, addresses are offsets in the
+  segment again, continuing after the region's bytes.
+- A label on the `.org` line (`l: .org $8000`) is at the address before
+  it, as in ca65.
+- Code past $FFFF in a region is an error ("code extends past address
+  $FFFF"); ca65 allows it, having 24-bit addresses.
+- `.align` in a region pads to a multiple of the address, and doesn't
+  raise the segment's alignment (ca65 raises it, though the padding
+  doesn't depend on where the segment goes).
+- Branches and PC-relative operands within a region are resolved by
+  `ca69`; between a region and relocatable code (or another region's
+  segment) they are left for the linker, as `target - address of the
+  next byte`, that address being a constant in a region.
+- Each fragment records whether it is in a region, and `.org` and
+  `.reloc` start a fragment that begins one; layout tracks each
+  fragment's offset in the segment and its address separately. Within a
+  region, addresses are known from its start until its first fragment
+  whose length layout works out, whatever came before it.
 
 **Cheap locals and unnamed labels.** As in ca65 (checked with 2.19):
 
@@ -797,8 +826,8 @@ What `ca69` writes (milestone 2, task 4; `src/ca69/objout.c`):
   `.import`s are left out, as in ca65. Exports in the order the symbols
   first appear in the source.
 - `ca69` writes nothing after an error, or with `--dump-code` or
-  `--dump-tokens`. Absolute code (`AsmOptions.absolute`, used by tests)
-  can't be written until `.org` exists.
+  `--dump-tokens`. Labels in `.org` regions are written as constants
+  (milestone 3, task 7).
 - `od69` prints an object with `obj_print` (`src/common/objprint.c`): one
   line per segment, row of 16 bytes, fixup, import and export, with
   expressions in prefix form, imports by name and segments as `[NAME]`.
@@ -1123,16 +1152,17 @@ Notes for resuming:
 
 - `ca69 file` assembles relocatable code and writes `file.o` (or `-o
   name`); `od69 file.o` prints it. `--dump-code` shows each statement's
-  segment, offset and bytes instead, with `..` for bytes the linker
-  fills in, and `(N bytes uninitialized)` for reserved space. The
+  segment, address (an offset outside `.org`) and bytes instead, with
+  `..` for bytes the linker fills in, and `(N bytes uninitialized)` for
+  reserved space. The
   directives are `.segment`, `.import`, `.export`, the data directives
   (milestone 3, task 1) and `.res`/`.align` (task 2). Cheap locals
   and unnamed labels work (task 3; `symtab.c`), as do `.include`,
   `.incbin`, `.setcpu` and `.feature` (task 4; `input.c`), and
   conditionals, `.error`/`.warning`/`.out` and `-D` (task 5;
-  `cond.c`), and macros (task 6; `macro.c`). An absolute
-  origin for `CODE` and the direct page are still only `AsmOptions`
-  fields; the golden tests and most unit tests use absolute code, set
+  `cond.c`), and macros (task 6; `macro.c`), and `.org`/`.reloc` (task
+  7). The direct page is still only an `AsmOptions` field; the golden
+  tests and most unit tests use absolute code (an implicit `.org`), set
   from `@cpu`, `@org` and `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the
   golden files agree with lwasm everywhere (no `=!` overrides were

@@ -1230,6 +1230,80 @@ static void test_align(void)
     asm_free(&a);
 }
 
+static void test_org(void)
+{
+    AsmOptions r;
+    asm_default_options(&r); /* relocatable */
+
+    /* Labels and '*' in an .org region are constants. */
+    CHECK_ASM_OPT("nop\n.org $8000\nl: ldd #l\nlda l", &r, "12 cc 80 00 b6 80 00");
+    CHECK_ASM_OPT(".org $8000\nldd #*\n.word *, *", &r, "cc 80 00 80 03 80 05");
+    CHECK_ASM_OPT(".ORG $8000\nnop\n.org $9000\nl: ldd #l", &r, "12 cc 90 00");
+    CHECK_ASM_OPT(".org $10\nl: lda l", &r, "96 10");
+    /* A label before .org is at the address before it. */
+    CHECK_ASM_OPT("nop\nl: .org $8000\n.reloc\nbra l", &r, "12 20 fe");
+
+    /* Branches within the region are known; to or from relocatable code, not. */
+    CHECK_ASM_OPT(".org $8000\nl: bra l\nbra m\nnop\nm:", &r, "20 fe 20 01 12");
+    CHECK_ASM_OPT(".org $8000\nbra r\n.reloc\nr:", &r, "20 ..");
+    CHECK_ASM_OPT("bra l\n.org $8000\nl:", &r, "20 ..");
+    CHECK_ASM_OPT(".org $8000\nleax r,pcr\n.reloc\nr:", &r, "30 8d .. ..");
+    CHECK_ASM_OPT(".org $FFF0\nbra $10", &r, "20 1e"); /* wraps around 64K */
+
+    /* .reloc goes back to offsets in the segment. */
+    CHECK_ASM_OPT("nop\n.org $8000\nnop\n.reloc\nl: ldd #l", &r, "12 12 cc .. ..");
+    CHECK_ASM_OPT("nop\n.org $8000\nnop\n.reloc\nl: bra l", &r, "12 12 20 fe");
+    CHECK_ASM_OPT(".reloc\nnop", &r, "12"); /* outside a region, nothing */
+
+    /* Addresses in a region are known from its start, whatever came before. */
+    CHECK_ASM_OPT("lda fwd\n.org $8000\nl: ldd #l\nfwd = $1234", &r, "b6 12 34 cc 80 00");
+    CHECK_ASM_OPT(".org $8000\nlda fwd\nldd #*\nfwd = $12", &r, "96 12 cc 80 02");
+    CHECK_ASM_OPT(".org $8000\nlda fwd\nldd #*\nfwd = $1234", &r, "b6 12 34 cc 80 03");
+
+    /* Each segment has its own region. */
+    CHECK_ASM_OPT(".org $8000\nnop\n.segment \"DATA\"\nl: ldd #l\n.segment \"CODE\"\nm: ldd #m",
+                  &r, "12 cc 80 01 | DATA: cc .. ..");
+    CHECK_ASM_OPT(".feature org_per_seg", &r, "");
+    CHECK_ASM_OPT(".feature org_per_seg +", &r, "");
+    CHECK_ASM_OPT(".feature org_per_seg -", &r, "error: org_per_seg can't be turned off");
+
+    /* .align pads to a multiple of the address, and leaves the segment's alignment. */
+    CHECK_ASM_OPT("nop\n.org $8001\n.align 4\nnop", &r, "12 -- -- -- 12");
+    CHECK_ASM_OPT(".org $8001\nlda fwd\n.align 4\nnop\nfwd = $1234", &r, "b6 12 34 12");
+
+    /* Statements record their addresses and offsets; .org and .reloc have no bytes. */
+    Asm a;
+    asm_init(&a, &r);
+    const char *text = "lda fwd\n.align 2\n.org $8000\nnop\n.reloc\n.align 8\nnop\nfwd = $1234";
+    CHECK(asm_assemble(&a, "<test>", text, strlen(text)));
+    CHECK_INT_EQ(a.segs[0].align, 8);
+    CHECK_INT_EQ(a.nstmts, 5);
+    CHECK_INT_EQ(a.stmts[2].pos.line, 4);
+    CHECK_INT_EQ(a.stmts[2].addr, 0x8000);
+    CHECK_INT_EQ(a.stmts[2].offset, 4);
+    CHECK_INT_EQ(a.stmts[3].addr, 5);
+    CHECK_INT_EQ(a.stmts[3].len, 3);
+    CHECK_INT_EQ(a.stmts[4].addr, 8);
+    CHECK_INT_EQ(a.stmts[4].offset, 8);
+    asm_free(&a);
+    asm_init(&a, &r);
+    text = ".org $8000\n.align 4";
+    CHECK(asm_assemble(&a, "<test>", text, strlen(text)));
+    CHECK_INT_EQ(a.segs[0].align, 1);
+    asm_free(&a);
+
+    CHECK_ASM_OPT(".org $10000", &r, "error: the address must be from 0 to $FFFF, not 65536");
+    CHECK_ASM_OPT(".org -1", &r, "error: the address must be from 0 to $FFFF, not -1");
+    CHECK_ASM_OPT(".org fwd\nfwd = 1", &r,
+                  "error: the address must be a constant known at this point");
+    CHECK_ASM_OPT(".org", &r, "error: expected expression");
+    CHECK_ASM_OPT(".reloc 1", &r, "error: expected end of line");
+    CHECK_ASM_OPT(".org $FFFF\nnop\nnop", &r, "error: code extends past address $FFFF");
+    CHECK_ASM_OPT(".org $FFFF\n.res 2", &r, "error: code extends past address $FFFF");
+    CHECK_ASM_OPT(".org $FFFE\nlda fwd\nfwd = $1234", &r,
+                  "error: code extends past address $FFFF");
+}
+
 static void test_cheap_locals(void)
 {
     CHECK_ASM("g: nop\n@x: nop\nbra @x", "12 12 20 fd");
@@ -1506,6 +1580,7 @@ int main(void)
     RUN_TEST(test_data);
     RUN_TEST(test_reserve);
     RUN_TEST(test_align);
+    RUN_TEST(test_org);
     RUN_TEST(test_cheap_locals);
     RUN_TEST(test_unnamed_labels);
     RUN_TEST(test_modes);

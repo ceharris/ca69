@@ -11,12 +11,17 @@
  *     name = expression
  *
  * Code goes into segments, each a byte buffer laid out on its own. Code
- * before the first `.segment` is in CODE, which AsmOptions can make
- * absolute; other segments are relocatable. In relocatable code, addresses
- * are offsets from the start of the segment, which the linker places:
- * labels are relative to the segment's base (see symtab.h), and operands
- * whose values depend on where segments go, or on imported symbols, are
- * left for the linker (Fixup.link).
+ * before the first `.segment` is in CODE. Segments are relocatable: their
+ * addresses are offsets from the start of the segment, which the linker
+ * places. Labels are relative to the segment's base (see symtab.h), and
+ * operands whose values depend on where segments go, or on imported
+ * symbols, are left for the linker (Fixup.link).
+ *
+ * `.org addr` starts an absolute region of the current segment: the code
+ * that follows is assembled for the addresses from `addr` on, and its
+ * labels are constants, though its bytes stay in the segment, after the
+ * ones before (code that is copied elsewhere to run). `.reloc` goes back
+ * to addresses relative to the segment. Each segment has its own region.
  *
  * An instruction whose operand value is known when it is read gets its
  * size then. One whose size depends on a value that isn't known yet (a
@@ -57,8 +62,8 @@ typedef struct AsmDefine {
  */
 typedef struct AsmOptions {
     Cpu cpu;
-    bool absolute;     /* assemble CODE at `org`; otherwise relocatable */
-    uint16_t org;      /* address of CODE's first byte, if absolute */
+    bool absolute;     /* start CODE with `.org org` */
+    uint16_t org;
     bool setdp;        /* as if `.setdp dp_page` were in effect */
     uint8_t dp_page;   /* direct page assumed for addresses (default 0) */
     bool lt_gt_bytes;  /* unary < and > mean low byte / high byte */
@@ -77,9 +82,9 @@ void asm_default_options(AsmOptions *opt);
 typedef struct AsmStmt {
     SrcPos pos;    /* start of the statement */
     size_t seg;    /* its segment, an index into Asm.segs */
-    uint16_t addr; /* address of its first byte (in relocatable code, its
-                      offset in the segment) */
-    size_t offset; /* into the segment's code */
+    uint16_t addr; /* address of its first byte (outside an `.org` region,
+                      its offset in the segment) */
+    size_t offset; /* into the segment's code: its offset in the segment */
     size_t len;
     size_t frag;   /* while assembling: the fragment holding its bytes */
 } AsmStmt;
@@ -116,6 +121,9 @@ typedef struct Fixup {
     size_t offset; /* into the segment's code */
     Expr *expr;    /* owned */
     SrcPos pos;    /* start of the operand expression */
+    bool absolute; /* after asm_assemble: in an `.org` region */
+    uint32_t addr; /* after asm_assemble: the address of its first byte
+                      (outside an `.org` region, its offset) */
 } Fixup;
 
 /*
@@ -151,13 +159,22 @@ typedef enum FragKind {
                      works out; its bytes are added after layout */
 } FragKind;
 
-/* A piece of a segment. */
+/*
+ * A piece of a segment. `.org` and `.reloc` start a new fragment, which
+ * begins an address region.
+ */
 typedef struct Frag {
     FragKind kind;
-    size_t offset;  /* of its bytes in the segment's code */
+    size_t offset;  /* of its bytes in the segment's code (after layout,
+                       its offset in the segment) */
     size_t len;     /* its length (a sizable instruction's current form) */
-    uint32_t addr;  /* address of its first byte (an offset in relocatable
-                       code), set by layout */
+    bool absolute;  /* in an `.org` region */
+    bool region;    /* starts a region: at `org` if absolute, and otherwise
+                       at its offset in the segment */
+    uint16_t org;
+    uint32_t at;    /* its offset in the segment, set by layout */
+    uint32_t addr;  /* address of its first byte (outside an `.org` region,
+                       its offset), set by layout */
     Sizable sz;     /* FRAG_SIZABLE */
     uint32_t align; /* FRAG_ALIGN: a power of two */
     int fill;       /* FRAG_ALIGN: the padding's value, or -1 for
@@ -176,9 +193,7 @@ typedef struct AsmRun {
  */
 typedef struct AsmSegment {
     StrId name;
-    bool absolute;    /* at `org`; otherwise relocatable */
-    uint16_t org;
-    uint32_t base;    /* relocatable: its SYM_SEGMENT symbol; 0 if absolute */
+    uint32_t base;    /* its SYM_SEGMENT symbol */
 
     uint8_t *code;
     size_t ncode;
@@ -192,9 +207,11 @@ typedef struct AsmSegment {
     size_t cur_frag;  /* the fragment bytes are added to */
     size_t nvariable; /* fragments so far whose length layout works out
                          (FRAG_SIZABLE, FRAG_ALIGN) */
+    size_t org_variable; /* such fragments since the last `.org` */
     uint32_t pc;      /* address of the next byte, if addresses are known;
                          otherwise with each sizable instruction's smallest
                          form and no alignment padding */
+    uint32_t size;    /* offset of the next byte, likewise */
     bool overflowed;  /* "past $FFFF" has been reported */
     uint32_t align;   /* a power of two: the largest .align, or 1 */
     AsmRun *runs;     /* after layout: its initialized bytes, in order,
@@ -297,6 +314,15 @@ bool asm_initialized_byte(const Asm *a, size_t seg, size_t offset);
 void asm_switch_segment(Asm *a, StrId name);
 
 /*
+ * `.org addr`: assemble the code that follows for the addresses from
+ * `addr` on (an absolute region of the current segment).
+ */
+void asm_org(Asm *a, uint16_t addr);
+
+/* `.reloc`: end the current segment's absolute region, if it is in one. */
+void asm_reloc(Asm *a);
+
+/*
  * Make '*' in the expressions that follow mean the current address, not
  * the statement's: in a list of values, each '*' is the address of the
  * value it is in (as in ca65).
@@ -312,8 +338,9 @@ void asm_reserve(Asm *a, uint32_t count, int fill, const SrcPos *pos);
 
 /*
  * Pad to a multiple of `align` (a power of two, at most $10000) from the
- * segment's start (in absolute code, from address 0), with `fill` as for
- * asm_reserve, and make the segment's alignment at least `align`.
+ * segment's start, with `fill` as for asm_reserve, and make the segment's
+ * alignment at least `align`. In an `.org` region, pad to a multiple of
+ * the address instead; the segment's alignment is left as it is.
  */
 void asm_align(Asm *a, uint32_t align, int fill, const SrcPos *pos);
 

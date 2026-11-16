@@ -32,7 +32,7 @@ static void usage(FILE *out)
           "  -V, --version    Show the version and exit\n"
           "\n"
           "Debugging options (these write no object file):\n"
-          "  --dump-code      Print the segment, offset and bytes of each statement\n"
+          "  --dump-code      Print the segment, address and bytes of each statement\n"
           "  --dump-tokens    Print the tokens of the input file and exit\n",
           out);
 }
@@ -142,7 +142,7 @@ static char *object_name(const char *path)
 }
 
 /*
- * Print "line: segment offset bytes" per statement, ".." for bytes the
+ * Print "line: segment address bytes" per statement, ".." for bytes the
  * linker fills in; "(N bytes uninitialized)" for reserved space.
  */
 static void dump_code(Asm *a)
@@ -253,6 +253,8 @@ int main(int argc, char **argv)
             const char *name = i + 1 < argc ? argv[++i] : NULL;
             if (name && strcmp(name, "lt_gt_bytes") == 0)
                 opt.lt_gt_bytes = true;
+            else if (name && strcmp(name, "org_per_seg") == 0)
+                ; /* always on */
             else if (name)
                 diag_error(NULL, "feature '%s' is not supported (only lt_gt_bytes is)", name);
             else
