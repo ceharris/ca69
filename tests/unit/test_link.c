@@ -51,13 +51,14 @@ static ObjFile *object(void)
     return o;
 }
 
-static size_t segment(ObjFile *o, const char *name, uint32_t align, const char *bytes)
+/* Add a segment with the bytes given in hex; returns its index. */
+static uint32_t segment(ObjFile *o, const char *name, uint32_t align, const char *bytes)
 {
     size_t n = strlen(bytes) / 2;
     uint8_t data[64];
     for (size_t i = 0; i < n; i++)
         data[i] = (uint8_t)strtoul((char[]){ bytes[2 * i], bytes[2 * i + 1], 0 }, NULL, 16);
-    return obj_add_segment(o, name, OBJ_ADDR_ABSOLUTE, align, data, (uint32_t)n);
+    return (uint32_t)obj_add_segment(o, name, OBJ_ADDR_ABSOLUTE, align, data, (uint32_t)n);
 }
 
 static SrcPos at(uint32_t line)
@@ -172,8 +173,8 @@ static void test_fixups(void)
     setup("MEMORY { ROM: start = $8000, size = $100; }\n"
           "SEGMENTS { CODE: load = ROM; DATA: load = ROM; }");
     ObjFile *a = object();
-    size_t code = segment(a, "CODE", 1, "8e0000" "20" "00" "17" "0000" "a6" "88"); /* 10 bytes */
-    size_t data = segment(a, "DATA", 1, "00000000" "0000" "00");
+    uint32_t code = segment(a, "CODE", 1, "8e0000" "20" "00" "17" "0000" "a6" "88"); /* 10 bytes */
+    uint32_t data = segment(a, "DATA", 1, "00000000" "0000" "00");
     fixup(a, code, 1, OBJ_FIX_WORD, seg_plus(data, 2), 1);       /* ldx #data+2 */
     /* bra data: data - (code + 5) */
     Expr *d = expr_binary(at(0), OP_SUB, expr_segment(at(0), data), seg_plus(code, 5));
@@ -187,7 +188,7 @@ static void test_fixups(void)
     fixup(a, data, 5, OBJ_FIX_BYTE, expr_unary(at(0), OP_HIBYTE, expr_segment(at(0), data)), 7);
     fixup(a, data, 6, OBJ_FIX_SBYTE, expr_const(at(0), -2), 8);
     ObjFile *b = object();
-    size_t bcode = segment(b, "CODE", 1, "0000");
+    uint32_t bcode = segment(b, "CODE", 1, "0000");
     /* b's own CODE piece starts after a's */
     fixup(b, bcode, 0, OBJ_FIX_WORD, expr_segment(at(0), bcode), 9);
     CHECK(do_link());
@@ -204,7 +205,7 @@ static void test_fixup_errors(void)
     setup("MEMORY { ROM: start = $8000, size = $100; }\n"
           "SEGMENTS { CODE: load = ROM; }");
     ObjFile *a = object();
-    size_t code = segment(a, "CODE", 1, "00000000000000000000");
+    uint32_t code = segment(a, "CODE", 1, "00000000000000000000");
     fixup(a, code, 0, OBJ_FIX_BYTE, expr_segment(at(0), code), 1);
     fixup(a, code, 1, OBJ_FIX_SBYTE, expr_const(at(0), 128), 2);
     fixup(a, code, 2, OBJ_FIX_WORD, seg_plus(code, 0x8000), 3);

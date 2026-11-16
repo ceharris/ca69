@@ -19,7 +19,7 @@ static void count_sink(const Diag *d, void *ctx)
 
 static void test_write_and_read(void)
 {
-    static const char data[] = { 'a', '\0', '\n', '\r', (char)0xFF };
+    static const unsigned char data[] = { 'a', '\0', '\n', '\r', 0xFF };
     CHECK(write_file("test_fileio.tmp", data, sizeof data));
     StrBuf in = STRBUF_INIT;
     CHECK(read_file("test_fileio.tmp", &in));
