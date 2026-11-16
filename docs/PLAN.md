@@ -413,7 +413,8 @@ version) and a section directory (id, offset, size); readers skip
 sections they don't know. A minor version adds sections; a major version
 is incompatible, and readers reject other majors. All strings are in one
 string section and referenced by index. The spec lives in
-`docs/OBJECT.md`.
+`docs/OBJECT.md`. Until the format is published, it changes in place
+and stays version 1.0 (decided in review of #19).
 
 Existing formats were considered and rejected (in review of #11), in
 favor of our own with ld65's overall structure:
@@ -816,24 +817,26 @@ generous, and a task that grows past about 700 lines is split.
 
 | Task | Work | Size (non-test) |
 |---|---|---|
-| 1 | Data directives (Q2): `.byte`, `.word`, `.addr`, `.dbyt`, `.dword`, `.lobytes`, `.hibytes`, `.asciiz`, `.res`, `.align` (a padding fragment that layout recomputes; the segment's alignment written to its object). | ~450 |
-| 2 | Cheap locals and unnamed labels (Q9): `@name` scopes in the symbol table, `:` and `:+`/`:-` references, errors for references with no target. | ~350 |
-| 3 | Input files and modes: a stack of input sources under the token reader; `.include`, `.incbin`, `-I`; `.setcpu`; `.feature lt_gt_bytes` and `--feature`. | ~450 |
-| 4 | Conditionals (Q10): `.if`, `.elseif`, `.else`, `.endif`, `.ifdef`, `.ifndef`, `.ifconst`; `.defined()`, `.const()`; `.error`, `.warning`, `.out`; `-D`. | ~400 |
-| 5 | Macros (Q11): `.macro`/`.endmacro`, parameters, `.local`, `.exitmacro`, `.paramcount`, `.ifblank`/`.ifnblank`/`.blank()`; an expansion is another input source, replaying stored tokens. | ~600 |
-| 6 | `.org` and `.reloc` (Q3): absolute regions inside a segment, written to object files; `AsmOptions.absolute` becomes an implicit `.org`. | ~300 |
-| 7 | Address sizes in `ca69` (Q4): `.segment "NAME": direct`, `.importdp`, `.exportdp`, `.globaldp`, `.global`, `name: direct` in their lists, `.export name = expr`; direct addressing for direct symbols; address sizes written to objects. | ~400 |
-| 8 | Address sizes and `bss` in `ld69` (Q5, Q6): the one-page rule for direct segments, consistent address sizes across objects, direct imports of absolute exports, `type = bss`. | ~350 |
-| 9 | Assertions (Q7): object format 1.1 with an assertions section (`OBJECT.md`, `objfile`, `od69`); `.assert`; `ld69` checks assertions after placement. | ~450 |
-| 10 | `.setdp` (Q8): both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references. The end-to-end program (Q12). Milestone 3 done. | ~400 |
+| 1 | Data directives (Q2): `.byte`, `.word`, `.addr`, `.dbyt`, `.dword`, `.lobytes`, `.hibytes`, `.asciiz`. | ~350 |
+| 2 | Reserved space (Q2, Q6): `.res` and `.align` (a padding fragment that layout recomputes); uninitialized space and segment alignment in object files (`OBJECT.md`, `objfile`, `od69`); `ld69` fills uninitialized bytes with `fillval`, ends images at the last initialized byte, and accepts `type = bss`. | ~450 |
+| 3 | Cheap locals and unnamed labels (Q9): `@name` scopes in the symbol table, `:` and `:+`/`:-` references, errors for references with no target. | ~350 |
+| 4 | Input files and modes: a stack of input sources under the token reader; `.include`, `.incbin`, `-I`; `.setcpu`; `.feature lt_gt_bytes` and `--feature`. | ~450 |
+| 5 | Conditionals (Q10): `.if`, `.elseif`, `.else`, `.endif`, `.ifdef`, `.ifndef`, `.ifconst`; `.defined()`, `.const()`; `.error`, `.warning`, `.out`; `-D`. | ~400 |
+| 6 | Macros (Q11): `.macro`/`.endmacro`, parameters, `.local`, `.exitmacro`, `.paramcount`, `.ifblank`/`.ifnblank`/`.blank()`; an expansion is another input source, replaying stored tokens. | ~600 |
+| 7 | `.org` and `.reloc` (Q3): absolute regions inside a segment, written to object files; `AsmOptions.absolute` becomes an implicit `.org`. | ~300 |
+| 8 | Address sizes in `ca69` (Q4): `.segment "NAME": direct`, `.importdp`, `.exportdp`, `.globaldp`, `.global`, `name: direct` in their lists, `.export name = expr`; direct addressing for direct symbols; address sizes written to objects. | ~400 |
+| 9 | Address sizes in `ld69` (Q5): the one-page rule for direct segments, consistent address sizes across objects, direct imports of absolute exports. | ~250 |
+| 10 | Assertions (Q7): an assertions section in object files (`OBJECT.md`, `objfile`, `od69`); `.assert`; `ld69` checks assertions after placement. | ~450 |
+| 11 | `.setdp` (Q8): both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references. The end-to-end program (Q12). Milestone 3 done. | ~400 |
 
-Task 5 needs 3 (an expansion is an input source) and 4 (`.ifblank`, and
-skipping `.macro` bodies in false conditionals). Task 8 needs 7; task 10
-needs 7, 8 and 9, and its end-to-end program uses everything. Tasks 1,
-2, 3, 6, 7 and 9 depend on nothing else in the milestone. The proposed
-order is the table's: data directives first, because they make every
-later task's tests easier to write, then symbols, input and macros,
-then the segment and linker work.
+Task 2 needs 1 (they share the data-directive code). Task 6 needs 4
+(an expansion is an input source) and 5 (`.ifblank`, and skipping
+`.macro` bodies in false conditionals). Task 9 needs 8; task 11 needs
+8, 9 and 10, and its end-to-end program uses everything. Tasks 1, 3, 4,
+7, 8 and 10 depend on nothing else in the milestone. The proposed order
+is the table's: data directives first, because they make every later
+task's tests easier to write, then symbols, input and macros, then the
+segment and linker work.
 
 ### Design questions (with recommendations)
 
@@ -855,11 +858,13 @@ include file and an uninitialized RAM segment.
 - `.asciiz`: the strings' bytes, then one 0 after the last string (as
   ca65 2.19: `.asciiz "ab","c"` is `61 62 63 00`).
 - `.res count[, fill]`: `count` a constant known when the line is read
-  (as already decided), 0 to 65536; `fill` 0 to 255, default 0.
+  (as already decided), 0 to 65536. Without `fill` (0 to 255) the space
+  is uninitialized, as in ca65 (Q6).
 - `.align n[, fill]`: `n` a constant power of two from 1 to $10000. Pads
   to a multiple of `n` from the segment's start and raises the
   segment's alignment to `n`, so the linker places it on such a
   boundary; in an `.org` region, pads to a multiple of the address.
+  Without `fill` the padding is uninitialized, as with `.res`.
 - No Motorola names (`fcb`, `fdb`, `fcc`, `rmb`): ca69 uses ca65
   syntax, and macros can supply them.
 
@@ -910,23 +915,48 @@ and in `ld69`, and doesn't fit the ld65 model. Not recommended.
   page is the one DP holds, which `.setdp` assertions check (Q8).
   Importing a direct export as absolute is fine.
 
-**Q6. `bss` segments.** `type = bss` in the config, with no change to
-the object format: an object holds a `bss` segment's bytes as it does
-any other's (ca69 can't know which segments the config will make
-`bss`). `ld69` places a `bss` segment but writes nothing for it, and an
-area's image ends at its last segment that isn't `bss`, unless
-`fill = yes`. A non-zero byte or a fixup in a `bss` segment is an
-error, since the data would be lost (ld65 only warns, and drops it).
-Objects carry `.res` space as zeros, at most 64K per segment.
-Alternative: a size with no bytes for segments made only of `.res`,
-which is a major version of the format for little gain.
+**Q6. Reserved space and `bss` segments.** Revised in review: what ca65
+and ld65 2.19 do, checked:
+
+- `.res n` without a fill value, and `.align` padding without one, are
+  stored in the object as uninitialized space (a fill fragment with no
+  data). `.res n, v` is ordinary data.
+- In a `ro` or `rw` segment, ld65 writes the memory area's `fillval`
+  for uninitialized space, not zeros. It does so even for a segment
+  made only of `.res` at the end of an area, so such a segment gives a
+  file no shorter than data would.
+- For a `bss` segment ld65 writes nothing, and it warns about (and
+  drops) any data in one.
+
+Recommended:
+
+- Objects carry uninitialized space: a segment is its size plus a list
+  of initialized runs (offset, bytes), and bytes in no run are
+  uninitialized. Fixups lie in runs. Objects stay small however much
+  `.res` there is. The format is changed in place, keeping version 1.0,
+  since it hasn't been published (decided in review).
+- `ld69` gives uninitialized bytes the area's `fillval` wherever the
+  image includes them, as ld65 does. Unlike ld65, an area's image ends
+  at its last initialized byte (unless `fill = yes`), so trailing
+  `.res` space isn't written: a segment made only of `.res`, last in
+  its area, works as a `bss` segment even without `type = bss`.
+  Milestone 4's S-record and Intel HEX files can leave out
+  uninitialized bytes anywhere.
+- `type = bss` in the config makes initialized bytes in the segment an
+  error, naming the object and segment, since they would be lost (ld65
+  warns). It changes nothing in the output: a `bss` segment has only
+  uninitialized bytes anyway.
+
+Alternative: ld65's behavior exactly, writing trailing `.res` space as
+`fillval`. Not recommended: it only makes files longer.
 
 **Q7. Assertions.**
 
 - `.assert expr, action[, "message"]` with ca65's actions: `error` and
   `warning` are checked by `ca69` when `expr` is a constant and by
   `ld69` otherwise; `lderror` and `ldwarning` always by `ld69`.
-- A new assertions section (id 6), so format 1.1. Each entry has a kind,
+- A new assertions section (id 6), with the version unchanged (Q6).
+  Each entry has a kind,
   an action (error or warning), a position, and the kind's operands:
   - kind 1: an expression that must not be 0, and a message (may be
     empty, giving "assertion failed");
@@ -939,8 +969,8 @@ which is a major version of the format for little gain.
   page. A kind that names the segment lets `ld69` use the segment's
   start, and say what went wrong: "'x' ($2105) is not in the direct
   page of DPVARS ($20xx)". Alternative: a new expression leaf for "the
-  start of segment NAME", which is a major version and useful only
-  here.
+  start of segment NAME", which would be useful only here and gives
+  only "assertion failed".
 - `od69` prints the section.
 
 **Q8. `.setdp`.** What it means is decided under "`.setdp`"; details:
@@ -983,7 +1013,9 @@ with ca65 2.19):
   decided); a symbol not yet defined is an error, not false. `.elseif`,
   `.else` and `.endif` as in ca65.
 - `.ifdef name` and `.defined(name)`: the name is defined (label,
-  constant or import) at that point in the file, as in ca65.
+  constant or import) at that point in the file, as in ca65. `.ifndef
+  name` is the opposite, as for include guards:
+  `.ifndef ACIA_H` / `ACIA_H = 1` / ... / `.endif`.
   `.ifconst expr` and `.const(expr)`: its value is a constant.
 - A conditional must end in the file it starts in; one left open is an
   error at its `.if`.
@@ -1022,9 +1054,11 @@ original. It has several modules, include files, macros, a direct-page
 segment, and data in RAM. Where lwasm gives forward references their
 largest size and ca69 relaxes them, the lwasm sources force those
 sizes, as milestone 2's tests did. Running it on the board waits for
-milestone 4's Intel HEX output. Alternative: a test program written for
-the purpose, which covers each feature but proves less. Needs your
-agreement to copy the Mk2 sources into this repository.
+milestone 4's Intel HEX output. Agreed in review: copy the Mk2 ROM
+program into this repository. MS BASIC, which the ROM includes as a
+binary (`includebin "msbasic.bin"`), isn't copied: the test's `.incbin`
+reads a small stand-in file, and the lwlink build it is compared with
+uses the same file.
 
 ## Current status
 

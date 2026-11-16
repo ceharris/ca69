@@ -128,8 +128,10 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
 - The golden-file format is implemented twice (`tools/golden.py` and
   `tests/support/golden.c`); change both together.
 - The object file format is specified in `docs/OBJECT.md` and implemented
-  in `src/common/objfile.c`; change both together. Adding a section is a
-  minor version; any other change to the format is a major version.
+  in `src/common/objfile.c`; change both together. Until the format is
+  published (the repository is private), change it in place and keep
+  version 1.0. After that, adding a section is a minor version and any
+  other change to the format is a major version.
 
 ## Reference material
 
