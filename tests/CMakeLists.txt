@@ -18,6 +18,7 @@ ca69_unit_test(test_mem)
 ca69_unit_test(test_strbuf)
 ca69_unit_test(test_strpool)
 ca69_unit_test(test_diag)
+ca69_unit_test(test_opcodes)
 ca69_unit_test(test_scanner LIBS ca69asm)
 ca69_unit_test(test_expr LIBS ca69asm)
 
