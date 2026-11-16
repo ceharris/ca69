@@ -110,6 +110,10 @@ Expr *asm_parse_expr(Asm *a);
 /* Evaluate without reporting errors. */
 EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value);
 
+/*
+ * Emit an opcode from the opcode table: one byte, or for a value above
+ * $FF, the page prefix ($10 or $11) followed by the opcode byte.
+ */
 void asm_emit_opcode(Asm *a, uint16_t op);
 
 /*
