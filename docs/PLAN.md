@@ -528,6 +528,35 @@ is incompatible, and readers reject other majors. All strings are in one
 string section and referenced by index. The spec lives in
 `docs/OBJECT.md`.
 
+Existing formats considered (asked in review of #11). Recommendation:
+invent our own, with ld65's overall structure (Q4–Q7 as written).
+
+- **lwtools (LWOBJ16).** The only one with 6809 users, so adopting it
+  would let `lwlink` and `ld69` exchange objects with `lwasm`. But it
+  can't carry what the plan needs: no source positions (linker errors
+  couldn't name `file:line`), 16-bit integers in expressions (ours are
+  32-bit), no alignment, no address sizes (so no direct-page checks), no
+  range-check kinds (an 8-bit reference just keeps the low byte), exports
+  only as plain section offsets, no assertions, and no way to extend it
+  beyond the section flag bytes. Each of those would be a ca69-only
+  extension, and then the files wouldn't be lwtools objects anyway.
+- **ca65/ld65.** Closest in content (named segments, expression trees,
+  source positions, assertions, extensible), and Q4–Q7 borrow its
+  structure. Adopting it as-is buys little: its value would be using
+  ld65/od65/ar65 on our objects, which `ld69` exists to replace. It is
+  an internal format, documented only by the cc65 source and re-versioned
+  with cc65 releases. Its address sizes and fragment kinds are the 6502's
+  (zeropage/absolute/far, little-endian values), with no counterpart for
+  big-endian words, 5-bit offsets in a postbyte, or 64K-wrapping offsets.
+- **o65.** A relocatable *executable* format for 6502 loaders: four fixed
+  segments (text, data, bss, zero) rather than named ones, relocations
+  that add a base to the stored value (no expression trees or range
+  checks), little-endian words, no source positions. A poor fit for
+  ld65-style linking.
+
+If interoperating with lwtools turns out to matter, `ld69` could later
+read LWOBJ16 as an additional input format without constraining ours.
+
 **Q5. Segment contents.** Each segment in an object is its bytes (with
 zeros where fixups go) plus a list of fixups (offset, kind, expression,
 source position), not ld65's stream of literal/expression/fill
