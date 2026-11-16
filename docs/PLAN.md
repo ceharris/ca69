@@ -222,9 +222,13 @@ get the smallest form without being forced by hand.
 - lwasm differs: since lwtools 4.14 its default (pragma `forwardrefmax`)
   gives every forward reference the largest form, as two-pass assemblers
   do. With `noforwardrefmax` it relaxes too, but doesn't always find the
-  smallest form (it sometimes gives `n,PCR` 16 bits where 8 fit), so
-  ca69's layout is checked against lwasm by forcing ca69's chosen sizes
-  in lwasm's input rather than by comparing the two layouts.
+  smallest form (it sometimes gives `n,PCR` 16 bits where 8 fit), and
+  lwasm 4.23 can emit wrong code: an unforced operand that was direct
+  while its label was below $100 stays direct after the label moves past
+  $FF, keeping only the low byte (`jsr target` with `target` at $0100
+  assembles as `jsr $00`). So ca69's layout is checked against lwasm by
+  forcing ca69's chosen sizes in lwasm's input, not by comparing the two
+  layouts.
 
 How it works (milestone 1, task 7; `asm.c`):
 
@@ -246,10 +250,15 @@ How it works (milestone 1, task 7; `asm.c`):
   settle) aren't reported; only the final values are checked.
 - Because sizes never shrink, an operand whose value moves back toward
   zero during layout can keep a larger form than its final value needs.
-  Addresses only increase as instructions grow, so distances between
-  labels and PC-relative offsets only get longer; this takes an unusual
-  expression, such as a constant minus a label. The result is always
-  correct, just not always minimal.
+  Addresses only increase as instructions grow, so a distance between
+  two points in the code only gets longer: a label relative to the
+  instruction (`label,PCR`) or a difference of labels. An operand that
+  adds a constant to such a distance can get shorter, as can a
+  PC-relative operand with a constant target: `C,PCR`, or `L+167,PCR`
+  where `L` is behind the instruction and the target is ahead of it.
+  Those can keep a 16-bit offset where 8 bits would fit. The result is
+  always correct, just not always minimal; in random tests this happened
+  in about 1 program in 200.
 - Running past $FFFF because instructions grew is reported after layout,
   at the first statement that crosses it.
 
