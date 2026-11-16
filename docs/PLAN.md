@@ -444,7 +444,7 @@ PRs #2/#3 (GitHub Actions CI).
 | 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | merged (#7) |
 | 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | merged (#8) |
 | 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | merged (#9) |
-| 7 | Relaxation of forward references (sizable fragments and the layout pass) | **in review** |
+| 7 | Relaxation of forward references (sizable fragments and the layout pass) | **in review** (#10) |
 
 Notes for resuming:
 
