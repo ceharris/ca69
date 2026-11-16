@@ -528,7 +528,31 @@ static bool memory_operand(Asm *a, const Opcode *op)
     return ok;
 }
 
-bool insn_assemble(Asm *a, const Opcode *op, const Token *mnemonic)
+/* ---- Branches ---- */
+
+/* bra target / lbra target: the offset is from the end of the instruction. */
+static bool branch(Asm *a, const Opcode *op)
+{
+    if (at_end_of_line(a)) {
+        diag_error(&asm_cur(a)->pos, "'%s' needs a target address", op->name);
+        return false;
+    }
+    ForceSpec force = parse_force(a);
+    if (force.force != FORCE_NONE) {
+        diag_error(&force.pos, "'%s' can't be used on a branch target; short and long branches "
+                               "are separate instructions ('bra' and 'lbra')", force.spelling);
+        return false;
+    }
+    SrcPos epos = asm_cur(a)->pos;
+    Expr *e = asm_parse_expr(a);
+    if (!e)
+        return false;
+    asm_emit_opcode(a, op->base);
+    asm_emit_operand(a, op->kind == OPND_REL8 ? OSIZE_REL8 : OSIZE_REL16, e, &epos);
+    return true;
+}
+
+bool insn_assemble(Asm *a, const Opcode *op)
 {
     switch (op->kind) {
     case OPND_NONE:
@@ -542,10 +566,10 @@ bool insn_assemble(Asm *a, const Opcode *op, const Token *mnemonic)
         return memory_operand(a, op);
     case OPND_REL8:
     case OPND_REL16:
-        return not_supported_yet(&mnemonic->pos, "relative branching");
+        return branch(a, op);
     case OPND_REG_PAIR:
     case OPND_REG_LIST:
-        return not_supported_yet(&mnemonic->pos, "a register operand");
+        return not_supported_yet(&asm_cur(a)->pos, "a register operand");
     }
     return false;
 }
