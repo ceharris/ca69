@@ -1187,6 +1187,16 @@ is split.
 
 Notes for resuming:
 
+- Task 9 starts from: objects already carry address sizes (`addrsize`
+  in `ObjSegment`, `ObjImport` and `ObjExport`, `src/common/objfile.h`;
+  `od69` prints them), but `ld69` (`src/ld69/link.c`) doesn't read them
+  yet. The decisions for it are in "Direct page segments" (the
+  paragraphs on `ld69`): direct when the objects say so, disagreement
+  is an error naming both object files, a page-crossing direct segment
+  is an error at placement, and a direct import resolved by an absolute
+  export is a warning at the import (as in ld65; check its wording with
+  ld65 2.19). `tests/link/direct-*.s` is a working two-module direct
+  example to extend.
 - `ca69 file` assembles relocatable code and writes `file.o` (or `-o
   name`); `od69 file.o` prints it. `--dump-code` shows each statement's
   segment, address (an offset outside `.org`) and bytes instead, with

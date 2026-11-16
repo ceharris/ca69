@@ -52,6 +52,15 @@ Claude's per-machine memory directory:
 - CI (`.github/workflows/ci.yml`) builds with `-DCA69_WERROR=ON` and runs
   ctest on Linux (GCC, Clang, Clang with ASan/UBSan), macOS (Clang), and
   Windows (MSVC). It must pass before a PR is merged.
+- To wait for CI, run `gh pr checks <n> --watch` in the background, then
+  `gh pr checks <n>` for the result.
+- ca69 follows ca65 (and ld69 follows ld65) unless `docs/PLAN.md` says
+  otherwise. Check behavior against ca65 2.19 before implementing a
+  feature (see "Reference material"). Where ca65 and the plan disagree,
+  or ca65 does something the plan doesn't cover and a reasonable person
+  could choose either way, ask the user; record the answer and the ca65
+  behavior in `docs/PLAN.md`. So far the user has chosen to follow ca65
+  except for `.org` (per segment, not ca65's global default).
 - A CI job cancelled after ~15 minutes with no steps run (seen on macOS)
   means no runner picked it up, not a test failure: rerun it with
   `gh run rerun <run-id> --failed`.
@@ -147,3 +156,19 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
 - lwtools 4.23 (`lwasm`/`lwlink`) may be present at `../lwtools-4.23`. Use it
   only as a reference and to regenerate golden test files; the build and the
   regular test suite must not depend on it.
+- cc65 2.19 (`ca65`, `ld65`, `od65`) is installed in `/usr/local/bin` on
+  the main workstation; it is the reference for ca65 syntax and behavior.
+  Probe it with small files in the session scratchpad: `ca65 -l x.lst x.s`
+  shows addresses and bytes (`r` marks relocatable addresses, `rr`
+  linker-filled bytes), and `od65 --dump-segments --dump-imports
+  --dump-exports x.o` shows address sizes. ca65 assembles 6502 code, so
+  use 6502 instructions (`lda`, `nop`), and don't name symbols or macro
+  parameters `a`, `x` or `y`: they are 6502 register names, and the probe
+  fails with misleading errors.
+- Link-test images in `tests/link/*.bin` are checked byte for byte
+  against lwasm (`lwasm --format=raw`), with the same program written at
+  fixed addresses: imported or placed symbols become `equ`s at their
+  linked addresses. Known differences to allow for: `*` in a data list
+  is the statement's address in lwasm but each value's own in ca69; code
+  assembled with `.org` for another address is assembled separately at
+  that `org` and brought in with `includebin`.
