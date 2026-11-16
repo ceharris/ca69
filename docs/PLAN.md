@@ -163,6 +163,26 @@ get the smallest form without being forced by hand.
     constant while parsing may not, as in ca65.
   - Listings are produced after layout.
   - Object files contain final sizes; the linker does no relaxation.
+- **Interim (milestone 1, PRs 3–6):** until relaxation exists, sizes are
+  decided when an instruction is read: an unforced memory operand uses
+  direct addressing if its value is already known and in the assumed
+  direct page, and extended addressing otherwise (including every forward
+  reference). Forward references are patched once the source has been read.
+
+### Statements and operand values
+
+- A line is `[label:] [mnemonic [operand]]` or `name = expression`
+  (`:=` is accepted too). As in ca65, an identifier at the start of a line
+  that is a mnemonic is always an instruction, so mnemonics can't be used
+  as label names. Mnemonics are case-insensitive; symbol names are not.
+- A `=` constant whose expression refers to symbols defined later keeps
+  the expression and is evaluated when first needed; circular definitions
+  are errors. `*` in it means the address of the defining statement.
+- Operand ranges: 8-bit operands (immediate bytes) accept -128 to 255;
+  16-bit operands (immediate words, addresses) accept -32768 to 65535.
+  lwasm doesn't check 16-bit values; ca69 reports them as errors.
+- Inherent instructions with an operand are errors (lwasm treats the
+  operand as a comment).
 
 ### Expressions
 
@@ -323,7 +343,7 @@ to load and run.
 
 ## Current status
 
-*Updated 2026-11-15. Update this section whenever a PR merges.*
+*Updated 2026-11-16. Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -334,19 +354,29 @@ PRs #2/#3 (GitHub Actions CI).
 |---|---|---|
 | 1 | Scanner (`scanner`, `--dump-tokens`) | merged (#4) |
 | 2 | Token reader, expression parser and evaluator (`tokreader`, `expr`, `exprparse`) | merged (#5) |
-| 3 | Opcode tables; a statement parser reading `label: mnemonic operand`; 6809 inherent, immediate, direct and extended modes; first golden-file comparisons with lwasm | **next** |
-| 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | planned |
+| 3 | Opcode tables; a statement parser reading `label: mnemonic operand`; 6809 inherent, immediate, direct and extended modes; first golden-file comparisons with lwasm | **in review** (branch `m1-basic-modes`) |
+| 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | next |
 | 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | planned |
 | 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | planned |
 | 7 | Relaxation of forward references (sizable fragments and the layout pass) | planned |
 
 Notes for resuming:
 
-- The symbol table doesn't exist yet. `ExprParser.ref_symbol` and
-  `ExprEnv.symbol_value` are callbacks, so PR 3 can add a minimal symbol
-  table (labels and `=` constants in one scope) behind them.
-- `ca69` doesn't assemble yet: `ca69 file` reports "assembly is not
-  implemented yet". `--dump-tokens` works.
+- `ca69 file` assembles at origin 0 into a byte buffer and writes no
+  output yet (the object format is milestone 2); `--dump-code` shows the
+  bytes. There are no directives yet: CPU, origin and direct page are
+  `AsmOptions` fields, which the golden tests set from `@cpu`, `@org` and
+  `@setdp`.
+- The opcode table (`src/common/opcodes.c`) has every 6809 instruction
+  with all its opcodes, including indexed, branch and register forms;
+  `insn.c` reports "not supported yet" for those operands. PR 4 adds
+  indexed operand parsing where `memory_operand` currently stops at `,`
+  or `[`, and enables the force kinds `FORCE_B5`/`B8`/`B16` there.
+- The symbol table has one global scope; scoped names, cheap locals and
+  unnamed labels report "not supported yet" (milestone 3).
+- `test_encoding` compares ca69 with the golden files in
+  `CA69_ENCODING_FILES`; add each new golden file there. `smoke.gold`
+  stays out until branches, indexed modes and 6309 are supported.
 
 ## Open questions
 

@@ -68,18 +68,24 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
 
 - `src/common/` — shared library (`ca69common`): allocation helpers (`mem`),
   string buffer (`strbuf`), string interning (`strpool`), source positions and
-  file table (`srcpos`), diagnostics (`diag`), file reading (`fileio`).
+  file table (`srcpos`), diagnostics (`diag`), file reading (`fileio`),
+  the 6809/6309 opcode table (`opcodes`).
 - `src/ca69/` — the assembler. Everything but `main.c` is in the `ca69asm`
   library so unit tests can link it: `scanner` (tokens), `tokreader` (token
   stream with lookahead), `expr` (expression trees and evaluation),
-  `exprparse` (expression parser).
-  `ca69 --dump-tokens file` prints the token stream for debugging.
+  `exprparse` (expression parser), `symtab` (symbol table), `asm`
+  (statements, output buffer, fixups), `insn` (instruction operands and
+  encoding).
+  `ca69 --dump-tokens file` prints the token stream and
+  `ca69 --dump-code file` the address and bytes of each statement.
 - `src/ld69/` — the linker executable.
 - `tests/support/` — unit-test macros (`test.h`) and the golden-file reader.
 - `tests/unit/` — one executable per `test_*.c`, registered in
   `tests/CMakeLists.txt` with `ca69_unit_test(name [LIBS ...] [ARGS ...])`.
 - `tests/data/` — input files for command-line tests.
 - `tests/golden/` — golden instruction-encoding files; format in its README.
+  `test_encoding` compares ca69 with the files listed in
+  `CA69_ENCODING_FILES` (`tests/CMakeLists.txt`).
 - `tools/golden.py` — developer tool that generates/checks golden files.
 
 ## Conventions
