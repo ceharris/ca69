@@ -764,7 +764,7 @@ to load and run.
 |---|-----------|-----------|
 | 0 | Skeleton: CMake project, common library, diagnostics, test harness, golden-file generator | `ctest` runs a trivial test (**done**) |
 | 1 | Scanner, expressions, full 6809/6309 instruction encoder (split into tasks; see "Current status") | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand (**done**) |
-| 2 | Relocatable segments, `.segment`, `.import`/`.export`; object format, `od69`, minimal `ld69` (config parsing, raw binary output) | Two modules assemble, link, and produce a correct image |
+| 2 | Relocatable segments, `.segment`, `.import`/`.export`; object format, `od69`, minimal `ld69` (config parsing, raw binary output) | Two modules assemble, link, and produce a correct image (**done**) |
 | 3 | Core ca65 features: segment attributes and direct segments, `.importdp`/`.exportdp`/`.globaldp`/`.global`, `.org`, data directives, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, `.setdp`, `.assert` | Real programs build |
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator |
 | 5 | Later: `ar69` and library search; `.proc`/`.scope`, `.struct`/`.union`, `.enum`, `.repeat`, `.define`, string functions; debug info | — |
@@ -788,7 +788,7 @@ PRs #2/#3 (GitHub Actions CI).
 | 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | merged (#9) |
 | 7 | Relaxation of forward references (sizable fragments and the layout pass) | merged (#10) |
 
-**Milestone 2 — in progress.** Planned in #11 as these tasks (decisions
+**Milestone 2 — done.** Planned in #11 and done as these tasks (decisions
 under "Segments and relocatable values", "Object file format", "Linker"
 and "Command lines"):
 
@@ -800,39 +800,78 @@ and "Command lines"):
 | 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | merged (#15) |
 | 5 | `ld69` config parser: ld65 config syntax, `MEMORY` and `SEGMENTS` with the milestone 2 subset, errors with `file:line:col`. Unit tests. | merged (#16) |
 | 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | merged (#17) |
-| 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | in review |
+| 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | merged (#18) |
 
-Task 2 needs 1; 3 needs 1 (the tree gains segment leaves); 4 needs 2
-and 3; 6 needs 4 and 5; 7 needs 6. Task 5 depends on nothing and can be
-done at any point before 6.
+**Milestone 3 — next.** Not yet split into tasks; see "Drafting
+milestone 3" below.
 
 Notes for resuming:
 
 - `ca69 file` assembles relocatable code and writes `file.o` (or `-o
   name`); `od69 file.o` prints it. `--dump-code` shows each statement's
   segment, offset and bytes instead, with `..` for bytes the linker
-  fills in. The only directives are
-  `.segment`, `.import` and `.export`: CPU, an absolute origin for
-  `CODE` and the direct page are `AsmOptions` fields; the golden tests
-  and most unit tests use absolute code, set from `@cpu`, `@org` and
-  `@setdp`.
+  fills in. The only directives are `.segment`, `.import` and
+  `.export`: CPU, an absolute origin for `CODE` and the direct page are
+  `AsmOptions` fields; the golden tests and most unit tests use absolute
+  code, set from `@cpu`, `@org` and `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the
   golden files agree with lwasm everywhere (no `=!` overrides were
   needed). Forward references are relaxed (milestone 1, task 7): see
   "Instruction sizing and forward references".
 - `ld69 -C config [-o file] file.o...` links objects into raw binary
   images (`src/ld69/link.c`), resolving imports against other objects'
-  exports and the `define = yes` symbols.
-- **Next: milestone 3**, once task 7 is merged and milestone 2 is done.
-  Split it into tasks first, as was done for milestone 2 in #11.
+  exports and the `define = yes` symbols. The end-to-end images in
+  `tests/link/` are identical to lwasm's output for the same programs
+  at fixed addresses.
 - Command-line tests that compare output use `ca69_output_test` in
   `tests/CMakeLists.txt` (`tests/run_and_compare.cmake`); link tests
   use `ld69_link_test`, which runs in `build/tests/link` on copies of
   `tests/link/` and compares images with `cmake -E compare_files`.
-- The symbol table has one global scope; scoped names, cheap locals and
-  unnamed labels report "not supported yet" (milestone 3).
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
+
+**Next: draft milestone 3's work breakdown** as a PR that changes only
+this file, as #11 did for milestone 2: tasks sized for review, their
+order and dependencies, and numbered questions for the user on the
+decisions below that `PLAN.md` hasn't settled. Then do the tasks, one
+PR each.
+
+Drafting milestone 3. Its scope is the milestone table's row 3. What
+the earlier milestones left for it, and what exists to build on:
+
+- **Data directives.** None exist yet (`.byte`, `.word`, `.res`, ...),
+  so test programs are made of instructions; real programs need them
+  first. The fixup kinds they need (`BYTE`, `WORD`, `LONG`) exist.
+- **Direct segments and address sizes.** `.segment "NAME": direct`,
+  `.importdp`/`.exportdp`/`.globaldp` and `.global` (see "Direct page
+  segments"). The object format already has an address-size field on
+  segments, imports and exports, always written as absolute; ld69's
+  config rejects segment `type = bss` as "not supported yet" and has no
+  direct type yet. The linker's rule that a direct segment doesn't cross
+  a 256-byte page, and a page check for `DIRECT` fixups (now any
+  address 0 to 65535 is accepted), come with it.
+- **`.setdp` and `.assert`.** `.setdp` becomes linker assertions for
+  link-time values (see "`.setdp`"; `AsmOptions.setdp`/`dp_page` exist
+  for constant values). Assertions need a new object file section: a
+  minor version of the format (`docs/OBJECT.md`, "change OBJECT.md and
+  objfile.c together").
+- **`.org`.** `ca69` can't write absolute code to an object file yet
+  ("absolute code can't be written to an object file yet",
+  `objout.c`); a segment's reserved flags could mark it absolute, which
+  is a format change to decide.
+- **`.export name = expr`.** Exports of equates already work
+  (`back = start + 3`); the one-line form doesn't.
+- **Symbols.** One global scope. Cheap locals (`@name`) and unnamed
+  labels (`:`, `:+`, `:-`) report "not supported yet"; the scanner and
+  parser already recognize their syntax.
+- **Conditionals and macros** (`.if` family, simple `.macro`): the
+  plan is a layer between the token reader and the parser that replays
+  stored token streams (see "Architecture").
+- **The `<`/`>` mode directive**: `AsmOptions.lt_gt_bytes` exists; no
+  directive sets it.
+- **Sizes.** Milestone 2's tasks ran over their estimates (about 450 to
+  950 lines of non-test source each, against "a few hundred"): estimate
+  more generously, or split more finely.
 
 ## Open questions
 
