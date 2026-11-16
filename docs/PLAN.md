@@ -417,8 +417,8 @@ PRs #2/#3 (GitHub Actions CI).
 | 3 | Opcode tables; a statement parser reading `label: mnemonic operand`; 6809 inherent, immediate, direct and extended modes; first golden-file comparisons with lwasm | merged (#6) |
 | 4 | Indexed addressing: all postbyte forms, size-forcing operators and prefixes (`<<` `<` `>`, `dp:` `ext:` `b5:` `b8:` `b16:`), the zero-offset rule. The highest-risk area; review by hand against the datasheets | merged (#7) |
 | 5 | Relative branches; register-list and register-pair instructions (`pshs`/`puls`, `tfr`/`exg`) | merged (#8) |
-| 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | **in review** (#9) |
-| 7 | Relaxation of forward references (sizable fragments and the layout pass) | next |
+| 6 | 6309 extensions: W/E/F/Q registers, `tfm`, bit operations, `ldq`, extra register codes | merged (#9) |
+| 7 | Relaxation of forward references (sizable fragments and the layout pass) | **next** |
 
 Notes for resuming:
 
