@@ -5,8 +5,8 @@ decisions behind it are in `PLAN.md` ("Object file format"); this file is
 the specification. `src/common/objfile.c` implements it.
 
 An object file holds the code of one assembled source file: its segments
-(bytes, plus fixups for the values the linker fills in), the symbols it
-imports, and the symbols it exports.
+(bytes, some of which may be uninitialized, plus fixups for the values
+the linker fills in), the symbols it imports, and the symbols it exports.
 
 ## Conventions
 
@@ -86,8 +86,22 @@ A count, then for each segment, numbered from 0:
 | `u16` | reserved: 0 |
 | `u32` | alignment: a power of two, at least 1 |
 | `u32` | size in bytes, at most 65536 |
-| `size` bytes | contents; bytes that fixups fill in are 0 |
+| count | runs of initialized bytes, then each run as below |
 | count | fixups, then each fixup as below |
+
+A run gives the contents of part of the segment:
+
+| Type | Contents |
+|---|---|
+| `u32` | offset of its first byte in the segment |
+| `u32` | length: at least 1 |
+| `length` bytes | contents; bytes that fixups fill in are 0 |
+
+Runs lie within the segment, in order of offset, without overlapping (a
+run may start where the previous one ends). Bytes in no run are
+uninitialized (`.res` and `.align` without a fill value): the linker
+gives them its memory area's fill value, and a segment made only of
+them takes no space in the file however large it is.
 
 A fixup is a value the linker computes and stores in the segment:
 
@@ -98,7 +112,7 @@ A fixup is a value the linker computes and stores in the segment:
 | position | where the operand is in the source |
 | expression | its value (below) |
 
-The value must lie within the segment: `offset + width <= size`.
+The value must lie within one run of initialized bytes.
 
 | Kind | Name | Width | Stores | Accepts |
 |---|---|---|---|---|

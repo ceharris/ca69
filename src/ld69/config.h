@@ -48,7 +48,8 @@ typedef struct CfgSegment {
     StrId name;
     SrcPos pos;
     size_t load;       /* index into Config.mems */
-    bool writable;     /* type = rw; default ro */
+    bool writable;     /* type = rw or bss; default ro */
+    bool bss;          /* type = bss: no initialized bytes */
     uint32_t align;    /* a power of two; default 1 */
     bool has_start;
     uint32_t start;    /* has_start: a fixed address, 0 to $FFFF */

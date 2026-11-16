@@ -79,7 +79,10 @@ static char *object_name(const char *path)
     return sb_detach(&sb);
 }
 
-/* Print "line: segment offset bytes" per statement, ".." for bytes the linker fills in. */
+/*
+ * Print "line: segment offset bytes" per statement, ".." for bytes the
+ * linker fills in; "(N bytes uninitialized)" for reserved space.
+ */
 static void dump_code(Asm *a)
 {
     StrBuf line = STRBUF_INIT;
@@ -89,6 +92,12 @@ static void dump_code(Asm *a)
         sb_clear(&line);
         sb_printf(&line, "%lu: %s %04X", (unsigned long)st->pos.line,
                   strpool_str(&a->pool, sg->name), (unsigned)st->addr);
+        if (st->len && !asm_initialized_byte(a, st->seg, st->offset)) {
+            sb_printf(&line, " (%lu byte%s uninitialized)", (unsigned long)st->len,
+                      st->len == 1 ? "" : "s");
+            puts(sb_cstr(&line));
+            continue;
+        }
         for (size_t j = 0; j < st->len; j++) {
             if (asm_linked_byte(a, st->seg, st->offset + j))
                 sb_append(&line, " ..");

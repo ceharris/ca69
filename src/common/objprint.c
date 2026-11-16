@@ -41,11 +41,22 @@ void obj_print(StrBuf *out, const ObjFile *obj)
         const ObjSegment *s = &obj->segs[i];
         sb_printf(out, "segment %s: %s, align %lu, %lu bytes\n", strpool_str(&obj->pool, s->name),
                   addrsize_name(s->addrsize), (unsigned long)s->align, (unsigned long)s->size);
-        for (uint32_t off = 0; off < s->size; off += 16) {
-            sb_printf(out, "  %04lX:", (unsigned long)off);
-            for (uint32_t j = off; j < s->size && j < off + 16; j++)
-                sb_printf(out, " %02x", s->data[j]);
-            sb_appendc(out, '\n');
+        uint32_t pos = 0; /* the end of the bytes printed so far */
+        for (size_t r = 0; r <= s->nruns; r++) {
+            uint32_t start = r < s->nruns ? s->runs[r].offset : s->size;
+            if (start > pos)
+                sb_printf(out, "  %04lX-%04lX: uninitialized\n", (unsigned long)pos,
+                          (unsigned long)(start - 1));
+            if (r == s->nruns)
+                break;
+            uint32_t end = start + s->runs[r].len;
+            for (uint32_t off = start; off < end; off += 16) {
+                sb_printf(out, "  %04lX:", (unsigned long)off);
+                for (uint32_t j = off; j < end && j < off + 16; j++)
+                    sb_printf(out, " %02x", s->data[j]);
+                sb_appendc(out, '\n');
+            }
+            pos = end;
         }
         for (size_t j = 0; j < s->nfixups; j++) {
             const ObjFixup *f = &s->fixups[j];

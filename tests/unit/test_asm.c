@@ -32,14 +32,19 @@ static void capture_sink(const Diag *d, void *ctx)
     }
 }
 
-/* Append a segment's code as "86 12 ...", with ".." for bytes the linker fills in. */
+/*
+ * Append a segment's code as "86 12 ...", with ".." for bytes the linker
+ * fills in and, after layout, "--" for uninitialized ones.
+ */
 static void append_code(StrBuf *sb, const Asm *a, size_t seg)
 {
     const AsmSegment *sg = &a->segs[seg];
     for (size_t i = 0; i < sg->ncode; i++) {
         if (i)
             sb_appendc(sb, ' ');
-        if (asm_linked_byte(a, seg, i))
+        if (a->laid_out && !asm_initialized_byte(a, seg, i))
+            sb_append(sb, "--");
+        else if (asm_linked_byte(a, seg, i))
             sb_append(sb, "..");
         else
             sb_printf(sb, "%02x", sg->code[i]);
@@ -1105,6 +1110,122 @@ static void test_data(void)
     asm_free(&a);
 }
 
+static void test_reserve(void)
+{
+    CHECK_ASM(".res 3", "-- -- --");
+    CHECK_ASM(".RES 1+1, 'a'", "61 61");
+    CHECK_ASM("nop\n.res 2\nnop", "12 -- -- 12");
+    CHECK_ASM(".res 0\nnop", "12");
+    CHECK_ASM(".res 2\nl: .word l, *", "-- -- 00 02 00 04");
+    CHECK_ASM("l: .res 2\n.word l, e\ne:", "-- -- 00 00 00 06");
+    /* After an instruction that layout sizes. */
+    CHECK_ASM("lda fwd\n.res 2\nl: .word l\nfwd = $1234", "b6 12 34 -- -- 00 05");
+    CHECK_ASM("lda fwd\n.res 2\nl: .word l\nfwd = $12", "96 12 -- -- 00 04");
+
+    CHECK_ASM(".res -1", "error: the count must be from 0 to 65536, not -1");
+    CHECK_ASM(".res 65537", "error: the count must be from 0 to 65536, not 65537");
+    CHECK_ASM(".res fwd\nfwd = 1", "error: the count must be a constant known at this point");
+    CHECK_ASM(".res 1, 256", "error: the fill value must be from 0 to 255, not 256");
+    CHECK_ASM(".res 1, -1", "error: the fill value must be from 0 to 255, not -1");
+    CHECK_ASM(".res 1, fwd\nfwd = 1",
+              "error: the fill value must be a constant known at this point");
+    CHECK_ASM(".res", "error: expected expression, found end of line");
+    CHECK_ASM(".res 1,", "error: expected expression, found end of line");
+    CHECK_ASM(".res 1, 2, 3", "error: expected end of line");
+
+    AsmOptions o = defaults();
+    o.org = 0xFFFE;
+    CHECK_ASM_OPT(".res 2", &o, "-- --");
+    CHECK_ASM_OPT(".res 3", &o, "error: code extends past address $FFFF");
+    CHECK_ASM_OPT(".res 3, 0", &o, "error: code extends past address $FFFF");
+    CHECK_INT_EQ(errors, 1);
+    CHECK_ASM_OPT("lda fwd\n.res 1\nfwd = $1234", &o, "error: code extends past address $FFFF");
+    CHECK_INT_EQ(first_error_pos.line, 2);
+
+    AsmOptions r;
+    asm_default_options(&r);
+    CHECK_ASM_OPT(".res 4\n.word *", &r, "-- -- -- -- .. ..");
+    CHECK_PREFIX(xstrdup("nop\n.res 65535"), &r, "12 -- --");
+    CHECK_ASM_OPT("nop\n.res 65536", &r, "error: segment 'CODE' is larger than 64K");
+
+    /* The statement covers the space; the runs, the rest. */
+    Asm a;
+    asm_init(&a, &r);
+    const char *text = "nop\n.res 3\nnop\nnop\n.res 1\n.res 2\n";
+    CHECK(asm_assemble(&a, "<test>", text, strlen(text)));
+    CHECK_INT_EQ(a.nstmts, 6);
+    CHECK_INT_EQ(a.stmts[1].offset, 1);
+    CHECK_INT_EQ(a.stmts[1].len, 3);
+    CHECK_INT_EQ(a.segs[0].ncode, 9);
+    CHECK_INT_EQ(a.segs[0].nruns, 2);
+    CHECK_INT_EQ(a.segs[0].runs[0].offset, 0);
+    CHECK_INT_EQ(a.segs[0].runs[0].len, 1);
+    CHECK_INT_EQ(a.segs[0].runs[1].offset, 4);
+    CHECK_INT_EQ(a.segs[0].runs[1].len, 2);
+    asm_free(&a);
+}
+
+static void test_align(void)
+{
+    CHECK_ASM("nop\n.align 4\nnop", "12 -- -- -- 12");
+    CHECK_ASM("nop\n.ALIGN 4, $ff\nnop", "12 ff ff ff 12");
+    CHECK_ASM(".align 4\nnop", "12");
+    CHECK_ASM("nop\n.align 1", "12");
+    CHECK_ASM("nop\n.align 2\nl: .word l", "12 -- 00 02");
+    AsmOptions o = defaults();
+    o.org = 0x1001; /* absolute: from address 0 */
+    CHECK_ASM_OPT(".align 4\nnop", &o, "-- -- -- 12");
+
+    /*
+     * After an instruction that layout sizes, layout works the padding out
+     * (here it shrinks as the instruction grows).
+     */
+    CHECK_ASM("lda fwd\n.align 4\nl: .word l\nfwd = $1234", "b6 12 34 -- 00 04");
+    CHECK_ASM("lda fwd\n.align 4\nl: .word l\nfwd = $12", "96 12 -- -- 00 04");
+    CHECK_ASM("lda fwd\n.align 4, 0\nnop\nfwd = $12", "96 12 00 00 12");
+    CHECK_ASM("lda fwd\n.align 2\n.align 4\nnop\nfwd = $1234", "b6 12 34 -- 12");
+    /* Instructions that layout sizes see the padding. */
+    o.org = 0;
+    CHECK_PREFIX(xstrdup("leax t,pcr\n.align 128\nt: nop"), &o, "30 8c 7d --");
+    CHECK_PREFIX(xstrdup("leax t,pcr\n.align 256\nt: nop"), &o, "30 8d 00 fc --");
+    CHECK_PREFIX(xstrdup("leax t,pcr\nlda fwd\n.align 128\nt: nop\nfwd = $1234"), &o,
+                 "30 8c 7d b6 12 34 --");
+
+    CHECK_ASM(".align 3", "error: the alignment must be a power of two from 1 to $10000, not 3");
+    CHECK_ASM(".align 0", "error: the alignment must be a power of two from 1 to $10000, not 0");
+    CHECK_ASM(".align $20000",
+              "error: the alignment must be a power of two from 1 to $10000, not 131072");
+    CHECK_ASM(".align fwd\nfwd = 4", "error: the alignment must be a constant known at this point");
+    CHECK_ASM(".align 2, 256", "error: the fill value must be from 0 to 255, not 256");
+
+    /* The segment's alignment is the largest. */
+    AsmOptions r;
+    asm_default_options(&r);
+    Asm a;
+    asm_init(&a, &r);
+    const char *text = ".align 16\n.align $10000\n.align 2\n"
+                       ".segment \"DATA\"\nnop\n.align 8, 1\nnop\n.align 4\n"
+                       ".segment \"BSS\"\n";
+    CHECK(asm_assemble(&a, "<test>", text, strlen(text)));
+    CHECK_INT_EQ(a.segs[0].align, 0x10000);
+    CHECK_INT_EQ(a.segs[0].ncode, 0);
+    CHECK_INT_EQ(a.segs[1].align, 8);
+    CHECK_INT_EQ(a.segs[1].ncode, 12);
+    CHECK_INT_EQ(a.segs[1].nruns, 1); /* filled padding joins the code around it */
+    CHECK_INT_EQ(a.segs[1].runs[0].len, 9);
+    CHECK_INT_EQ(a.segs[2].align, 1);
+    asm_free(&a);
+
+    /* A statement's length is its padding. */
+    asm_init(&a, &r);
+    text = "lda fwd\n.align 8\nfwd = $1234\n";
+    CHECK(asm_assemble(&a, "<test>", text, strlen(text)));
+    CHECK_INT_EQ(a.nstmts, 2);
+    CHECK_INT_EQ(a.stmts[1].offset, 3);
+    CHECK_INT_EQ(a.stmts[1].len, 5);
+    asm_free(&a);
+}
+
 int main(void)
 {
     diag_set_program("test_asm");
@@ -1136,6 +1257,8 @@ int main(void)
     RUN_TEST(test_segments);
     RUN_TEST(test_imports_and_exports);
     RUN_TEST(test_data);
+    RUN_TEST(test_reserve);
+    RUN_TEST(test_align);
     free(first_error);
     free(first_warning);
     return test_finish();

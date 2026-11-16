@@ -25,6 +25,12 @@
  * source has been read, a layout pass enlarges it until its operand fits
  * (relaxation; see docs/PLAN.md). Operands whose size is decided but whose
  * value isn't known yet are recorded as fixups and filled in after layout.
+ * Alignment padding whose address isn't known when it is read is a
+ * fragment too, whose length layout works out.
+ *
+ * Bytes reserved without a value (`.res` and `.align` without a fill
+ * value) are uninitialized: after layout, each segment lists its runs of
+ * initialized bytes.
  */
 
 #include <stdbool.h>
@@ -118,20 +124,34 @@ typedef struct Sizable {
     SrcPos pos;
 } Sizable;
 
-/*
- * A piece of a segment: bytes of a fixed size, or one sizable
- * instruction. The bytes of a fixed fragment are in the segment's code as
- * they are assembled; a sizable instruction's are added once layout has
- * chosen its form.
- */
+typedef enum FragKind {
+    FRAG_CODE,    /* bytes of a fixed size, in the segment's code as they
+                     are assembled */
+    FRAG_SIZABLE, /* one sizable instruction, whose bytes are added once
+                     layout has chosen its form */
+    FRAG_SPACE,   /* `len` uninitialized bytes */
+    FRAG_ALIGN    /* padding to a multiple of `align`, whose length layout
+                     works out; its bytes are added after layout */
+} FragKind;
+
+/* A piece of a segment. */
 typedef struct Frag {
+    FragKind kind;
     size_t offset;  /* of its bytes in the segment's code */
     size_t len;     /* its length (a sizable instruction's current form) */
     uint32_t addr;  /* address of its first byte (an offset in relocatable
                        code), set by layout */
-    bool sizable;
-    Sizable sz;     /* if sizable */
+    Sizable sz;     /* FRAG_SIZABLE */
+    uint32_t align; /* FRAG_ALIGN: a power of two */
+    int fill;       /* FRAG_ALIGN: the padding's value, or -1 for
+                       uninitialized padding */
 } Frag;
+
+/* `len` initialized bytes of a segment's code, from `offset`. */
+typedef struct AsmRun {
+    size_t offset;
+    size_t len;
+} AsmRun;
 
 /*
  * A segment. Until layout its code is in assembly order, fragment after
@@ -153,11 +173,17 @@ typedef struct AsmSegment {
     size_t nfixups;
     size_t fixups_cap;
     size_t cur_frag;  /* the fragment bytes are added to */
-    size_t nsizable;  /* sizable fragments so far */
+    size_t nvariable; /* fragments so far whose length layout works out
+                         (FRAG_SIZABLE, FRAG_ALIGN) */
     uint32_t pc;      /* address of the next byte, if addresses are known;
                          otherwise with each sizable instruction's smallest
-                         form */
+                         form and no alignment padding */
     bool overflowed;  /* "past $FFFF" has been reported */
+    uint32_t align;   /* a power of two: the largest .align, or 1 */
+    AsmRun *runs;     /* after layout: its initialized bytes, in order,
+                         neither overlapping nor adjacent */
+    size_t nruns;
+    size_t runs_cap;
 } AsmSegment;
 
 typedef struct Asm {
@@ -200,6 +226,13 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len);
  */
 bool asm_linked_byte(const Asm *a, size_t seg, size_t offset);
 
+/*
+ * After asm_assemble: whether the byte at `offset` in segment `seg`'s
+ * code is initialized (not reserved by `.res` or `.align` without a fill
+ * value).
+ */
+bool asm_initialized_byte(const Asm *a, size_t seg, size_t offset);
+
 /* ---- For directives (directive.c) ---- */
 
 /*
@@ -214,6 +247,20 @@ void asm_switch_segment(Asm *a, StrId name);
  * value it is in (as in ca65).
  */
 void asm_mark_pc(Asm *a);
+
+/*
+ * Reserve `count` bytes (at most 65536): with the value `fill` (0 to
+ * 255), or uninitialized if `fill` is -1. `pos` is where an error about
+ * the space goes.
+ */
+void asm_reserve(Asm *a, uint32_t count, int fill, const SrcPos *pos);
+
+/*
+ * Pad to a multiple of `align` (a power of two, at most $10000) from the
+ * segment's start (in absolute code, from address 0), with `fill` as for
+ * asm_reserve, and make the segment's alignment at least `align`.
+ */
+void asm_align(Asm *a, uint32_t align, int fill, const SrcPos *pos);
 
 /* ---- For the instruction encoder (insn.c) ---- */
 

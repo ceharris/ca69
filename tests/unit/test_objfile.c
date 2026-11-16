@@ -66,6 +66,12 @@ static void build_sample(ObjFile *obj)
     static const uint8_t data[] = { 1, 2, 3 };
     size_t ds = obj_add_segment(obj, "DATA", OBJ_ADDR_DIRECT, 256, data, sizeof data);
     obj_add_segment(obj, "EMPTY", OBJ_ADDR_ABSOLUTE, 1, NULL, 0);
+    /* Initialized bytes at 4-6 (two runs that join) and 32-34. */
+    size_t vs = obj_add_segment(obj, "VARS", OBJ_ADDR_ABSOLUTE, 4, NULL, 40);
+    obj_add_run(obj, vs, 4, data, 2);
+    obj_add_run(obj, vs, 6, data, 1);
+    obj_add_run(obj, vs, 32, data, 3);
+    obj_add_fixup(obj, vs, 33, OBJ_FIX_WORD, expr_segment(a1, (uint32_t)vs), &a1);
 
     obj_add_fixup(obj, cs, 1, OBJ_FIX_WORD, expr_symbol(a5, (uint32_t)putc_), &a5);
     obj_add_fixup(obj, cs, 4, OBJ_FIX_SBYTE,
@@ -125,6 +131,11 @@ static void check_same(const ObjFile *x, const ObjFile *y)
         CHECK_INT_EQ(a->align, b->align);
         CHECK_INT_EQ(a->size, b->size);
         CHECK(a->size == b->size && memcmp(a->data, b->data, a->size) == 0);
+        CHECK_INT_EQ(a->nruns, b->nruns);
+        for (size_t j = 0; j < a->nruns && j < b->nruns; j++) {
+            CHECK_INT_EQ(a->runs[j].offset, b->runs[j].offset);
+            CHECK_INT_EQ(a->runs[j].len, b->runs[j].len);
+        }
         CHECK_INT_EQ(a->nfixups, b->nfixups);
         for (size_t j = 0; j < a->nfixups && j < b->nfixups; j++) {
             CHECK_INT_EQ(a->fixups[j].offset, b->fixups[j].offset);
@@ -230,7 +241,9 @@ static void test_layout(void)
     CHECK_BYTES(&enc, segs,
                 "01 00 00 00 "                         /* one segment */
                 "01 00 00 00 00 00 00 00 "             /* "CODE", absolute, flags */
-                "01 00 00 00 03 00 00 00 bd 00 00 "    /* align 1, 3 bytes */
+                "01 00 00 00 03 00 00 00 "             /* align 1, 3 bytes */
+                "01 00 00 00 00 00 00 00 03 00 00 00 " /* one run: offset 0, 3 bytes */
+                "bd 00 00 "
                 "01 00 00 00 01 00 00 00 03 "          /* one fixup: offset 1, WORD */
                 "00 00 00 00 00 00 00 00 00 00 00 00 " /* no position */
                 "27 02 00 00 00 00 01 01 00 00 00");    /* (+ import#0 1) */
@@ -340,6 +353,9 @@ static void code_segment(Section *s, const char *expr, size_t len)
     sb_appendn(&s->data, "\0\0\0\0", 4);
     append32(&s->data, 1);
     append32(&s->data, 2);
+    append32(&s->data, 1); /* one run */
+    append32(&s->data, 0);
+    append32(&s->data, 2);
     sb_appendn(&s->data, "\0\0", 2);
     append32(&s->data, 1);
     append32(&s->data, 0);
@@ -347,6 +363,89 @@ static void code_segment(Section *s, const char *expr, size_t len)
     for (int i = 0; i < 12; i++)
         sb_appendc(&s->data, 0);
     sb_appendn(&s->data, expr, len);
+}
+
+/*
+ * A segments section: CODE, 4 bytes, with the runs given as offset and
+ * length pairs (their bytes 0), and no fixups.
+ */
+static void runs_segment(Section *s, const uint32_t *runs, int nruns)
+{
+    s->id = 3;
+    sb_init(&s->data);
+    append32(&s->data, 1);
+    append32(&s->data, 1);
+    sb_appendn(&s->data, "\0\0\0\0", 4);
+    append32(&s->data, 1);
+    append32(&s->data, 4);
+    append32(&s->data, (uint32_t)nruns);
+    for (int i = 0; i < nruns; i++) {
+        append32(&s->data, runs[2 * i]);
+        append32(&s->data, runs[2 * i + 1]);
+        for (uint32_t j = 0; j < runs[2 * i + 1]; j++)
+            sb_appendc(&s->data, 0);
+    }
+    append32(&s->data, 0);
+}
+
+static void test_runs(void)
+{
+    StrBuf file = STRBUF_INIT;
+    Section secs[2];
+    static const uint32_t ok[] = { 0, 1, 1, 1, 3, 1 };
+    code_strings(&secs[0]);
+    runs_segment(&secs[1], ok, 3);
+    make_file(&file, secs, 2);
+    ObjFile obj;
+    capture();
+    CHECK(decode(&obj, &file));
+    release();
+    CHECK_INT_EQ(obj.segs[0].nruns, 2); /* adjacent runs are joined */
+    CHECK_INT_EQ(obj.segs[0].runs[0].len, 2);
+    CHECK(obj_initialized(&obj.segs[0], 0, 2));
+    CHECK(!obj_initialized(&obj.segs[0], 1, 2));
+    CHECK(obj_initialized(&obj.segs[0], 3, 1));
+    obj_free(&obj);
+    sb_clear(&file);
+
+    static const uint32_t empty[] = { 0, 0 };
+    code_strings(&secs[0]);
+    runs_segment(&secs[1], empty, 1);
+    make_file(&file, secs, 2);
+    CHECK_REJECTED(&file, "segment 'CODE' has an empty run of bytes");
+    sb_clear(&file);
+
+    static const uint32_t order[] = { 2, 1, 0, 1 };
+    code_strings(&secs[0]);
+    runs_segment(&secs[1], order, 2);
+    make_file(&file, secs, 2);
+    CHECK_REJECTED(&file, "the runs of bytes in segment 'CODE' are out of order or overlap");
+    sb_clear(&file);
+
+    static const uint32_t overlap[] = { 0, 2, 1, 1 };
+    code_strings(&secs[0]);
+    runs_segment(&secs[1], overlap, 2);
+    make_file(&file, secs, 2);
+    CHECK_REJECTED(&file, "out of order or overlap");
+    sb_clear(&file);
+
+    static const uint32_t outside[] = { 3, 2 };
+    code_strings(&secs[0]);
+    runs_segment(&secs[1], outside, 1);
+    make_file(&file, secs, 2);
+    CHECK_REJECTED(&file, "a run of bytes at offset 3 is outside segment 'CODE'");
+    sb_free(&file);
+
+    /* Fixups must be in initialized bytes. */
+    StrBuf enc = STRBUF_INIT;
+    obj_init(&obj);
+    size_t seg = obj_add_segment(&obj, "CODE", OBJ_ADDR_ABSOLUTE, 1, NULL, 4);
+    obj_add_run(&obj, seg, 0, (const uint8_t *)"\0\0", 2);
+    obj_add_fixup(&obj, seg, 1, OBJ_FIX_WORD, num(1), &SRCPOS_NONE);
+    CHECK(obj_encode(&obj, &enc));
+    obj_free(&obj);
+    CHECK_REJECTED(&enc, "a fixup at offset 1 is outside the initialized bytes of segment 'CODE'");
+    sb_free(&enc);
 }
 
 static void test_sections(void)
@@ -476,7 +575,7 @@ static void test_bad_entries(void)
     obj_add_fixup(&obj, seg, 1, OBJ_FIX_WORD, num(1), &SRCPOS_NONE);
     CHECK(obj_encode(&obj, &enc));
     obj_free(&obj);
-    CHECK_REJECTED(&enc, "a fixup at offset 1 is outside segment 'CODE'");
+    CHECK_REJECTED(&enc, "a fixup at offset 1 is outside the initialized bytes of segment 'CODE'");
     sb_clear(&enc);
 
     obj_init(&obj);
@@ -594,6 +693,13 @@ static void test_print(void)
                  "segment DATA: direct, align 256, 3 bytes\n"
                  "  0000: 01 02 03\n"
                  "segment EMPTY: absolute, align 1, 0 bytes\n"
+                 "segment VARS: absolute, align 4, 40 bytes\n"
+                 "  0000-0003: uninitialized\n"
+                 "  0004: 01 02 01\n"
+                 "  0007-001F: uninitialized\n"
+                 "  0020: 01 02 03\n"
+                 "  0023-0027: uninitialized\n"
+                 "  fixup 0021 WORD = [VARS]  at a.s:1:1\n"
                  "import putc: absolute  at a.s:3:9\n"
                  "import dp_var: direct  at b.inc:1:2\n"
                  "export start: absolute = [CODE]  at a.s:1:1\n"
@@ -633,6 +739,7 @@ int main(void)
     RUN_TEST(test_layout);
     RUN_TEST(test_versions);
     RUN_TEST(test_sections);
+    RUN_TEST(test_runs);
     RUN_TEST(test_bad_expressions);
     RUN_TEST(test_bad_entries);
     RUN_TEST(test_damage);
