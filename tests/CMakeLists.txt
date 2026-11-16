@@ -18,12 +18,23 @@ ca69_unit_test(test_mem)
 ca69_unit_test(test_strbuf)
 ca69_unit_test(test_strpool)
 ca69_unit_test(test_diag)
+ca69_unit_test(test_opcodes)
 ca69_unit_test(test_scanner LIBS ca69asm)
 ca69_unit_test(test_expr LIBS ca69asm)
+ca69_unit_test(test_symtab LIBS ca69asm)
+ca69_unit_test(test_asm LIBS ca69asm)
 
 # Every golden file must parse cleanly and have an expectation on every line.
 file(GLOB CA69_GOLDEN_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/golden/*.gold)
 ca69_unit_test(test_golden ARGS ${CA69_GOLDEN_FILES})
+
+# ca69 must assemble every line of these golden files to the recorded bytes.
+# A file is added here once ca69 supports everything it contains.
+set(CA69_ENCODING_FILES
+    6809-inherent.gold
+    6809-memory.gold)
+list(TRANSFORM CA69_ENCODING_FILES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/golden/)
+ca69_unit_test(test_encoding LIBS ca69asm ARGS ${CA69_ENCODING_FILES})
 
 # Smoke tests for the executables. Windows writes "\r\n" line endings.
 add_test(NAME ca69_version COMMAND ca69 --version)
@@ -42,3 +53,12 @@ set_tests_properties(ca69_dump_tokens PROPERTIES
     PASS_REGULAR_EXPRESSION "1:1 identifier 'start'\r?\n1:6 ':'\r?\n1:9 identifier 'leax'\r?\n1:14 identifier 'table'\r?\n1:19 ','")
 add_test(NAME ca69_dump_tokens_missing_file COMMAND ca69 --dump-tokens no-such-file.s)
 set_tests_properties(ca69_dump_tokens_missing_file PROPERTIES WILL_FAIL TRUE)
+
+# --dump-code prints "line: address bytes" for each statement.
+add_test(NAME ca69_dump_code
+    COMMAND ca69 --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/basic.s)
+set_tests_properties(ca69_dump_code PROPERTIES
+    PASS_REGULAR_EXPRESSION "^3: 0000 86 12\r?\n4: 0002 96 34\r?\n5: 0004 be 00 09\r?\n6: 0007 10 3f\r?\n7: 0009 12\r?\n$")
+add_test(NAME ca69_assembly_error COMMAND ca69 ${CMAKE_CURRENT_SOURCE_DIR}/data/error.s)
+set_tests_properties(ca69_assembly_error PROPERTIES
+    PASS_REGULAR_EXPRESSION "error.s:2:14: error: value 256 doesn't fit in 8 bits")

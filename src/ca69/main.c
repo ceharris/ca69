@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ca69/asm.h"
 #include "ca69/scanner.h"
 #include "common/diag.h"
 #include "common/fileio.h"
@@ -20,6 +21,7 @@ static void usage(FILE *out)
           "  -V, --version    Show the version and exit\n"
           "\n"
           "Debugging options:\n"
+          "  --dump-code      Print the address and bytes of each statement\n"
           "  --dump-tokens    Print the tokens of the input file and exit\n",
           out);
 }
@@ -53,12 +55,45 @@ static void dump_tokens(const char *path)
     sb_free(&src);
 }
 
+/*
+ * Assemble a file. Until the object format exists (milestone 2) there is
+ * no output file; --dump-code prints "line: address bytes" per statement.
+ */
+static void assemble(const char *path, bool dump)
+{
+    StrBuf src = STRBUF_INIT;
+    if (!read_file(path, &src)) {
+        sb_free(&src);
+        return;
+    }
+
+    AsmOptions opt;
+    asm_default_options(&opt);
+    Asm a;
+    asm_init(&a, &opt);
+    if (asm_assemble(&a, path, sb_cstr(&src), src.len) && dump) {
+        StrBuf line = STRBUF_INIT;
+        for (size_t i = 0; i < a.nstmts; i++) {
+            const AsmStmt *st = &a.stmts[i];
+            sb_clear(&line);
+            sb_printf(&line, "%lu: %04X", (unsigned long)st->pos.line, (unsigned)st->addr);
+            for (size_t j = 0; j < st->len; j++)
+                sb_printf(&line, " %02x", a.code[st->offset + j]);
+            puts(sb_cstr(&line));
+        }
+        sb_free(&line);
+    }
+    asm_free(&a);
+    sb_free(&src);
+}
+
 int main(int argc, char **argv)
 {
     diag_set_program("ca69");
 
     const char *input = NULL;
     bool want_tokens = false;
+    bool want_code = false;
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
@@ -69,6 +104,8 @@ int main(int argc, char **argv)
             return 0;
         } else if (strcmp(arg, "--dump-tokens") == 0) {
             want_tokens = true;
+        } else if (strcmp(arg, "--dump-code") == 0) {
+            want_code = true;
         } else if (arg[0] == '-' && arg[1] != '\0') {
             diag_error(NULL, "unknown option '%s'", arg);
         } else if (input) {
@@ -84,7 +121,7 @@ int main(int argc, char **argv)
         else if (want_tokens)
             dump_tokens(input);
         else
-            diag_error(NULL, "assembly is not implemented yet");
+            assemble(input, want_code);
     }
     return diag_error_count() ? 1 : 0;
 }
