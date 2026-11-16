@@ -1,0 +1,165 @@
+#include "ca69/symtab.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "common/diag.h"
+#include "common/mem.h"
+
+void symtab_init(SymTab *t, StrPool *pool)
+{
+    memset(t, 0, sizeof *t);
+    t->pool = pool;
+}
+
+void symtab_free(SymTab *t)
+{
+    for (size_t i = 0; i < t->count; i++)
+        expr_free(t->syms[i].expr);
+    free(t->syms);
+    free(t->by_name);
+    memset(t, 0, sizeof *t);
+}
+
+uint32_t symtab_find(const SymTab *t, StrId name)
+{
+    return name < t->nby_name ? t->by_name[name] : 0;
+}
+
+static uint32_t add_symbol(SymTab *t, StrId name)
+{
+    if (name >= t->nby_name) {
+        size_t n = t->nby_name ? t->nby_name : 64;
+        while (n <= name)
+            n *= 2;
+        t->by_name = xrealloc(t->by_name, n * sizeof *t->by_name);
+        memset(t->by_name + t->nby_name, 0, (n - t->nby_name) * sizeof *t->by_name);
+        t->nby_name = n;
+    }
+    t->syms = xgrow(t->syms, &t->cap, t->count + 1, sizeof *t->syms);
+    Symbol *s = &t->syms[t->count++];
+    memset(s, 0, sizeof *s);
+    s->name = name;
+    s->kind = SYM_UNDEFINED;
+    uint32_t handle = (uint32_t)t->count;
+    t->by_name[name] = handle;
+    return handle;
+}
+
+uint32_t symtab_ref(SymTab *t, StrId name, const SrcPos *pos)
+{
+    uint32_t h = symtab_find(t, name);
+    if (h == 0)
+        h = add_symbol(t, name);
+    Symbol *s = symtab_get(t, h);
+    if (s->ref_pos.line == 0)
+        s->ref_pos = *pos;
+    return h;
+}
+
+Symbol *symtab_get(SymTab *t, uint32_t handle)
+{
+    return &t->syms[handle - 1];
+}
+
+const char *symtab_name(const SymTab *t, uint32_t handle)
+{
+    if (handle == 0 || handle > t->count)
+        return NULL;
+    return strpool_str(t->pool, t->syms[handle - 1].name);
+}
+
+Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos)
+{
+    uint32_t h = symtab_find(t, name);
+    if (h == 0)
+        h = add_symbol(t, name);
+    Symbol *s = symtab_get(t, h);
+    if (s->kind != SYM_UNDEFINED) {
+        diag_error(pos, "'%s' is already defined", strpool_str(t->pool, name));
+        diag_note(&s->def_pos, "'%s' was defined here", strpool_str(t->pool, name));
+        return NULL;
+    }
+    s->kind = kind;
+    s->def_pos = *pos;
+    return s;
+}
+
+static bool env_symbol_value(void *ctx, uint32_t sym, int32_t *value)
+{
+    return symtab_value(ctx, sym, value);
+}
+
+ExprEnv symtab_env(SymTab *t)
+{
+    ExprEnv env = { env_symbol_value, NULL, t };
+    return env;
+}
+
+/* Evaluate a pending constant; true once its value is known. */
+static bool evaluate(SymTab *t, Symbol *s, bool report)
+{
+    if (s->known)
+        return true;
+    if (!s->expr || s->failed || s->busy)
+        return false;
+    ExprEnv env = symtab_env(t);
+    int32_t v;
+    s->busy = true;
+    EvalStatus st = expr_eval(s->expr, &env, report, &v);
+    s->busy = false;
+    if (st == EVAL_ERROR) {
+        s->failed = true;
+    } else if (st == EVAL_OK) {
+        s->known = true;
+        s->value = v;
+        expr_free(s->expr);
+        s->expr = NULL;
+    }
+    return s->known;
+}
+
+bool symtab_value(SymTab *t, uint32_t handle, int32_t *value)
+{
+    Symbol *s = symtab_get(t, handle);
+    if (!evaluate(t, s, false))
+        return false;
+    *value = s->value;
+    return true;
+}
+
+/* Whether `e` refers to `target`, directly or through pending constants. */
+static bool depends_on(SymTab *t, const Expr *e, uint32_t target)
+{
+    if (!e)
+        return false;
+    if (e->kind == EXPR_SYMBOL) {
+        if (e->sym == target)
+            return true;
+        Symbol *s = symtab_get(t, e->sym);
+        if (!s->expr || s->mark == t->epoch)
+            return false;
+        s->mark = t->epoch;
+        return depends_on(t, s->expr, target);
+    }
+    return depends_on(t, e->left, target) || depends_on(t, e->right, target);
+}
+
+void symtab_check(SymTab *t)
+{
+    for (size_t i = 0; i < t->count; i++) {
+        Symbol *s = &t->syms[i];
+        if (s->kind == SYM_UNDEFINED)
+            diag_error(&s->ref_pos, "undefined symbol '%s'", strpool_str(t->pool, s->name));
+    }
+    for (size_t i = 0; i < t->count; i++) {
+        Symbol *s = &t->syms[i];
+        if (!s->expr || evaluate(t, s, true) || s->failed)
+            continue;
+        t->epoch++;
+        if (depends_on(t, s->expr, (uint32_t)(i + 1)))
+            diag_error(&s->def_pos, "circular definition of '%s'",
+                       strpool_str(t->pool, s->name));
+        /* Otherwise it depends on an undefined symbol, reported above. */
+    }
+}

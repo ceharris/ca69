@@ -21,6 +21,7 @@ ca69_unit_test(test_diag)
 ca69_unit_test(test_opcodes)
 ca69_unit_test(test_scanner LIBS ca69asm)
 ca69_unit_test(test_expr LIBS ca69asm)
+ca69_unit_test(test_symtab LIBS ca69asm)
 
 # Every golden file must parse cleanly and have an expectation on every line.
 file(GLOB CA69_GOLDEN_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/golden/*.gold)
