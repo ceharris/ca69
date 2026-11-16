@@ -3,6 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <stdio.h>
+
+#include "ca69/cond.h"
 #include "ca69/scanner.h"
 #include "common/diag.h"
 #include "common/fileio.h"
@@ -195,25 +198,6 @@ static bool dir_asciiz(Asm *a)
 
 /* ---- Reserved space ---- */
 
-/*
- * An argument whose value must be a constant known when the line is
- * read; false after reporting an error.
- */
-static bool constant_arg(Asm *a, const char *what, int32_t *value)
-{
-    SrcPos pos = asm_cur(a)->pos;
-    Expr *e = asm_parse_expr(a);
-    if (!e)
-        return false;
-    EvalStatus st = asm_eval(a, e, value);
-    expr_free(e);
-    if (st != EVAL_OK) {
-        diag_error(&pos, "%s must be a constant known at this point", what);
-        return false;
-    }
-    return true;
-}
-
 /* An optional fill value, 0 to 255, after a comma; -1 without one. */
 static bool fill_arg(Asm *a, int *fill)
 {
@@ -223,7 +207,7 @@ static bool fill_arg(Asm *a, int *fill)
     asm_advance(a);
     SrcPos pos = asm_cur(a)->pos;
     int32_t v;
-    if (!constant_arg(a, "the fill value", &v))
+    if (!asm_constant(a, "the fill value", &v))
         return false;
     if (v < 0 || v > 255) {
         diag_error(&pos, "the fill value must be from 0 to 255, not %ld", (long)v);
@@ -239,7 +223,7 @@ static bool dir_res(Asm *a)
     SrcPos pos = asm_cur(a)->pos;
     int32_t count;
     int fill;
-    if (!constant_arg(a, "the count", &count))
+    if (!asm_constant(a, "the count", &count))
         return false;
     if (count < 0 || count > 0x10000) {
         diag_error(&pos, "the count must be from 0 to 65536, not %ld", (long)count);
@@ -257,7 +241,7 @@ static bool dir_align(Asm *a)
     SrcPos pos = asm_cur(a)->pos;
     int32_t n;
     int fill;
-    if (!constant_arg(a, "the alignment", &n))
+    if (!asm_constant(a, "the alignment", &n))
         return false;
     if (n < 1 || n > 0x10000 || (n & (n - 1)) != 0) {
         diag_error(&pos, "the alignment must be a power of two from 1 to $10000, not %ld",
@@ -336,7 +320,7 @@ static bool dir_incbin(Asm *a)
         SrcPos at = asm_cur(a)->pos;
         int32_t v;
         size_t limit = i == 0 ? data.len : data.len - start;
-        if (!constant_arg(a, i == 0 ? "the start" : "the size", &v)) {
+        if (!asm_constant(a, i == 0 ? "the start" : "the size", &v)) {
             ok = false;
         } else if (v < 0 || (uint32_t)v > limit) {
             diag_error(&at, "the %s must be from 0 to %lu (the file has %lu bytes), not %ld",
@@ -408,6 +392,50 @@ static bool dir_feature(Asm *a)
     }
 }
 
+/* ---- Messages ---- */
+
+/* The message of .error, .warning or .out (a string); NULL after an error. */
+static const char *message_arg(Asm *a)
+{
+    const Token *t = asm_cur(a);
+    if (t->kind != TOK_STRING) {
+        asm_expected(a, "message (a string)");
+        return NULL;
+    }
+    const char *msg = strpool_str(&a->pool, t->str);
+    asm_advance(a);
+    return msg;
+}
+
+/* .error "message": an error at the directive */
+static bool dir_error(Asm *a)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    const char *msg = message_arg(a);
+    if (msg)
+        diag_error(&pos, "%s", msg);
+    return msg != NULL;
+}
+
+/* .warning "message": a warning at the directive */
+static bool dir_warning(Asm *a)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    const char *msg = message_arg(a);
+    if (msg)
+        diag_warning(&pos, "%s", msg);
+    return msg != NULL;
+}
+
+/* .out "message": print the message */
+static bool dir_out(Asm *a)
+{
+    const char *msg = message_arg(a);
+    if (msg)
+        printf("%s\n", msg);
+    return msg != NULL;
+}
+
 static const struct {
     const char *name; /* lower case */
     DirectiveFn fn;
@@ -419,6 +447,7 @@ static const struct {
     { ".byte", dir_byte },
     { ".dbyt", dir_word },
     { ".dword", dir_dword },
+    { ".error", dir_error },
     { ".export", dir_export },
     { ".feature", dir_feature },
     { ".hibytes", dir_hibytes },
@@ -426,15 +455,19 @@ static const struct {
     { ".incbin", dir_incbin },
     { ".include", dir_include },
     { ".lobytes", dir_lobytes },
+    { ".out", dir_out },
     { ".res", dir_res },
     { ".segment", dir_segment },
     { ".setcpu", dir_setcpu },
+    { ".warning", dir_warning },
     { ".word", dir_word },
 };
 
 bool directive_assemble(Asm *a)
 {
     Token name = *asm_cur(a);
+    if (cond_is_directive(a, &name))
+        return cond_directive(a);
     const char *text = strpool_str(&a->pool, name.str);
     for (size_t i = 0; i < sizeof directives / sizeof directives[0]; i++) {
         if (same_name(text, directives[i].name)) {

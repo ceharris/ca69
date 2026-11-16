@@ -23,6 +23,8 @@ static void usage(FILE *out)
           "  -o FILE          Write the object file to FILE (default: the input\n"
           "                   file's name, with its extension replaced by .o)\n"
           "  --cpu CPU        Target CPU: 6809 (default) or 6309\n"
+          "  -D NAME[=VALUE]  Define a constant (default 0) before the first line;\n"
+          "                   VALUE is decimal, $hex or 0xhex\n"
           "  --feature NAME   Turn on a feature (as .feature): lt_gt_bytes\n"
           "  -I DIR, --include-dir DIR\n"
           "                   Look for .include and .incbin files in DIR too\n"
@@ -62,6 +64,62 @@ static void dump_tokens(const char *path)
     sb_free(&line);
     strpool_free(&pool);
     sb_free(&src);
+}
+
+/*
+ * Parse `-D name[=value]`'s argument into `d` (the name is copied into
+ * `*name`, which the caller frees). As in ca65, the value is decimal, $hex
+ * or 0xhex, optionally negative, and 0 if not given. False if invalid.
+ */
+static bool parse_define(const char *arg, AsmDefine *d, char **name)
+{
+    const char *eq = strchr(arg, '=');
+    size_t len = eq ? (size_t)(eq - arg) : strlen(arg);
+    if (len == 0 || !((arg[0] >= 'A' && arg[0] <= 'Z') || (arg[0] >= 'a' && arg[0] <= 'z') ||
+                      arg[0] == '_'))
+        return false;
+    for (size_t i = 1; i < len; i++) {
+        char c = arg[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+              c == '_'))
+            return false;
+    }
+    long long v = 0;
+    if (eq) {
+        const char *p = eq + 1;
+        bool neg = *p == '-';
+        if (neg)
+            p++;
+        int base = 10;
+        if (*p == '$') {
+            base = 16;
+            p++;
+        } else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+            base = 16;
+            p += 2;
+        }
+        if (*p == '\0')
+            return false;
+        for (; *p; p++) {
+            int digit = *p >= '0' && *p <= '9'   ? *p - '0'
+                        : *p >= 'a' && *p <= 'f' ? *p - 'a' + 10
+                        : *p >= 'A' && *p <= 'F' ? *p - 'A' + 10
+                                                 : 99;
+            if (digit >= base)
+                return false;
+            v = v * base + digit;
+            if (v > 0xFFFFFFFFLL)
+                return false;
+        }
+        if (neg)
+            v = -v;
+    }
+    *name = xmalloc(len + 1);
+    memcpy(*name, arg, len);
+    (*name)[len] = '\0';
+    d->name = *name;
+    d->value = (int32_t)(uint32_t)(v & 0xFFFFFFFF);
+    return true;
 }
 
 /*
@@ -144,6 +202,15 @@ static void assemble(const char *path, const char *output, const AsmOptions *opt
     sb_free(&src);
 }
 
+static void free_options(const char **dirs, AsmDefine *defines, char **names)
+{
+    for (size_t i = 0; names[i]; i++)
+        free(names[i]);
+    free(names);
+    free(defines);
+    free(dirs);
+}
+
 int main(int argc, char **argv)
 {
     diag_set_program("ca69");
@@ -155,15 +222,17 @@ int main(int argc, char **argv)
     AsmOptions opt;
     asm_default_options(&opt);
     const char **dirs = xcalloc((size_t)argc, sizeof *dirs);
+    AsmDefine *defines = xcalloc((size_t)argc, sizeof *defines);
+    char **names = xcalloc((size_t)argc, sizeof *names);
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             usage(stdout);
-            free(dirs);
+            free_options(dirs, defines, names);
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("ca69 %s\n", CA69_VERSION_STRING);
-            free(dirs);
+            free_options(dirs, defines, names);
             return 0;
         } else if (strcmp(arg, "-o") == 0) {
             if (i + 1 < argc)
@@ -188,6 +257,14 @@ int main(int argc, char **argv)
                 diag_error(NULL, "feature '%s' is not supported (only lt_gt_bytes is)", name);
             else
                 diag_error(NULL, "--feature needs a feature name");
+        } else if (strncmp(arg, "-D", 2) == 0) {
+            const char *def = arg[2] ? arg + 2 : i + 1 < argc ? argv[++i] : NULL;
+            if (!def)
+                diag_error(NULL, "-D needs a definition (NAME or NAME=VALUE)");
+            else if (!parse_define(def, &defines[opt.ndefines], &names[opt.ndefines]))
+                diag_error(NULL, "invalid definition '%s' (use NAME or NAME=VALUE)", def);
+            else
+                opt.ndefines++;
         } else if (strcmp(arg, "-I") == 0 || strcmp(arg, "--include-dir") == 0) {
             if (i + 1 < argc)
                 dirs[opt.ninclude_dirs++] = argv[++i];
@@ -205,6 +282,7 @@ int main(int argc, char **argv)
     }
 
     opt.include_dirs = dirs;
+    opt.defines = defines;
     if (diag_error_count() == 0) {
         if (!input)
             diag_error(NULL, "no input file (try 'ca69 --help')");
@@ -213,6 +291,6 @@ int main(int argc, char **argv)
         else
             assemble(input, output, &opt, want_code);
     }
-    free(dirs);
+    free_options(dirs, defines, names);
     return diag_error_count() ? 1 : 0;
 }

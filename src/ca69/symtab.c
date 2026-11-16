@@ -94,7 +94,10 @@ static Symbol *define(SymTab *t, uint32_t h, SymKind kind, const SrcPos *pos)
     }
     if (s->kind != SYM_UNDEFINED) {
         diag_error(pos, "'%s' is already defined", n);
-        diag_note(&s->def_pos, "'%s' was defined here", n);
+        if (s->def_pos.line)
+            diag_note(&s->def_pos, "'%s' was defined here", n);
+        else
+            diag_note(NULL, "'%s' was defined on the command line", n);
         return NULL;
     }
     s->kind = kind;
@@ -127,6 +130,12 @@ static uint32_t local_symbol(SymTab *t, StrId name, const SrcPos *pos)
         t->local_by_name[name] = h;
     }
     return h;
+}
+
+uint32_t symtab_find_local(const SymTab *t, StrId name)
+{
+    uint32_t h = name < t->nlocal_by_name ? t->local_by_name[name] : 0;
+    return h && t->syms[h - 1].scope == t->scope && t->scope != 0 ? h : 0;
 }
 
 uint32_t symtab_ref_local(SymTab *t, StrId name, const SrcPos *pos)

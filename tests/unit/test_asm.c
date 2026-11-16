@@ -1304,6 +1304,96 @@ static void test_modes(void)
     CHECK_ASM(".feature lt_gt_bytes on", "error: expected end of line");
 }
 
+static void test_conditionals(void)
+{
+    CHECK_ASM(".if 1\nnop\n.endif", "12");
+    CHECK_ASM(".if 0\nnop\n.endif", "");
+    CHECK_ASM(".IF 0\nnop\n.ELSE\nswi\n.ENDIF", "3f");
+    CHECK_ASM(".if 0\n.byte 1\n.elseif 1\n.byte 2\n.elseif 1\n.byte 3\n.else\n.byte 4\n.endif",
+              "02");
+    CHECK_ASM(".if 0\n.byte 1\n.elseif 0\n.byte 2\n.else\n.byte 4\n.endif", "04");
+    CHECK_ASM(".if 0\n.if 1\n.byte 1\n.else\n.byte 2\n.endif\n.byte 3\n.else\n.byte 4\n.endif",
+              "04");
+    CHECK_ASM(".if 1\n.if 0\n.byte 1\n.else\n.byte 2\n.endif\n.byte 3\n.endif", "02 03");
+    /* Skipped lines aren't read, except to follow nesting. */
+    CHECK_ASM(".if 0\n.if garbage(\nlda #300\nfoo bar\n.elseif nope\n.endif\n.endif\nnop", "12");
+    CHECK_ASM(".if 1\n.elseif nope\n.endif", "");
+    CHECK_ASM(".if 0\nl: .endif\nnop", "12");
+    CHECK_ASM(".if 0\nl: nop\n.endif\n.ifdef l\n.byte 1\n.endif", "");
+    CHECK_ASM("l: .if 1\n.word l\n.endif", "00 00");
+    CHECK_ASM("c = 3\n.if c = 3 && 2 > 1\nnop\n.endif", "12");
+
+    CHECK_ASM(".if fwd\n.endif\nfwd = 1",
+              "error: the condition must be a constant known at this point");
+    CHECK_ASM(".if nope\n.endif", "error: the condition must be a constant known at this point");
+    AsmOptions r;
+    asm_default_options(&r);
+    CHECK_ASM_OPT("l: .if l\n.endif", &r, "error: the condition must be a constant");
+
+    /* .ifdef: a label or constant defined at this point; not an import (as in ca65). */
+    CHECK_ASM("c = 1\n.ifdef c\nnop\n.endif", "12");
+    CHECK_ASM(".ifdef c\nnop\n.endif\nc = 1", "");
+    CHECK_ASM(".byte foo\n.ifdef foo\n.byte 1\n.else\n.byte 2\n.endif\nfoo = 3", "03 02");
+    CHECK_ASM(".import f\n.ifdef f\nnop\n.endif", "");
+    CHECK_ASM(".ifndef G\nG = 1\nnop\n.endif\n.ifndef G\nswi\n.endif", "12");
+    CHECK_ASM("g:\n@x:\n.ifdef @x\nnop\n.endif\n.ifdef @y\nswi\n.endif", "12");
+    CHECK_ASM("a:\n@x:\nb:\n.ifdef @x\nnop\n.endif", "");
+    /* .ifconst: a constant known at this point. */
+    CHECK_ASM(".ifconst 1+1\nnop\n.endif\n.ifnconst 1\nswi\n.endif", "12");
+    CHECK_ASM(".ifconst fwd\nnop\n.else\nswi\n.endif\nfwd = 1", "3f");
+    CHECK_ASM_OPT("l: .ifconst l\nnop\n.else\nswi\n.endif", &r, "3f");
+    CHECK_ASM_OPT(".ifnconst *\nnop\n.endif", &r, "12");
+    CHECK_ASM(".ifconst nope\n.endif", "error: undefined symbol 'nope'");
+    /* The functions. */
+    CHECK_ASM("c = 1\n.byte .defined(c), .def(d), .DEFINED(fwd), .const(c), .const(fwd)\nfwd = 2",
+              "01 00 00 01 00");
+    CHECK_ASM_OPT("l: .byte .const(*), .const(l - l), .const(l)", &r, "00 01 00");
+    /* As in ca65, && and || evaluate both sides. */
+    CHECK_ASM(".if .defined(c) && c > 1\nnop\n.endif",
+              "error: the condition must be a constant known at this point");
+    CHECK_ASM(".byte .defined(1)", "error: expected symbol name");
+
+    CHECK_ASM(".endif", "error: '.endif' without '.if'");
+    CHECK_ASM(".else", "error: '.else' without '.if'");
+    CHECK_ASM(".elseif 1", "error: '.elseif' without '.if'");
+    CHECK_ASM(".if 1\n.else\n.else\n.endif", "error: '.else' after '.else'");
+    CHECK_ASM(".if 1\n.else\n.elseif 1\n.endif", "error: '.elseif' after '.else'");
+    CHECK_ASM("nop\n.if 1\n.if 0\n.endif", "error: '.if' has no '.endif' in this file");
+    CHECK_INT_EQ(first_error_pos.line, 2);
+    CHECK_INT_EQ(errors, 1);
+    CHECK_ASM(".IFDEF x", "error: '.IFDEF' has no '.endif' in this file");
+    CHECK_ASM(".if 1 2\n.endif", "error: expected end of line");
+    CHECK_ASM(".ifdef 1\n.endif", "error: expected symbol name");
+    CHECK_ASM(".if 1\n.endif junk", "error: expected end of line");
+    CHECK_ASM(".if 1\n.else junk\n.endif", "error: expected end of line");
+}
+
+static void test_messages(void)
+{
+    CHECK_ASM(".error \"bad value\"", "error: bad value");
+    CHECK_INT_EQ(first_error_pos.col, 8);
+    CHECK_ASM(".if 0\n.error \"x\"\n.endif", "");
+    CHECK_ASM(".warning \"careful\"\nnop", "12");
+    CHECK_INT_EQ(warnings, 1);
+    CHECK_STR_EQ(first_warning, "careful");
+    CHECK_ASM(".error 1", "error: expected message (a string), found integer 1");
+    CHECK_ASM(".warning", "error: expected message (a string)");
+    CHECK_ASM(".out", "error: expected message (a string)");
+}
+
+static void test_defines(void)
+{
+    AsmDefine defs[] = { { "P", 16 }, { "Q", 0 }, { "N", -1 } };
+    AsmOptions o = defaults();
+    o.defines = defs;
+    o.ndefines = 3;
+    CHECK_ASM_OPT(".byte P, Q, N", &o, "10 00 ff");
+    CHECK_ASM_OPT(".ifdef Q\nnop\n.endif\n.if Q\nswi\n.endif", &o, "12");
+    CHECK_ASM_OPT("P = 2", &o, "error: 'P' is already defined");
+    /* They don't start a scope for cheap locals. */
+    CHECK_ASM_OPT("@x: nop", &o, "error: cheap local '@x' must come after a label or constant");
+}
+
 int main(void)
 {
     diag_set_program("test_asm");
@@ -1340,6 +1430,9 @@ int main(void)
     RUN_TEST(test_cheap_locals);
     RUN_TEST(test_unnamed_labels);
     RUN_TEST(test_modes);
+    RUN_TEST(test_conditionals);
+    RUN_TEST(test_messages);
+    RUN_TEST(test_defines);
     free(first_error);
     free(first_warning);
     return test_finish();

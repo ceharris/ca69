@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ca69/cond.h"
 #include "ca69/directive.h"
 #include "ca69/insn.h"
 #include "ca69/scanner.h"
@@ -125,6 +126,7 @@ void asm_free(Asm *a)
     }
     free(a->segs);
     free(a->stmts);
+    free(a->conds);
     input_free(&a->input);
     symtab_free(&a->syms);
     strpool_free(&a->pool);
@@ -274,6 +276,47 @@ static EvalStatus eval(Asm *a, const Expr *e, bool report, int32_t *value)
 EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value)
 {
     return eval(a, e, false, value);
+}
+
+bool asm_constant(Asm *a, const char *what, int32_t *value)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    Expr *e = asm_parse_expr(a);
+    if (!e)
+        return false;
+    EvalStatus st = asm_eval(a, e, value);
+    expr_free(e);
+    if (st != EVAL_OK) {
+        diag_error(&pos, "%s must be a constant known at this point", what);
+        return false;
+    }
+    return true;
+}
+
+bool asm_defined(Asm *a, StrId name, bool local)
+{
+    uint32_t h = local ? symtab_find_local(&a->syms, name) : symtab_find(&a->syms, name);
+    if (h == 0)
+        return false;
+    SymKind k = symtab_get(&a->syms, h)->kind;
+    return k == SYM_LABEL || k == SYM_EQUATE;
+}
+
+bool asm_is_const(Asm *a, Expr *e)
+{
+    bind_pc(a, e);
+    int32_t v;
+    return asm_eval(a, e, &v) == EVAL_OK;
+}
+
+static bool is_defined_cb(void *ctx, const SymRefSyntax *ref)
+{
+    return asm_defined(ctx, ref->parts[0], ref->kind == SYMREF_CHEAP_LOCAL);
+}
+
+static bool is_const_cb(void *ctx, Expr *e)
+{
+    return asm_is_const(ctx, e);
 }
 
 /*
@@ -954,9 +997,29 @@ void asm_mark_pc(Asm *a)
     a->stmt_sym = 0;
 }
 
+/*
+ * A line in a branch that isn't assembled: only a conditional directive
+ * (after a label, which isn't defined) is acted on, to follow nesting.
+ */
+static void skipped_line(Asm *a)
+{
+    TokenKind k = asm_cur(a)->kind;
+    if ((k == TOK_IDENT || k == TOK_LOCAL_IDENT) && asm_peek(a)->kind == TOK_COLON) {
+        asm_advance(a);
+        asm_advance(a);
+    }
+    if (cond_is_directive(a, asm_cur(a)))
+        cond_directive(a);
+    skip_line(a);
+}
+
 /* One line; the current token is its first. */
 static void statement(Asm *a)
 {
+    if (!cond_active(a)) {
+        skipped_line(a);
+        return;
+    }
     AsmSegment *sg = cur_seg(a);
     asm_mark_pc(a);
     size_t seg = a->cur_seg;
@@ -1026,11 +1089,34 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     input_init(&a->input, &a->pool);
     input_push(&a->input, name, text, len);
     tokreader_init(&a->in, input_token_source, &a->input);
-    ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a };
+    ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a,
+                      is_defined_cb, is_const_cb };
     a->ep = ep;
 
-    while (asm_cur(a)->kind != TOK_EOF)
-        statement(a);
+    /* -D constants; they don't start a scope for cheap locals. */
+    for (size_t i = 0; i < a->opt.ndefines; i++) {
+        const AsmDefine *d = &a->opt.defines[i];
+        Symbol *s = symtab_define(&a->syms, strpool_intern(&a->pool, d->name), SYM_EQUATE,
+                                  &SRCPOS_NONE);
+        if (s) {
+            s->known = true;
+            s->value = d->value;
+        }
+    }
+    a->syms.scope = 0;
+
+    /* Each file ends with its own TOK_EOF; then the file that included it goes on. */
+    for (;;) {
+        if (asm_cur(a)->kind != TOK_EOF) {
+            statement(a);
+            continue;
+        }
+        cond_end_file(a);
+        if (a->input.depth == 1)
+            break;
+        input_pop(&a->input);
+        asm_advance(a);
+    }
     input_free(&a->input);
 
     layout(a);

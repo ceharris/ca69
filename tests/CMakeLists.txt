@@ -114,6 +114,25 @@ add_test(NAME ca69_include_dir_needs_value COMMAND ca69 ${INCLUDE_DIR}/main.s -I
 set_tests_properties(ca69_include_dir_needs_value PROPERTIES
     PASS_REGULAR_EXPRESSION "-I needs a directory")
 
+# Conditionals: an include guard, -D, .out; and conditionals must end in
+# the file they start in.
+add_test(NAME ca69_conditionals
+    COMMAND ca69 --dump-code -D DEBUG=1 -D LEVEL ${INCLUDE_DIR}/cond.s)
+set_tests_properties(ca69_conditionals PROPERTIES
+    PASS_REGULAR_EXPRESSION "^debug build\r?\n4: CODE 0000 3f\r?\n6: CODE 0001 12\r?\n9: CODE 0002 00\r?\n$")
+add_test(NAME ca69_cond_open_in_include COMMAND ca69 ${INCLUDE_DIR}/cond-errors.s)
+set_tests_properties(ca69_cond_open_in_include PROPERTIES
+    PASS_REGULAR_EXPRESSION "inc/open.inc:2:9: error: '.if' has no '.endif' in this file")
+add_test(NAME ca69_cond_closed_in_include COMMAND ca69 ${INCLUDE_DIR}/cond-errors.s)
+set_tests_properties(ca69_cond_closed_in_include PROPERTIES
+    PASS_REGULAR_EXPRESSION "inc/close.inc:2:9: error: '.endif' without '.if' in this file")
+add_test(NAME ca69_define_invalid COMMAND ca69 -D 1X=2 ${INCLUDE_DIR}/cond.s)
+set_tests_properties(ca69_define_invalid PROPERTIES
+    PASS_REGULAR_EXPRESSION "invalid definition '1X=2' \\(use NAME or NAME=VALUE\\)")
+add_test(NAME ca69_define_value COMMAND ca69 --dump-code -DDEBUG=0 -D LEVEL=0x2A ${INCLUDE_DIR}/cond.s)
+set_tests_properties(ca69_define_value PROPERTIES
+    PASS_REGULAR_EXPRESSION "^4: CODE 0000 3f\r?\n9: CODE 0001 2a\r?\n$")
+
 # --feature lt_gt_bytes, as .feature.
 add_test(NAME ca69_feature_option
     COMMAND ca69 --feature lt_gt_bytes --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/feature.s)

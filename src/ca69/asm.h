@@ -45,6 +45,12 @@
 #include "common/opcodes.h"
 #include "common/strpool.h"
 
+/* A constant defined before the first line (-D name[=value]). */
+typedef struct AsmDefine {
+    const char *name;  /* not owned */
+    int32_t value;
+} AsmDefine;
+
 /*
  * How to assemble. Asm.opt starts as a copy; `.setcpu` and `.feature`
  * change its `cpu` and `lt_gt_bytes` from where they appear.
@@ -60,6 +66,8 @@ typedef struct AsmOptions {
                                         (-I), after the directories of the
                                         files being read; not owned */
     size_t ninclude_dirs;
+    const AsmDefine *defines; /* not owned */
+    size_t ndefines;
 } AsmOptions;
 
 /* 6809, relocatable CODE, direct page 0 assumed (no .setdp), lwasm-style < and >. */
@@ -195,6 +203,20 @@ typedef struct AsmSegment {
     size_t runs_cap;
 } AsmSegment;
 
+/*
+ * An open conditional (`.if` ... `.endif`). Lines are assembled only
+ * while every open conditional's current branch is active.
+ */
+typedef struct AsmCond {
+    SrcPos pos;          /* of its `.if` directive */
+    StrId name;          /* `.if`, `.ifdef`, ... as written */
+    size_t depth;        /* the input depth of the file it is in */
+    bool parent_active;  /* the lines around it are assembled */
+    bool active;         /* the current branch is assembled */
+    bool taken;          /* a branch has been chosen (or none can be) */
+    bool seen_else;
+} AsmCond;
+
 typedef struct Asm {
     AsmOptions opt;
     StrPool pool;
@@ -217,6 +239,9 @@ typedef struct Asm {
     uint32_t stmt_sym;  /* hidden label for '*' in it, or 0 */
 
     InputStack input; /* while assembling: the files being read */
+    AsmCond *conds;   /* open conditionals, innermost last */
+    size_t nconds;
+    size_t conds_cap;
     TokenReader in;
     ExprParser ep;
 } Asm;
@@ -293,6 +318,23 @@ Expr *asm_parse_expr(Asm *a);
  * is known only at link time.
  */
 EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value);
+
+/*
+ * Parse an expression whose value must be a constant known when the line
+ * is read; false after reporting an error. `what` names it in messages
+ * ("the count").
+ */
+bool asm_constant(Asm *a, const char *what, int32_t *value);
+
+/*
+ * Whether the symbol `name` (an identifier, or a cheap local if `local`) is
+ * defined at this point: a label or constant, not an import. Makes no
+ * reference to it.
+ */
+bool asm_defined(Asm *a, StrId name, bool local);
+
+/* Whether the value of `e` is a constant known at this point. */
+bool asm_is_const(Asm *a, Expr *e);
 
 /* Emit one byte, such as an indexed postbyte. */
 void asm_emit_byte(Asm *a, uint8_t b);

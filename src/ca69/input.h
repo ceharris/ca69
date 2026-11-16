@@ -3,8 +3,9 @@
 
 /*
  * The source files being read: the main file, and the files it includes,
- * innermost last. Tokens come from the innermost file; at its end, reading
- * goes on in the file that included it.
+ * innermost last. Tokens come from the innermost file, ending with its
+ * TOK_EOF; the reader then calls input_pop to go on in the file that
+ * included it (so it can check what must end with the file first).
  *
  * Included files are found as ca65 finds them (checked with 2.19): in the
  * directory of each file being read, innermost first, then in each
@@ -44,6 +45,9 @@ void input_free(InputStack *in);
  * (copied).
  */
 void input_push(InputStack *in, const char *name, const char *text, size_t len);
+
+/* Stop reading the innermost file. */
+void input_pop(InputStack *in);
 
 /* A TokenSourceFn (tokreader.h) reading the innermost file. */
 void input_token_source(void *stack, Token *tok);

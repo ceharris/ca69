@@ -91,7 +91,8 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   stack of files being read, and finding included files), `tokreader`
   (token stream with lookahead), `exprparse` (expression parser), `symtab` (symbol
   table), `asm` (statements, segments, fragments and layout, fixups), `insn`
-  (instruction operands and encoding), `directive` (directives), `objout`
+  (instruction operands and encoding), `directive` (directives), `cond`
+  (conditional assembly), `objout`
   (the object file for an assembled source).
   `ca69 --dump-tokens file` prints the token stream and
   `ca69 --dump-code file` the segment, offset and bytes of each statement
