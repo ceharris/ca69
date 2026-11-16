@@ -141,6 +141,52 @@ static Expr *parse_strlen(ExprParser *p, SrcPos pos)
     return expr_const(pos, len);
 }
 
+/* .defined(name) or .def(name): a constant 0 or 1. */
+static Expr *parse_defined(ExprParser *p, SrcPos pos)
+{
+    if (!expect(p, TOK_LPAREN))
+        return NULL;
+    const Token *t = cur(p);
+    if (t->kind != TOK_IDENT && t->kind != TOK_LOCAL_IDENT) {
+        expected(p, "symbol name");
+        return NULL;
+    }
+    SymRefSyntax ref = { 0 };
+    ref.kind = t->kind == TOK_IDENT ? SYMREF_NAME : SYMREF_CHEAP_LOCAL;
+    ref.nparts = 1;
+    ref.parts[0] = t->str;
+    advance(p);
+    if (!expect(p, TOK_RPAREN))
+        return NULL;
+    if (!p->is_defined) {
+        diag_error(&pos, "symbols are not allowed here");
+        return NULL;
+    }
+    return expr_const(pos, p->is_defined(p->ctx, &ref) ? 1 : 0);
+}
+
+/* .const(expr): a constant 0 or 1. */
+static Expr *parse_const(ExprParser *p, SrcPos pos)
+{
+    if (!expect(p, TOK_LPAREN))
+        return NULL;
+    Expr *e = parse_not(p);
+    if (!e)
+        return NULL;
+    if (!expect(p, TOK_RPAREN)) {
+        expr_free(e);
+        return NULL;
+    }
+    if (!p->is_const) {
+        diag_error(&pos, "'.const' is not allowed here");
+        expr_free(e);
+        return NULL;
+    }
+    bool c = p->is_const(p->ctx, e);
+    expr_free(e);
+    return expr_const(pos, c ? 1 : 0);
+}
+
 /* A function call (the current token is TOK_DOT_IDENT). */
 static Expr *parse_function(ExprParser *p)
 {
@@ -151,6 +197,14 @@ static Expr *parse_function(ExprParser *p)
     if (ieq(name, ".strlen")) {
         advance(p);
         return parse_strlen(p, pos);
+    }
+    if (ieq(name, ".defined") || ieq(name, ".def")) {
+        advance(p);
+        return parse_defined(p, pos);
+    }
+    if (ieq(name, ".const")) {
+        advance(p);
+        return parse_const(p, pos);
     }
 
     const FuncInfo *fn = NULL;

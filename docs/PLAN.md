@@ -554,17 +554,36 @@ Details checked with ca65 2.19 in milestone 3, task 3:
 - `.if expr` needs a constant known when the line is read; a symbol not
   yet defined is an error, not false. `.elseif`, `.else` and `.endif` as
   in ca65.
-- `.ifdef name` and `.defined(name)`: the name is defined (label,
-  constant or import) at that point in the file. `.ifndef name` is the
-  opposite, as for include guards: `.ifndef ACIA_H` / `ACIA_H = 1` /
-  ... / `.endif`. `.ifconst expr` and `.const(expr)`: its value is a
-  constant.
+- `.ifdef name` and `.defined(name)` (also `.def`): the name is defined
+  (a label or constant, not an import: revised in milestone 3, task 5,
+  to match ca65 2.19) at that point in the file. Testing a name makes no
+  reference to it. `.ifndef name` is the opposite, as for include
+  guards: `.ifndef ACIA_H` / `ACIA_H = 1` / ... / `.endif`. Cheap locals
+  can be tested. `.ifconst expr` / `.ifnconst expr` and `.const(expr)`:
+  whether its value is a constant known at that point (a relocatable
+  address isn't).
 - A conditional must end in the file it starts in; one left open is an
-  error at its `.if`.
-- `.error "msg"` and `.warning "msg"` report at the directive; `.out
-  "msg"` prints the message. `-D name[=value]` defines a constant
-  (default 1) before the first line.
+  error at its `.if`, and an `.endif` (or `.else`, `.elseif`) for a
+  conditional of another file is an error too.
+- `.error "msg"` and `.warning "msg"` report the message at the
+  directive; `.out "msg"` prints it on standard output. `-D
+  name[=value]` (also `-Dname`) defines a constant before the first
+  line: 0 without a value, as in ca65 (revised in task 5; the plan had
+  1), and otherwise decimal, `$hex` or `0xhex`, optionally negative. It
+  doesn't start a scope for cheap locals.
 - Not now: ca65's CPU conditionals (`.ifp02` and so on).
+
+How it works (task 5; `src/ca69/cond.c`), checked with ca65 2.19:
+
+- Lines in a branch that isn't assembled are skipped unread, except that
+  a conditional directive at the start (or after a label, which isn't
+  defined) keeps track of nesting. A `.elseif` after the branch taken
+  isn't read either.
+- As in ca65, `&&` and `||` evaluate both sides, so `.if .defined(c) &&
+  c > 1` is an error when `c` isn't defined; nest the tests instead.
+- Each file ends with its own end-of-file token, so the conditionals
+  opened in it can be checked before reading goes on in the file that
+  included it.
 
 **Macros.**
 
@@ -875,7 +894,8 @@ How symbols are resolved (milestone 2, task 7; `src/ld69/link.c`):
 
 ### Command lines
 
-- `ca69 [-o file.o] [--cpu CPU] [--feature NAME] [-I dir]... file.s`:
+- `ca69 [-o file.o] [--cpu CPU] [--feature NAME] [-I dir]... [-D
+  name[=value]]... file.s`:
   the default output is the input name with its extension replaced by
   `.o`, as in ca65. `-I` has the long form `--include-dir`, as in ca65.
   Command-line tests write into the build tree.
@@ -1080,7 +1100,9 @@ Notes for resuming:
   directives are `.segment`, `.import`, `.export`, the data directives
   (milestone 3, task 1) and `.res`/`.align` (task 2). Cheap locals
   and unnamed labels work (task 3; `symtab.c`), as do `.include`,
-  `.incbin`, `.setcpu` and `.feature` (task 4; `input.c`). An absolute
+  `.incbin`, `.setcpu` and `.feature` (task 4; `input.c`), and
+  conditionals, `.error`/`.warning`/`.out` and `-D` (task 5;
+  `cond.c`). An absolute
   origin for `CODE` and the direct page are still only `AsmOptions`
   fields; the golden tests and most unit tests use absolute code, set
   from `@cpu`, `@org` and `@setdp`.

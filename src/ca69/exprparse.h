@@ -19,7 +19,8 @@
  * Primaries: integers, character constants, symbols (`name`, `a::b`,
  * `::name`, `@local`, unnamed references `:+` / `:--`), `*` (the program
  * counter), parenthesized expressions, and the functions .lobyte, .hibyte,
- * .bankbyte, .loword, .hiword, .min, .max and .strlen.
+ * .bankbyte, .loword, .hiword, .min, .max and .strlen, and .defined (.def)
+ * and .const, which are decided when they are read (a constant 0 or 1).
  *
  * Unary `<` and `>`: in byte mode (`.feature lt_gt_bytes`) they are ca65's
  * low-byte and high-byte operators. Otherwise they force operand sizes,
@@ -62,6 +63,18 @@ typedef struct ExprParser {
      */
     uint32_t (*ref_symbol)(void *ctx, const SymRefSyntax *ref, const SrcPos *pos);
     void *ctx;
+
+    /*
+     * .defined(name): whether `name` (SYMREF_NAME or SYMREF_CHEAP_LOCAL) is
+     * defined at this point; no reference to it is made. NULL if symbols
+     * can't be used.
+     */
+    bool (*is_defined)(void *ctx, const SymRefSyntax *ref);
+    /*
+     * .const(expr): whether the value of `e` is a constant known at this
+     * point. `e` remains the parser's. NULL if this can't be known.
+     */
+    bool (*is_const)(void *ctx, Expr *e);
 } ExprParser;
 
 /*

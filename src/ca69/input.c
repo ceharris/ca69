@@ -13,7 +13,7 @@ void input_init(InputStack *in, StrPool *pool)
     in->pool = pool;
 }
 
-static void pop(InputStack *in)
+void input_pop(InputStack *in)
 {
     InputFile *f = &in->files[--in->depth];
     sb_free(&f->text);
@@ -23,7 +23,7 @@ static void pop(InputStack *in)
 void input_free(InputStack *in)
 {
     while (in->depth)
-        pop(in);
+        input_pop(in);
     free(in->files);
     memset(in, 0, sizeof *in);
 }
@@ -70,12 +70,7 @@ void input_push(InputStack *in, const char *name, const char *text, size_t len)
 void input_token_source(void *stack, Token *tok)
 {
     InputStack *in = stack;
-    for (;;) {
-        scanner_next(&in->files[in->depth - 1].scanner, tok);
-        if (tok->kind != TOK_EOF || in->depth == 1)
-            return;
-        pop(in);
-    }
+    scanner_next(&in->files[in->depth - 1].scanner, tok);
 }
 
 /* `dir` + `name` if that file exists (caller frees), otherwise NULL. */

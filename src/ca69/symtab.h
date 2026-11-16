@@ -129,6 +129,9 @@ Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos);
  */
 uint32_t symtab_ref_local(SymTab *t, StrId name, const SrcPos *pos);
 
+/* The cheap local `name` in the current scope, or 0 if it has never been seen. */
+uint32_t symtab_find_local(const SymTab *t, StrId name);
+
 /* Define a cheap local in the current scope, as symtab_define does. */
 Symbol *symtab_define_local(SymTab *t, StrId name, SymKind kind, const SrcPos *pos);
 

@@ -1,0 +1,192 @@
+#include "ca69/cond.h"
+
+#include <string.h>
+
+#include "common/diag.h"
+#include "common/mem.h"
+
+typedef enum CondKind {
+    COND_IF,       /* .if expr */
+    COND_IFDEF,    /* .ifdef name */
+    COND_IFNDEF,   /* .ifndef name */
+    COND_IFCONST,  /* .ifconst expr */
+    COND_IFNCONST, /* .ifnconst expr */
+    COND_ELSEIF,
+    COND_ELSE,
+    COND_ENDIF
+} CondKind;
+
+static const struct {
+    const char *name; /* lower case */
+    CondKind kind;
+} conds[] = {
+    { ".if", COND_IF },           { ".ifdef", COND_IFDEF },   { ".ifndef", COND_IFNDEF },
+    { ".ifconst", COND_IFCONST }, { ".ifnconst", COND_IFNCONST },
+    { ".elseif", COND_ELSEIF },   { ".else", COND_ELSE },     { ".endif", COND_ENDIF },
+};
+
+/* Compare a name, ignoring case, with a lower-case one. */
+static bool same_name(const char *text, const char *lower)
+{
+    for (; *text && *lower; text++, lower++) {
+        char c = *text >= 'A' && *text <= 'Z' ? (char)(*text - 'A' + 'a') : *text;
+        if (c != *lower)
+            return false;
+    }
+    return *text == *lower;
+}
+
+/* The kind of conditional directive `t` names; false if it names none. */
+static bool find(Asm *a, const Token *t, CondKind *kind)
+{
+    if (t->kind != TOK_DOT_IDENT)
+        return false;
+    const char *name = strpool_str(&a->pool, t->str);
+    for (size_t i = 0; i < sizeof conds / sizeof conds[0]; i++) {
+        if (same_name(name, conds[i].name)) {
+            *kind = conds[i].kind;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool cond_active(const Asm *a)
+{
+    return a->nconds == 0 || a->conds[a->nconds - 1].active;
+}
+
+bool cond_is_directive(Asm *a, const Token *t)
+{
+    CondKind k;
+    return find(a, t, &k);
+}
+
+/* Report anything left on the line; false if there is. */
+static bool end_of_line(Asm *a)
+{
+    TokenKind k = asm_cur(a)->kind;
+    if (k == TOK_EOL || k == TOK_EOF)
+        return true;
+    asm_expected(a, "end of line");
+    return false;
+}
+
+/* Read and decide the condition of `kind` (not ELSE or ENDIF); false after an error. */
+static bool condition(Asm *a, CondKind kind, bool *result)
+{
+    switch (kind) {
+    case COND_IFDEF:
+    case COND_IFNDEF: {
+        const Token *t = asm_cur(a);
+        if (t->kind != TOK_IDENT && t->kind != TOK_LOCAL_IDENT) {
+            asm_expected(a, "symbol name");
+            return false;
+        }
+        bool def = asm_defined(a, t->str, t->kind == TOK_LOCAL_IDENT);
+        *result = kind == COND_IFDEF ? def : !def;
+        asm_advance(a);
+        break;
+    }
+    case COND_IFCONST:
+    case COND_IFNCONST: {
+        Expr *e = asm_parse_expr(a);
+        if (!e)
+            return false;
+        bool c = asm_is_const(a, e);
+        expr_free(e);
+        *result = kind == COND_IFCONST ? c : !c;
+        break;
+    }
+    default: {
+        int32_t v;
+        if (!asm_constant(a, "the condition", &v))
+            return false;
+        *result = v != 0;
+        break;
+    }
+    }
+    return end_of_line(a);
+}
+
+/*
+ * The innermost conditional, if it is in the current file; otherwise
+ * reports that `name` has no `.if` and returns NULL.
+ */
+static AsmCond *current(Asm *a, const Token *name)
+{
+    AsmCond *c = a->nconds ? &a->conds[a->nconds - 1] : NULL;
+    if (c && c->depth == a->input.depth)
+        return c;
+    diag_error(&name->pos, "'%s' without '.if'%s", strpool_str(&a->pool, name->str),
+               c ? " in this file" : "");
+    return NULL;
+}
+
+bool cond_directive(Asm *a)
+{
+    Token name = *asm_cur(a);
+    CondKind kind;
+    if (!find(a, &name, &kind))
+        return false;
+    asm_advance(a);
+
+    if (kind <= COND_IFNCONST) {
+        bool outer = cond_active(a);
+        a->conds = xgrow(a->conds, &a->conds_cap, a->nconds + 1, sizeof *a->conds);
+        AsmCond *c = &a->conds[a->nconds++];
+        memset(c, 0, sizeof *c);
+        c->pos = name.pos;
+        c->name = name.str;
+        c->depth = a->input.depth;
+        c->parent_active = outer;
+        c->taken = !outer; /* nothing in it is assembled */
+        if (!outer)
+            return true;
+        bool result = false;
+        bool ok = condition(a, kind, &result);
+        c = &a->conds[a->nconds - 1];
+        c->active = result;
+        c->taken = result;
+        return ok;
+    }
+
+    AsmCond *c = current(a, &name);
+    if (!c)
+        return false;
+    if (kind == COND_ENDIF) {
+        a->nconds--;
+        return end_of_line(a);
+    }
+    if (c->seen_else) {
+        diag_error(&name.pos, "'%s' after '.else'", strpool_str(&a->pool, name.str));
+        return false;
+    }
+    if (kind == COND_ELSE) {
+        c->seen_else = true;
+        c->active = c->parent_active && !c->taken;
+        c->taken = true;
+        return end_of_line(a);
+    }
+    /* .elseif: decided only if no branch has been taken; otherwise not read. */
+    c->active = false;
+    if (c->taken) {
+        while (asm_cur(a)->kind != TOK_EOL && asm_cur(a)->kind != TOK_EOF)
+            asm_advance(a);
+        return true;
+    }
+    bool result = false;
+    bool ok = condition(a, COND_IF, &result);
+    c = &a->conds[a->nconds - 1];
+    c->active = result;
+    c->taken = result;
+    return ok;
+}
+
+void cond_end_file(Asm *a)
+{
+    while (a->nconds && a->conds[a->nconds - 1].depth == a->input.depth) {
+        const AsmCond *c = &a->conds[--a->nconds];
+        diag_error(&c->pos, "'%s' has no '.endif' in this file", strpool_str(&a->pool, c->name));
+    }
+}
