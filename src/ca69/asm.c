@@ -15,28 +15,62 @@ void asm_default_options(AsmOptions *opt)
     opt->cpu = CPU_6809;
 }
 
-/* Start a new fragment for the bytes that follow. */
-static void push_frag(Asm *a)
+/* ---- Segments ---- */
+
+static AsmSegment *cur_seg(Asm *a)
 {
-    a->frags = xgrow(a->frags, &a->frags_cap, a->nfrags + 1, sizeof *a->frags);
-    Frag *f = &a->frags[a->nfrags];
+    return &a->segs[a->cur_seg];
+}
+
+/* The address of a segment's first byte: 0 in relocatable code. */
+static uint32_t origin(const AsmSegment *sg)
+{
+    return sg->absolute ? sg->org : 0;
+}
+
+/* Start a new fragment for the bytes that follow. */
+static void push_frag(AsmSegment *sg)
+{
+    sg->frags = xgrow(sg->frags, &sg->frags_cap, sg->nfrags + 1, sizeof *sg->frags);
+    Frag *f = &sg->frags[sg->nfrags];
     memset(f, 0, sizeof *f);
-    f->offset = a->ncode;
-    a->cur_frag = a->nfrags++;
+    f->offset = sg->ncode;
+    sg->cur_frag = sg->nfrags++;
 }
 
 /* Record the length of the current fragment, if its bytes are fixed. */
-static void close_frag(Asm *a)
+static void close_frag(AsmSegment *sg)
 {
-    Frag *f = &a->frags[a->cur_frag];
+    Frag *f = &sg->frags[sg->cur_frag];
     if (!f->sizable)
-        f->len = a->ncode - f->offset;
+        f->len = sg->ncode - f->offset;
 }
 
-/* The address of the first byte: 0 in relocatable code. */
-static uint32_t origin(const Asm *a)
+/* Add a segment; returns its index. */
+static size_t add_segment(Asm *a, StrId name, bool absolute, uint16_t org)
 {
-    return a->opt.absolute ? a->opt.org : 0;
+    a->segs = xgrow(a->segs, &a->segs_cap, a->nsegs + 1, sizeof *a->segs);
+    AsmSegment *sg = &a->segs[a->nsegs];
+    memset(sg, 0, sizeof *sg);
+    sg->name = name;
+    sg->absolute = absolute;
+    sg->org = org;
+    if (!absolute)
+        sg->base = symtab_add_segment(&a->syms, name);
+    sg->pc = origin(sg);
+    push_frag(sg);
+    return a->nsegs++;
+}
+
+void asm_switch_segment(Asm *a, StrId name)
+{
+    for (size_t i = 0; i < a->nsegs; i++) {
+        if (a->segs[i].name == name) {
+            a->cur_seg = i;
+            return;
+        }
+    }
+    a->cur_seg = add_segment(a, name, false, 0);
 }
 
 void asm_init(Asm *a, const AsmOptions *opt)
@@ -45,24 +79,25 @@ void asm_init(Asm *a, const AsmOptions *opt)
     a->opt = *opt;
     strpool_init(&a->pool);
     symtab_init(&a->syms, &a->pool);
-    if (!opt->absolute)
-        a->seg_base = symtab_add_segment(&a->syms, strpool_intern(&a->pool, "CODE"));
-    a->pc = origin(a);
-    push_frag(a);
+    add_segment(a, strpool_intern(&a->pool, "CODE"), opt->absolute, opt->org);
 }
 
 void asm_free(Asm *a)
 {
-    for (size_t i = 0; i < a->nfixups; i++)
-        expr_free(a->fixups[i].expr);
-    free(a->fixups);
-    for (size_t i = 0; i < a->nfrags; i++) {
-        expr_free(a->frags[i].sz.imm);
-        expr_free(a->frags[i].sz.expr);
+    for (size_t i = 0; i < a->nsegs; i++) {
+        AsmSegment *sg = &a->segs[i];
+        for (size_t j = 0; j < sg->nfixups; j++)
+            expr_free(sg->fixups[j].expr);
+        for (size_t j = 0; j < sg->nfrags; j++) {
+            expr_free(sg->frags[j].sz.imm);
+            expr_free(sg->frags[j].sz.expr);
+        }
+        free(sg->fixups);
+        free(sg->frags);
+        free(sg->code);
     }
-    free(a->frags);
+    free(a->segs);
     free(a->stmts);
-    free(a->code);
     symtab_free(&a->syms);
     strpool_free(&a->pool);
     memset(a, 0, sizeof *a);
@@ -115,13 +150,13 @@ static void skip_line(Asm *a)
 }
 
 /*
- * Whether a->pc and a->stmt_pc are real addresses: true until the first
- * sizable instruction, whose size isn't known until layout, and after
- * layout.
+ * Whether the current segment's pc and a->stmt_pc are real addresses:
+ * true until the segment's first sizable instruction, whose size isn't
+ * known until layout, and after layout.
  */
-static bool addresses_known(const Asm *a)
+static bool addresses_known(Asm *a)
 {
-    return a->nsizable == 0 || a->laid_out;
+    return cur_seg(a)->nsizable == 0 || a->laid_out;
 }
 
 /*
@@ -131,14 +166,16 @@ static bool addresses_known(const Asm *a)
  */
 static void place_label(Asm *a, Symbol *s)
 {
-    s->base = a->seg_base;
+    AsmSegment *sg = cur_seg(a);
+    s->base = sg->base;
+    s->seg = a->cur_seg;
     if (addresses_known(a)) {
         s->known = true;
         s->value = (int32_t)a->stmt_pc;
     } else {
         s->located = true;
         s->frag = a->stmt_frag;
-        s->frag_offset = a->stmt_offset - a->frags[a->stmt_frag].offset;
+        s->frag_offset = a->stmt_offset - sg->frags[a->stmt_frag].offset;
     }
 }
 
@@ -183,7 +220,7 @@ static void bind_pc(Asm *a, Expr *e)
     if (!e)
         return;
     if (e->kind == EXPR_PC) {
-        if (a->opt.absolute && addresses_known(a)) {
+        if (cur_seg(a)->absolute && addresses_known(a)) {
             e->kind = EXPR_CONST;
             e->value = (int32_t)a->stmt_pc;
         } else {
@@ -214,22 +251,23 @@ EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value)
 }
 
 /*
- * Evaluate the target of a relative operand to an address in this
- * segment: a constant in absolute code, and in relocatable code an offset
- * from the segment's start. Any other target (an absolute address from
- * relocatable code, or a value with other link-time terms) gives
+ * Evaluate the target of a relative operand in segment `sg` to an address
+ * in that segment: a constant in absolute code, and in relocatable code an
+ * offset from the segment's start. Any other target (an absolute address
+ * from relocatable code, or a value with other link-time terms) gives
  * EVAL_LINK: the offset to it depends on where the linker puts things.
  */
-static EvalStatus eval_target(Asm *a, const Expr *e, bool report, int32_t *value)
+static EvalStatus eval_target(Asm *a, const AsmSegment *sg, const Expr *e, bool report,
+                              int32_t *value)
 {
     ExprEnv env = symtab_env(&a->syms);
     ExprValue v;
     EvalStatus st = expr_eval_value(e, &env, report, &v);
     if (st != EVAL_OK)
         return st;
-    bool here = a->seg_base ? v.nterms == 1 && v.terms[0].base == a->seg_base &&
-                                  v.terms[0].coef == 1
-                            : v.nterms == 0;
+    bool here = sg->base ? v.nterms == 1 && v.terms[0].base == sg->base &&
+                               v.terms[0].coef == 1
+                         : v.nterms == 0;
     if (!here)
         return EVAL_LINK;
     *value = v.value;
@@ -241,34 +279,39 @@ static bool is_relative(OperandSize size)
     return size == OSIZE_REL8 || size == OSIZE_REL16;
 }
 
-/* Evaluate an operand: its target if it is relative, else a constant. */
-static EvalStatus eval_operand(Asm *a, OperandSize size, const Expr *e, bool report,
-                               int32_t *value)
+/*
+ * Evaluate an operand in segment `sg`: its target if it is relative, else
+ * a constant.
+ */
+static EvalStatus eval_operand(Asm *a, const AsmSegment *sg, OperandSize size, const Expr *e,
+                               bool report, int32_t *value)
 {
-    return is_relative(size) ? eval_target(a, e, report, value) : eval(a, e, report, value);
+    return is_relative(size) ? eval_target(a, sg, e, report, value)
+                             : eval(a, e, report, value);
 }
 
 /* ---- Output ---- */
 
-/* Report code past 64K, once. */
-static void overflow(Asm *a, const SrcPos *pos)
+/* Report code past 64K in a segment, once. */
+static void overflow(Asm *a, AsmSegment *sg, const SrcPos *pos)
 {
-    if (a->overflowed)
+    if (sg->overflowed)
         return;
-    if (a->opt.absolute)
+    if (sg->absolute)
         diag_error(pos, "code extends past address $FFFF");
     else
-        diag_error(pos, "segment '%s' is larger than 64K", symtab_name(&a->syms, a->seg_base));
-    a->overflowed = true;
+        diag_error(pos, "segment '%s' is larger than 64K", strpool_str(&a->pool, sg->name));
+    sg->overflowed = true;
 }
 
 void asm_emit_byte(Asm *a, uint8_t b)
 {
-    if (a->pc > 0xFFFF)
-        overflow(a, &asm_cur(a)->pos);
-    a->code = xgrow(a->code, &a->code_cap, a->ncode + 1, 1);
-    a->code[a->ncode++] = b;
-    a->pc++;
+    AsmSegment *sg = cur_seg(a);
+    if (sg->pc > 0xFFFF)
+        overflow(a, sg, &asm_cur(a)->pos);
+    sg->code = xgrow(sg->code, &sg->code_cap, sg->ncode + 1, 1);
+    sg->code[sg->ncode++] = b;
+    sg->pc++;
 }
 
 void asm_emit_opcode(Asm *a, uint16_t op)
@@ -317,12 +360,12 @@ static bool in_direct_page(const Asm *a, int32_t v)
 }
 
 /*
- * Check `value` against an operand size and store it at `offset`; `base`
- * is the address after the operand. Reports and returns false if it
+ * Check `value` against an operand size and store it at `offset` in
+ * `code`; `base` is the address after the operand. Reports and returns false if it
  * doesn't fit.
  */
-static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset,
-                          uint32_t base, const SrcPos *pos)
+static bool store_operand(const Asm *a, uint8_t *code, OperandSize size, int32_t value,
+                          size_t offset, uint32_t base, const SrcPos *pos)
 {
     switch (size) {
     case OSIZE_NONE:
@@ -333,21 +376,21 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
         return true;
     case OSIZE_LONG:
         for (int i = 0; i < 4; i++)
-            a->code[offset + (size_t)i] = (uint8_t)(((uint32_t)value >> (24 - 8 * i)) & 0xFF);
+            code[offset + (size_t)i] = (uint8_t)(((uint32_t)value >> (24 - 8 * i)) & 0xFF);
         return true;
     case OSIZE_SBYTE:
         if (value < -128 || value > 127) {
             diag_error(pos, "offset %ld doesn't fit in 8 bits (-128 to 127)", (long)value);
             return false;
         }
-        a->code[offset] = (uint8_t)(value & 0xFF);
+        code[offset] = (uint8_t)(value & 0xFF);
         return true;
     case OSIZE_OFFSET5:
         if (value < -16 || value > 15) {
             diag_error(pos, "offset %ld doesn't fit in 5 bits (-16 to 15)", (long)value);
             return false;
         }
-        a->code[offset] |= (uint8_t)(value & 0x1F);
+        code[offset] |= (uint8_t)(value & 0x1F);
         return true;
     case OSIZE_REL8:
     case OSIZE_REL16: {
@@ -360,10 +403,10 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
                            "(-128 to 127)", (long)d);
                 return false;
             }
-            a->code[offset] = (uint8_t)(d & 0xFF);
+            code[offset] = (uint8_t)(d & 0xFF);
         } else {
-            a->code[offset] = (uint8_t)(((uint32_t)d >> 8) & 0xFF);
-            a->code[offset + 1] = (uint8_t)(d & 0xFF);
+            code[offset] = (uint8_t)(((uint32_t)d >> 8) & 0xFF);
+            code[offset + 1] = (uint8_t)(d & 0xFF);
         }
         return true;
     }
@@ -372,7 +415,7 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
             diag_error(pos, "value %ld doesn't fit in 8 bits (-128 to 255)", (long)value);
             return false;
         }
-        a->code[offset] = (uint8_t)(value & 0xFF);
+        code[offset] = (uint8_t)(value & 0xFF);
         return true;
     case OSIZE_WORD:
     case OSIZE_DIRECT:
@@ -380,8 +423,8 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
         if (!check_address(value, pos))
             return false;
         if (size == OSIZE_WORD) {
-            a->code[offset] = (uint8_t)(((uint32_t)value >> 8) & 0xFF);
-            a->code[offset + 1] = (uint8_t)(value & 0xFF);
+            code[offset] = (uint8_t)(((uint32_t)value >> 8) & 0xFF);
+            code[offset + 1] = (uint8_t)(value & 0xFF);
             return true;
         }
         if ((a->opt.setdp || size == OSIZE_DIRECT_PAGE) && !in_direct_page(a, value)) {
@@ -389,7 +432,7 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
                        (unsigned long)(value & 0xFFFF), a->opt.dp_page, a->opt.dp_page);
             return false;
         }
-        a->code[offset] = (uint8_t)(value & 0xFF);
+        code[offset] = (uint8_t)(value & 0xFF);
         return true;
     }
     return false;
@@ -397,7 +440,8 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
 
 void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos)
 {
-    size_t offset = a->ncode;
+    AsmSegment *sg = cur_seg(a);
+    size_t offset = sg->ncode;
     int n = operand_bytes(size);
     if (size == OSIZE_OFFSET5)
         offset--; /* the byte already emitted */
@@ -411,20 +455,20 @@ void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos)
     int32_t value = 0;
     EvalStatus st = EVAL_UNKNOWN;
     if (!is_relative(size) || addresses_known(a))
-        st = eval_operand(a, size, e, true, &value);
+        st = eval_operand(a, sg, size, e, true, &value);
     if (st == EVAL_UNKNOWN || st == EVAL_LINK) {
-        a->fixups = xgrow(a->fixups, &a->fixups_cap, a->nfixups + 1, sizeof *a->fixups);
-        Fixup *f = &a->fixups[a->nfixups++];
+        sg->fixups = xgrow(sg->fixups, &sg->fixups_cap, sg->nfixups + 1, sizeof *sg->fixups);
+        Fixup *f = &sg->fixups[sg->nfixups++];
         memset(f, 0, sizeof *f);
         f->size = size;
-        f->frag = a->cur_frag;
+        f->frag = sg->cur_frag;
         f->offset = offset;
         f->expr = e;
         f->pos = *pos;
         return;
     }
     if (st == EVAL_OK)
-        store_operand(a, size, value, offset, a->pc, pos);
+        store_operand(a, sg->code, size, value, offset, sg->pc, pos);
     expr_free(e);
 }
 
@@ -434,24 +478,28 @@ void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos)
  */
 static void resolve_fixups(Asm *a, unsigned errors_before)
 {
-    for (size_t i = 0; i < a->nfixups; i++) {
-        Fixup *f = &a->fixups[i];
-        int32_t value;
-        EvalStatus st = eval_operand(a, f->size, f->expr, true, &value);
-        uint32_t base = origin(a) + (uint32_t)f->offset + (uint32_t)operand_bytes(f->size);
-        if (st == EVAL_OK)
-            store_operand(a, f->size, value, f->offset, base, &f->pos);
-        else if (st == EVAL_LINK)
-            f->link = true;
-        else if (st == EVAL_UNKNOWN && diag_error_count() == errors_before)
-            diag_error(&f->pos, "operand value can't be determined"); /* shouldn't happen */
+    for (size_t i = 0; i < a->nsegs; i++) {
+        AsmSegment *sg = &a->segs[i];
+        for (size_t j = 0; j < sg->nfixups; j++) {
+            Fixup *f = &sg->fixups[j];
+            int32_t value;
+            EvalStatus st = eval_operand(a, sg, f->size, f->expr, true, &value);
+            uint32_t base = origin(sg) + (uint32_t)f->offset + (uint32_t)operand_bytes(f->size);
+            if (st == EVAL_OK)
+                store_operand(a, sg->code, f->size, value, f->offset, base, &f->pos);
+            else if (st == EVAL_LINK)
+                f->link = true;
+            else if (st == EVAL_UNKNOWN && diag_error_count() == errors_before)
+                diag_error(&f->pos, "operand value can't be determined"); /* shouldn't happen */
+        }
     }
 }
 
-bool asm_linked_byte(const Asm *a, size_t offset)
+bool asm_linked_byte(const Asm *a, size_t seg, size_t offset)
 {
-    for (size_t i = 0; i < a->nfixups; i++) {
-        const Fixup *f = &a->fixups[i];
+    const AsmSegment *sg = &a->segs[seg];
+    for (size_t i = 0; i < sg->nfixups; i++) {
+        const Fixup *f = &sg->fixups[i];
         size_t n = f->size == OSIZE_OFFSET5 ? 1 : (size_t)operand_bytes(f->size);
         if (f->link && offset >= f->offset && offset - f->offset < n)
             return true;
@@ -467,10 +515,10 @@ static size_t form_len(const Sizable *s, const AsmForm *f)
            (size_t)operand_bytes(f->size);
 }
 
-/* Evaluate the operand that decides a sizable instruction's form. */
-static EvalStatus eval_sizable(Asm *a, const Sizable *s, int32_t *value)
+/* Evaluate the operand that decides the form of a sizable instruction in `sg`. */
+static EvalStatus eval_sizable(Asm *a, const AsmSegment *sg, const Sizable *s, int32_t *value)
 {
-    return eval_operand(a, s->forms[0].size, s->expr, false, value);
+    return eval_operand(a, sg, s->forms[0].size, s->expr, false, value);
 }
 
 /* Whether form `f` of an instruction at `addr` can hold the value `v`. */
@@ -543,56 +591,59 @@ void asm_emit_sizable(Asm *a, const AsmForm *forms, int nforms, Expr *imm,
      * A value known only at link time needs the largest form, whatever it
      * turns out to be. After an error, that form reports it.
      */
+    AsmSegment *sg = cur_seg(a);
     int32_t v;
-    EvalStatus st = eval_sizable(a, &s, &v);
+    EvalStatus st = eval_sizable(a, sg, &s, &v);
     if (st == EVAL_ERROR || st == EVAL_LINK) {
         emit_form(a, &s, s.nforms - 1);
         return;
     }
     if (st == EVAL_OK && (!relative || addresses_known(a))) {
-        emit_form(a, &s, choose_form(a, &s, &v, a->pc, 0));
+        emit_form(a, &s, choose_form(a, &s, &v, sg->pc, 0));
         return;
     }
-    close_frag(a);
-    push_frag(a);
-    Frag *f = &a->frags[a->cur_frag];
+    close_frag(sg);
+    push_frag(sg);
+    Frag *f = &sg->frags[sg->cur_frag];
     f->sizable = true;
     f->sz = s;
     f->len = form_len(&s, &s.forms[0]);
-    a->pc += (uint32_t)f->len;
-    a->nsizable++;
-    push_frag(a);
+    sg->pc += (uint32_t)f->len;
+    sg->nsizable++;
+    push_frag(sg);
 }
 
 /*
  * Give each fragment its address, and each label whose address depends
- * on layout its provisional value. Returns the address after the code.
+ * on layout its provisional value.
  */
-static uint32_t assign_addresses(Asm *a)
+static void assign_addresses(Asm *a)
 {
-    uint32_t addr = origin(a);
-    for (size_t i = 0; i < a->nfrags; i++) {
-        a->frags[i].addr = addr;
-        addr += (uint32_t)a->frags[i].len;
+    for (size_t i = 0; i < a->nsegs; i++) {
+        AsmSegment *sg = &a->segs[i];
+        uint32_t addr = origin(sg);
+        for (size_t j = 0; j < sg->nfrags; j++) {
+            sg->frags[j].addr = addr;
+            addr += (uint32_t)sg->frags[j].len;
+        }
     }
     for (size_t i = 0; i < a->syms.count; i++) {
         Symbol *s = &a->syms.syms[i];
         if (s->located) {
-            s->value = (int32_t)(a->frags[s->frag].addr + (uint32_t)s->frag_offset);
+            s->value = (int32_t)(a->segs[s->seg].frags[s->frag].addr + (uint32_t)s->frag_offset);
             s->provisional = true;
         }
     }
-    return addr;
 }
 
 /*
- * Enlarge a sizable instruction whose operand doesn't fit, or whose value
- * turns out to be known only at link time; true if it grew.
+ * Enlarge a sizable instruction in `sg` whose operand doesn't fit, or
+ * whose value turns out to be known only at link time; true if it grew.
  */
-static bool relax(Asm *a, Frag *f)
+static bool relax(Asm *a, const AsmSegment *sg, Frag *f)
 {
     int32_t v;
-    EvalStatus st = eval_sizable(a, &f->sz, &v);
+    EvalStatus st = eval_sizable(a, sg, &f->sz, &v);
     if (st != EVAL_OK && st != EVAL_LINK)
         return false; /* reported later */
     int form = st == EVAL_LINK ? f->sz.nforms - 1 : choose_form(a, &f->sz, &v, f->addr, f->len);
@@ -607,19 +658,26 @@ static bool relax(Asm *a, Frag *f)
  * Lay out the code. Each sizable instruction starts at its smallest form;
  * any whose operand doesn't fit is enlarged, and the addresses are worked
  * out again, until nothing changes. Sizes only grow, so this ends. Then
- * every label's address is final. Returns the address after the code.
+ * every label's address is final.
+ *
+ * Each segment has its own addresses, but they are laid out together: a
+ * constant used by an instruction in one segment may depend on the sizes
+ * of instructions in another.
  */
-static uint32_t layout(Asm *a)
+static void layout(Asm *a)
 {
-    close_frag(a);
-    uint32_t end;
+    for (size_t i = 0; i < a->nsegs; i++)
+        close_frag(&a->segs[i]);
     bool grew;
     do {
-        end = assign_addresses(a);
+        assign_addresses(a);
         grew = false;
-        for (size_t i = 0; i < a->nfrags; i++) {
-            if (a->frags[i].sizable && relax(a, &a->frags[i]))
-                grew = true;
+        for (size_t i = 0; i < a->nsegs; i++) {
+            AsmSegment *sg = &a->segs[i];
+            for (size_t j = 0; j < sg->nfrags; j++) {
+                if (sg->frags[j].sizable && relax(a, sg, &sg->frags[j]))
+                    grew = true;
+            }
         }
     } while (grew);
 
@@ -632,60 +690,70 @@ static uint32_t layout(Asm *a)
         }
     }
     a->laid_out = true;
-    return end;
+}
+
+/* After layout: encode a segment's sizable instructions, and put its bytes in address order. */
+static void place_segment(Asm *a, size_t seg)
+{
+    a->cur_seg = seg;
+    AsmSegment *sg = &a->segs[seg];
+    for (size_t i = 0; i < sg->nfrags; i++) {
+        Frag *f = &sg->frags[i];
+        if (!f->sizable)
+            continue;
+        sg->cur_frag = i;
+        sg->pc = f->addr;
+        int32_t v;
+        bool known = eval_sizable(a, sg, &f->sz, &v) == EVAL_OK;
+        int form = choose_form(a, &f->sz, known ? &v : NULL, f->addr, f->len);
+        f->offset = sg->ncode;
+        emit_form(a, &f->sz, form);
+    }
+
+    const Frag *last = &sg->frags[sg->nfrags - 1];
+    uint32_t end = last->addr + (uint32_t)last->len;
+    size_t size = end - origin(sg);
+    uint8_t *code = xmalloc(size ? size : 1);
+    for (size_t i = 0; i < sg->nfrags; i++) {
+        Frag *f = &sg->frags[i];
+        if (f->len) /* sg->code is NULL if nothing was emitted */
+            memcpy(code + (f->addr - origin(sg)), sg->code + f->offset, f->len);
+    }
+    for (size_t i = 0; i < sg->nfixups; i++) {
+        Fixup *x = &sg->fixups[i];
+        const Frag *f = &sg->frags[x->frag];
+        x->offset = f->addr - origin(sg) + (x->offset - f->offset);
+    }
+    for (size_t i = 0; i < sg->nfrags; i++)
+        sg->frags[i].offset = sg->frags[i].addr - origin(sg);
+    free(sg->code);
+    sg->code = code;
+    sg->ncode = sg->code_cap = size;
+    sg->pc = end;
 }
 
 /*
- * After layout: give each statement its address, encode the sizable
- * instructions, and put every fragment's bytes in address order.
+ * After layout: give each statement its address, and place each
+ * segment's code.
  */
-static void place_code(Asm *a, uint32_t end)
+static void place_code(Asm *a)
 {
     for (size_t i = 0; i < a->nstmts; i++) {
         AsmStmt *st = &a->stmts[i];
-        const Frag *f = &a->frags[st->frag];
+        AsmSegment *sg = &a->segs[st->seg];
+        const Frag *f = &sg->frags[st->frag];
         uint32_t addr = f->addr;
         if (f->sizable)
             st->len = f->len;
         else
             addr += (uint32_t)(st->offset - f->offset);
         if (addr + st->len > 0x10000)
-            overflow(a, &st->pos);
+            overflow(a, sg, &st->pos);
         st->addr = (uint16_t)addr;
-        st->offset = addr - origin(a);
+        st->offset = addr - origin(sg);
     }
-
-    for (size_t i = 0; i < a->nfrags; i++) {
-        Frag *f = &a->frags[i];
-        if (!f->sizable)
-            continue;
-        a->cur_frag = i;
-        a->pc = f->addr;
-        int32_t v;
-        bool known = eval_sizable(a, &f->sz, &v) == EVAL_OK;
-        int form = choose_form(a, &f->sz, known ? &v : NULL, f->addr, f->len);
-        f->offset = a->ncode;
-        emit_form(a, &f->sz, form);
-    }
-
-    size_t size = end - origin(a);
-    uint8_t *code = xmalloc(size ? size : 1);
-    for (size_t i = 0; i < a->nfrags; i++) {
-        Frag *f = &a->frags[i];
-        if (f->len) /* a->code is NULL if nothing was emitted */
-            memcpy(code + (f->addr - origin(a)), a->code + f->offset, f->len);
-    }
-    for (size_t i = 0; i < a->nfixups; i++) {
-        Fixup *x = &a->fixups[i];
-        const Frag *f = &a->frags[x->frag];
-        x->offset = f->addr - origin(a) + (x->offset - f->offset);
-    }
-    for (size_t i = 0; i < a->nfrags; i++)
-        a->frags[i].offset = a->frags[i].addr - origin(a);
-    free(a->code);
-    a->code = code;
-    a->ncode = a->code_cap = size;
-    a->pc = end;
+    for (size_t i = 0; i < a->nsegs; i++)
+        place_segment(a, i);
 }
 
 /* ---- Statements ---- */
@@ -767,12 +835,14 @@ static bool is_mnemonic(Asm *a, const Token *t)
 /* One line; the current token is its first. */
 static void statement(Asm *a)
 {
-    a->stmt_pc = a->pc;
-    a->stmt_frag = a->cur_frag;
-    a->stmt_offset = a->ncode;
+    AsmSegment *sg = cur_seg(a);
+    a->stmt_pc = sg->pc;
+    a->stmt_frag = sg->cur_frag;
+    a->stmt_offset = sg->ncode;
     a->stmt_sym = 0;
-    size_t start = a->ncode;
-    size_t nfrags = a->nfrags;
+    size_t seg = a->cur_seg;
+    size_t start = sg->ncode;
+    size_t nfrags = sg->nfrags;
     Token first = *asm_cur(a);
     bool ok = true;
 
@@ -803,18 +873,25 @@ static void statement(Asm *a)
         asm_expected(a, "end of line");
     skip_line(a);
 
-    /* Addresses are filled in after layout (place_code). */
-    if (a->ncode > start || a->nfrags > nfrags) {
+    /*
+     * Record the statement's bytes; addresses are filled in after layout
+     * (place_code). A statement that switches segments has none.
+     */
+    if (a->cur_seg != seg)
+        return;
+    sg = cur_seg(a);
+    if (sg->ncode > start || sg->nfrags > nfrags) {
         a->stmts = xgrow(a->stmts, &a->stmts_cap, a->nstmts + 1, sizeof *a->stmts);
         AsmStmt *s = &a->stmts[a->nstmts++];
         memset(s, 0, sizeof *s);
         s->pos = first.pos;
-        if (a->nfrags > nfrags) {
+        s->seg = seg;
+        if (sg->nfrags > nfrags) {
             s->frag = nfrags; /* a sizable instruction */
         } else {
-            s->frag = a->cur_frag;
+            s->frag = sg->cur_frag;
             s->offset = start;
-            s->len = a->ncode - start;
+            s->len = sg->ncode - start;
         }
     }
 }
@@ -832,9 +909,9 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     while (asm_cur(a)->kind != TOK_EOF)
         statement(a);
 
-    uint32_t end = layout(a);
+    layout(a);
     symtab_check(&a->syms);
-    place_code(a, end);
+    place_code(a);
     resolve_fixups(a, errors_before);
     return diag_error_count() == errors_before;
 }

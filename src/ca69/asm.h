@@ -7,15 +7,16 @@
  * A statement is
  *
  *     [label:] [mnemonic [operand]]
+ *     [label:] directive [arguments]
  *     name = expression
  *
- * Code is assembled into a single byte buffer, either at an absolute
- * origin or as one relocatable segment, CODE (more segments and the
- * object file come later in milestone 2). In relocatable code, addresses
+ * Code goes into segments, each a byte buffer laid out on its own. Code
+ * before the first `.segment` is in CODE, which AsmOptions can make
+ * absolute; other segments are relocatable. In relocatable code, addresses
  * are offsets from the start of the segment, which the linker places:
  * labels are relative to the segment's base (see symtab.h), and operands
- * whose values depend on where the segment goes are left for the linker
- * (Fixup.link).
+ * whose values depend on where segments go, or on imported symbols, are
+ * left for the linker (Fixup.link).
  *
  * An instruction whose operand value is known when it is read gets its
  * size then. One whose size depends on a value that isn't known yet (a
@@ -39,22 +40,23 @@
 
 typedef struct AsmOptions {
     Cpu cpu;
-    bool absolute;     /* assemble at `org`; otherwise relocatable */
-    uint16_t org;      /* address of the first byte, if absolute */
+    bool absolute;     /* assemble CODE at `org`; otherwise relocatable */
+    uint16_t org;      /* address of CODE's first byte, if absolute */
     bool setdp;        /* as if `.setdp dp_page` were in effect */
     uint8_t dp_page;   /* direct page assumed for addresses (default 0) */
     bool lt_gt_bytes;  /* unary < and > mean low byte / high byte */
 } AsmOptions;
 
-/* 6809, relocatable, direct page 0 assumed (no .setdp), lwasm-style < and >. */
+/* 6809, relocatable CODE, direct page 0 assumed (no .setdp), lwasm-style < and >. */
 void asm_default_options(AsmOptions *opt);
 
 /* The bytes produced by one statement (after asm_assemble). */
 typedef struct AsmStmt {
     SrcPos pos;    /* start of the statement */
+    size_t seg;    /* its segment, an index into Asm.segs */
     uint16_t addr; /* address of its first byte (in relocatable code, its
                       offset in the segment) */
-    size_t offset; /* into Asm.code */
+    size_t offset; /* into the segment's code */
     size_t len;
     size_t frag;   /* while assembling: the fragment holding its bytes */
 } AsmStmt;
@@ -87,8 +89,8 @@ typedef struct Fixup {
     OperandSize size;
     bool link;     /* after asm_assemble: its value is known only when the
                       program is linked, and its bytes are left as 0 */
-    size_t frag;   /* the fragment it is in */
-    size_t offset; /* into Asm.code */
+    size_t frag;   /* the fragment it is in, in its segment */
+    size_t offset; /* into the segment's code */
     Expr *expr;    /* owned */
     SrcPos pos;    /* start of the operand expression */
 } Fixup;
@@ -117,13 +119,13 @@ typedef struct Sizable {
 } Sizable;
 
 /*
- * A piece of the output: bytes of a fixed size, or one sizable
- * instruction. The bytes of a fixed fragment are in Asm.code as they are
- * assembled; a sizable instruction's are added once layout has chosen its
- * form.
+ * A piece of a segment: bytes of a fixed size, or one sizable
+ * instruction. The bytes of a fixed fragment are in the segment's code as
+ * they are assembled; a sizable instruction's are added once layout has
+ * chosen its form.
  */
 typedef struct Frag {
-    size_t offset;  /* of its bytes in Asm.code */
+    size_t offset;  /* of its bytes in the segment's code */
     size_t len;     /* its length (a sizable instruction's current form) */
     uint32_t addr;  /* address of its first byte (an offset in relocatable
                        code), set by layout */
@@ -131,37 +133,52 @@ typedef struct Frag {
     Sizable sz;     /* if sizable */
 } Frag;
 
-typedef struct Asm {
-    AsmOptions opt;
-    StrPool pool;
-    SymTab syms;
-    uint32_t seg_base; /* relocatable code: the segment's SYM_SEGMENT
-                          symbol; 0 if absolute */
+/*
+ * A segment. Until layout its code is in assembly order, fragment after
+ * fragment; after layout (asm_assemble), in address order.
+ */
+typedef struct AsmSegment {
+    StrId name;
+    bool absolute;    /* at `org`; otherwise relocatable */
+    uint16_t org;
+    uint32_t base;    /* relocatable: its SYM_SEGMENT symbol; 0 if absolute */
 
     uint8_t *code;
     size_t ncode;
     size_t code_cap;
-    AsmStmt *stmts;
-    size_t nstmts;
-    size_t stmts_cap;
-    Fixup *fixups;
-    size_t nfixups;
-    size_t fixups_cap;
     Frag *frags;
     size_t nfrags;
     size_t frags_cap;
+    Fixup *fixups;
+    size_t nfixups;
+    size_t fixups_cap;
     size_t cur_frag;  /* the fragment bytes are added to */
     size_t nsizable;  /* sizable fragments so far */
-    bool laid_out;    /* layout is done: every address is known */
-
     uint32_t pc;      /* address of the next byte, if addresses are known;
                          otherwise with each sizable instruction's smallest
                          form */
-    uint32_t stmt_pc; /* the same for the current statement */
-    size_t stmt_frag; /* where the current statement starts: fragment and */
-    size_t stmt_offset; /* offset into Asm.code */
-    uint32_t stmt_sym;  /* hidden label for '*' in this statement, or 0 */
     bool overflowed;  /* "past $FFFF" has been reported */
+} AsmSegment;
+
+typedef struct Asm {
+    AsmOptions opt;
+    StrPool pool;
+    SymTab syms;
+
+    AsmSegment *segs; /* segs[0] is CODE */
+    size_t nsegs;
+    size_t segs_cap;
+    size_t cur_seg;   /* the segment code goes into */
+    AsmStmt *stmts;
+    size_t nstmts;
+    size_t stmts_cap;
+    bool laid_out;    /* layout is done: every address is known */
+
+    /* The current statement: */
+    uint32_t stmt_pc;   /* its address (see AsmSegment.pc) */
+    size_t stmt_frag;   /* where it starts: fragment and */
+    size_t stmt_offset; /* offset into the segment's code */
+    uint32_t stmt_sym;  /* hidden label for '*' in it, or 0 */
 
     TokenReader in;
     ExprParser ep;
@@ -177,10 +194,18 @@ void asm_free(Asm *a);
 bool asm_assemble(Asm *a, const char *name, const char *text, size_t len);
 
 /*
- * After asm_assemble: whether the byte at `offset` in Asm.code is (part
- * of) an operand that the linker fills in.
+ * After asm_assemble: whether the byte at `offset` in segment `seg`'s
+ * code is (part of) an operand that the linker fills in.
  */
-bool asm_linked_byte(const Asm *a, size_t offset);
+bool asm_linked_byte(const Asm *a, size_t seg, size_t offset);
+
+/* ---- For directives (directive.c) ---- */
+
+/*
+ * Continue in the segment called `name`, creating it (relocatable) if
+ * this is its first use.
+ */
+void asm_switch_segment(Asm *a, StrId name);
 
 /* ---- For the instruction encoder (insn.c) ---- */
 

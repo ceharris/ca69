@@ -65,7 +65,7 @@ set_tests_properties(ca69_dump_tokens_missing_file PROPERTIES WILL_FAIL TRUE)
 add_test(NAME ca69_dump_code
     COMMAND ca69 --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/basic.s)
 set_tests_properties(ca69_dump_code PROPERTIES
-    PASS_REGULAR_EXPRESSION "^3: 0000 86 12\r?\n4: 0002 96 34\r?\n5: 0004 be \\.\\. \\.\\.\r?\n6: 0007 10 3f\r?\n7: 0009 12\r?\n$")
+    PASS_REGULAR_EXPRESSION "^3: CODE 0000 86 12\r?\n4: CODE 0002 96 34\r?\n5: CODE 0004 be \\.\\. \\.\\.\r?\n6: CODE 0007 10 3f\r?\n7: CODE 0009 12\r?\n$")
 add_test(NAME ca69_assembly_error COMMAND ca69 ${CMAKE_CURRENT_SOURCE_DIR}/data/error.s)
 set_tests_properties(ca69_assembly_error PROPERTIES
     PASS_REGULAR_EXPRESSION "error.s:2:14: error: value 256 doesn't fit in 8 bits")
@@ -74,7 +74,7 @@ set_tests_properties(ca69_assembly_error PROPERTIES
 add_test(NAME ca69_cpu_6309
     COMMAND ca69 --cpu 6309 --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/6309.s)
 set_tests_properties(ca69_cpu_6309 PROPERTIES
-    PASS_REGULAR_EXPRESSION "^2: 0000 cd 12 34 56 78\r?\n$")
+    PASS_REGULAR_EXPRESSION "^2: CODE 0000 cd 12 34 56 78\r?\n$")
 add_test(NAME ca69_cpu_6809_rejects_6309
     COMMAND ca69 --cpu 6809 ${CMAKE_CURRENT_SOURCE_DIR}/data/6309.s)
 set_tests_properties(ca69_cpu_6809_rejects_6309 PROPERTIES

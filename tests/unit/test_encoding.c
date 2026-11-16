@@ -59,13 +59,14 @@ static bool check_entry(const GoldenFile *gf, const GoldenEntry *e)
     if (e->error)
         pass = !ok;
     else
-        pass = ok && a.ncode == e->nbytes && memcmp(a.code, e->bytes, e->nbytes) == 0;
+        pass = ok && a.segs[0].ncode == e->nbytes &&
+               memcmp(a.segs[0].code, e->bytes, e->nbytes) == 0;
 
     if (!pass) {
         StrBuf msg = STRBUF_INIT;
         sb_append(&msg, "ca69 gives ");
         if (ok)
-            append_bytes(&msg, a.code, a.ncode);
+            append_bytes(&msg, a.segs[0].code, a.segs[0].ncode);
         else
             sb_printf(&msg, "error (%s)", first_error ? first_error : "no message");
         sb_append(&msg, ", expected ");

@@ -32,9 +32,24 @@ static void capture_sink(const Diag *d, void *ctx)
     }
 }
 
+/* Append a segment's code as "86 12 ...", with ".." for bytes the linker fills in. */
+static void append_code(StrBuf *sb, const Asm *a, size_t seg)
+{
+    const AsmSegment *sg = &a->segs[seg];
+    for (size_t i = 0; i < sg->ncode; i++) {
+        if (i)
+            sb_appendc(sb, ' ');
+        if (asm_linked_byte(a, seg, i))
+            sb_append(sb, "..");
+        else
+            sb_printf(sb, "%02x", sg->code[i]);
+    }
+}
+
 /*
- * Assemble `text` and return the code as "86 12 ...", with ".." for bytes
- * the linker fills in, or "error: <first message>".
+ * Assemble `text` and return the code of CODE as "86 12 ...", with ".."
+ * for bytes the linker fills in, followed by " | NAME: ..." for each other
+ * segment; or "error: <first message>".
  */
 static char *assemble_opt(const char *text, const AsmOptions *opt)
 {
@@ -55,13 +70,11 @@ static char *assemble_opt(const char *text, const AsmOptions *opt)
     if (!ok || errors) {
         sb_printf(&sb, "error: %s", first_error ? first_error : "(no message)");
     } else {
-        for (size_t i = 0; i < a.ncode; i++) {
-            if (i)
-                sb_appendc(&sb, ' ');
-            if (asm_linked_byte(&a, i))
-                sb_append(&sb, "..");
-            else
-                sb_printf(&sb, "%02x", a.code[i]);
+        append_code(&sb, &a, 0);
+        for (size_t i = 1; i < a.nsegs; i++) {
+            sb_printf(&sb, " | %s:%s", strpool_str(&a.pool, a.segs[i].name),
+                      a.segs[i].ncode ? " " : "");
+            append_code(&sb, &a, i);
         }
     }
     asm_free(&a);
@@ -694,7 +707,7 @@ static char *emit_known(OperandSize size, int32_t value, uint32_t pc, uint8_t fi
     AsmOptions opt = defaults();
     Asm a;
     asm_init(&a, &opt);
-    a.pc = pc;
+    a.segs[0].pc = pc;
     asm_emit_opcode(&a, first);
     SrcPos pos = { 1, 1, 1 };
     diag_set_sink(capture_sink, NULL);
@@ -704,8 +717,7 @@ static char *emit_known(OperandSize size, int32_t value, uint32_t pc, uint8_t fi
     if (errors) {
         sb_printf(&sb, "error: %s", first_error);
     } else {
-        for (size_t i = 0; i < a.ncode; i++)
-            sb_printf(&sb, i ? " %02x" : "%02x", a.code[i]);
+        append_code(&sb, &a, 0);
     }
     asm_free(&a);
     return sb_detach(&sb);
@@ -921,10 +933,10 @@ static void test_relocatable(void)
     CHECK_INT_EQ(a.nstmts, 3);
     CHECK_INT_EQ(a.stmts[1].addr, 1);
     CHECK_INT_EQ(a.stmts[2].addr, 4);
-    CHECK_INT_EQ(a.nfixups, 1);
-    CHECK(a.fixups[0].link);
-    CHECK_INT_EQ(a.fixups[0].size, OSIZE_WORD);
-    CHECK_INT_EQ(a.fixups[0].offset, 2);
+    CHECK_INT_EQ(a.segs[0].nfixups, 1);
+    CHECK(a.segs[0].fixups[0].link);
+    CHECK_INT_EQ(a.segs[0].fixups[0].size, OSIZE_WORD);
+    CHECK_INT_EQ(a.segs[0].fixups[0].offset, 2);
     asm_free(&a);
 
     /* A segment can't be larger than the address space. */
