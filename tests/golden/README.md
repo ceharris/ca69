@@ -45,6 +45,23 @@ Lines are processed top to bottom. Leading and trailing whitespace is ignored.
   lwasm, so they are tested by ca69-only tests, not golden files.
 - With no `@setdp`, lwasm assumes direct page 0, so an unforced `lda $10`
   assembles as direct. Avoid relying on that; force the mode instead.
+- lwasm ends an operand at the first space (the rest is a comment), so
+  write expressions without spaces: `lda #*&$ff`, not `lda #* & $ff`.
+- Avoid lines where lwasm is more lenient than ca69 by design; test those
+  with ca69's unit tests instead. lwasm ignores an operand on an inherent
+  instruction (`nop 1`), doesn't range-check 16-bit values (`ldd #$10000`),
+  and keeps the low byte when forcing direct to an address outside the
+  `setdp` page; ca69 reports all three as errors.
+
+## How ca69 is tested against them
+
+`test_encoding` assembles each test line with ca69 (after the `@equ`
+definitions, as `NAME = VALUE` lines) and compares the bytes. An `@setdp`
+page behaves like ca69's `.setdp`; with none, ca69 assumes page 0 as
+lwasm does. Only the files listed in `CA69_ENCODING_FILES` in
+`tests/CMakeLists.txt` are compared, since a file is added there once ca69
+supports everything in it; `test_golden` checks that every file parses and
+has an expectation on every line.
 
 ## Tools
 

@@ -28,6 +28,14 @@ ca69_unit_test(test_asm LIBS ca69asm)
 file(GLOB CA69_GOLDEN_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/golden/*.gold)
 ca69_unit_test(test_golden ARGS ${CA69_GOLDEN_FILES})
 
+# ca69 must assemble every line of these golden files to the recorded bytes.
+# A file is added here once ca69 supports everything it contains.
+set(CA69_ENCODING_FILES
+    6809-inherent.gold
+    6809-memory.gold)
+list(TRANSFORM CA69_ENCODING_FILES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/golden/)
+ca69_unit_test(test_encoding LIBS ca69asm ARGS ${CA69_ENCODING_FILES})
+
 # Smoke tests for the executables. Windows writes "\r\n" line endings.
 add_test(NAME ca69_version COMMAND ca69 --version)
 set_tests_properties(ca69_version PROPERTIES
