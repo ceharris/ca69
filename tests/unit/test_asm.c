@@ -228,14 +228,173 @@ static void test_statements(void)
     CHECK_ASM("lda #@x", "error: cheap local labels are not supported yet");
     CHECK_ASM("123", "error: expected instruction, found integer 123");
     /* Not yet supported operand kinds. */
-    CHECK_ASM("lda ,x", "error: indexed addressing is not supported yet");
-    CHECK_ASM("lda 1,x", "error: indexed addressing is not supported yet");
-    CHECK_ASM("lda [$1234]", "error: indexed addressing is not supported yet");
     CHECK_ASM("bra *", "error: relative branching is not supported yet");
     CHECK_ASM("tfr a,b", "error: a register operand is not supported yet");
     /* Errors are reported once per line, and assembly continues. */
     CHECK_ASM("lda #1 2 3\nfoo", "error: expected end of line");
     CHECK_INT_EQ(errors, 2);
+}
+
+static void test_indexed_forms(void)
+{
+    CHECK_ASM("lda ,x", "a6 84");
+    CHECK_ASM("lda ,y", "a6 a4");
+    CHECK_ASM("lda ,u", "a6 c4");
+    CHECK_ASM("lda ,s", "a6 e4");
+    CHECK_ASM("lda ,x+", "a6 80");
+    CHECK_ASM("lda ,x++", "a6 81");
+    CHECK_ASM("lda ,-x", "a6 82");
+    CHECK_ASM("lda ,--x", "a6 83");
+    CHECK_ASM("lda ,y+", "a6 a0");
+    CHECK_ASM("lda ,--s", "a6 e3");
+    CHECK_ASM("lda a,x", "a6 86");
+    CHECK_ASM("lda b,y", "a6 a5");
+    CHECK_ASM("lda d,u", "a6 cb");
+    CHECK_ASM("lda [,x]", "a6 94");
+    CHECK_ASM("lda [,y++]", "a6 b1");
+    CHECK_ASM("lda [,--u]", "a6 d3");
+    CHECK_ASM("lda [a,x]", "a6 96");
+    CHECK_ASM("lda [b,s]", "a6 f5");
+    CHECK_ASM("lda [d,y]", "a6 bb");
+    CHECK_ASM("lda [$1234]", "a6 9f 12 34");
+    CHECK_ASM("lda [>$1234]", "a6 9f 12 34");
+    CHECK_ASM("lda [ext:$1234]", "a6 9f 12 34");
+    CHECK_ASM("jmp [vec]\nvec = $fffe", "6e 9f ff fe");
+    CHECK_ASM("leax ,x", "30 84");
+    CHECK_ASM("ldy ,x", "10 ae 84");
+    CHECK_ASM("cmps [,s]", "11 ac f4");
+    /* Register names are case-insensitive, and spaces are allowed. */
+    CHECK_ASM("lda A,X", "a6 86");
+    CHECK_ASM("lda , x +", "a6 80");
+    CHECK_ASM("lda [ , x ]", "a6 94");
+}
+
+static void test_indexed_offset_sizes(void)
+{
+    /* Unforced: the smallest form; zero uses the no-offset form. */
+    CHECK_ASM("lda 0,x", "a6 84");
+    CHECK_ASM("lda 1,x", "a6 01");
+    CHECK_ASM("lda -1,x", "a6 1f");
+    CHECK_ASM("lda 15,x", "a6 0f");
+    CHECK_ASM("lda -16,s", "a6 70");
+    CHECK_ASM("lda 16,x", "a6 88 10");
+    CHECK_ASM("lda -17,x", "a6 88 ef");
+    CHECK_ASM("lda 127,y", "a6 a8 7f");
+    CHECK_ASM("lda -128,x", "a6 88 80");
+    CHECK_ASM("lda 128,x", "a6 89 00 80");
+    CHECK_ASM("lda -129,x", "a6 89 ff 7f");
+    CHECK_ASM("lda $c000,u", "a6 c9 c0 00");
+    CHECK_ASM("lda $10000,x", "error: value 65536 doesn't fit in 16 bits");
+    CHECK_ASM("field = 0\nlda field,x", "a6 84");
+    /* There is no 5-bit indirect offset, so small indirect offsets are 8-bit. */
+    CHECK_ASM("lda [0,x]", "a6 94");
+    CHECK_ASM("lda [1,x]", "a6 98 01");
+    CHECK_ASM("lda [$1000,x]", "a6 99 10 00");
+
+    /* Forced sizes are kept, including for zero. */
+    CHECK_ASM("lda <<0,x", "a6 00");
+    CHECK_ASM("lda <0,x", "a6 88 00");
+    CHECK_ASM("lda >0,x", "a6 89 00 00");
+    CHECK_ASM("lda [<0,x]", "a6 98 00");
+    CHECK_ASM("lda [>1,x]", "a6 99 00 01");
+    CHECK_ASM("lda b5:0,x", "a6 00");
+    CHECK_ASM("lda B8:1,y", "a6 a8 01");
+    CHECK_ASM("lda b16:1,u", "a6 c9 00 01");
+    CHECK_ASM("lda [b8:0,x]", "a6 98 00");
+    CHECK_ASM("lda <<-16,s", "a6 70");
+    CHECK_ASM("lda <<16,x", "error: offset 16 doesn't fit in 5 bits");
+    CHECK_ASM("lda <128,x", "error: offset 128 doesn't fit in 8 bits");
+    CHECK_ASM("lda >$10000,x", "error: value 65536 doesn't fit in 16 bits");
+
+    /* Forward references use 16 bits unless forced. */
+    CHECK_ASM("lda f,x\nf = 1", "a6 89 00 01");
+    CHECK_ASM("lda f,x\nf = 0", "a6 89 00 00");
+    CHECK_ASM("lda <<f,x\nf = 3", "a6 03");
+    CHECK_ASM("lda <<f,y\nf = -1", "a6 3f");
+    CHECK_ASM("lda <f,x\nf = -2", "a6 88 fe");
+    CHECK_ASM("lda <<f,x\nf = 16", "error: offset 16 doesn't fit in 5 bits");
+    CHECK_ASM("lda <f,x\nf = 200", "error: offset 200 doesn't fit in 8 bits");
+
+    /* In byte mode only the prefixes force sizes. */
+    AsmOptions opt = defaults();
+    opt.lt_gt_bytes = true;
+    CHECK_ASM_OPT("lda b8:1,x", &opt, "a6 88 01");
+    CHECK_ASM_OPT("lda <$1234,x", &opt, "a6 88 34"); /* .lobyte($1234),x */
+}
+
+static void test_pc_relative(void)
+{
+    AsmOptions opt = defaults();
+    opt.org = 0x1000;
+    /* n,PCR: n is the target; the offset is from the end of the instruction. */
+    CHECK_ASM_OPT("lda $1010,pcr", &opt, "a6 8c 0d");
+    CHECK_ASM_OPT("lda $1003,PCR", &opt, "a6 8c 00");
+    CHECK_ASM_OPT("lda *,pcr", &opt, "a6 8c fd");
+    CHECK_ASM_OPT("lda $1082,pcr", &opt, "a6 8c 7f");
+    CHECK_ASM_OPT("lda $1083,pcr", &opt, "a6 8d 00 7f");
+    CHECK_ASM_OPT("lda $f84,pcr", &opt, "a6 8c 81");
+    CHECK_ASM_OPT("lda $f83,pcr", &opt, "a6 8c 80");
+    CHECK_ASM_OPT("lda $f82,pcr", &opt, "a6 8d ff 7e");
+    CHECK_ASM_OPT("ldy $1010,pcr", &opt, "10 ae 8c 0c");
+    CHECK_ASM_OPT("lda [$1010,pcr]", &opt, "a6 9c 0d");
+    CHECK_ASM_OPT("lda <$1010,pcr", &opt, "a6 8c 0d");
+    CHECK_ASM_OPT("lda >$1010,pcr", &opt, "a6 8d 00 0c");
+    CHECK_ASM_OPT("lda b16:$1010,pcr", &opt, "a6 8d 00 0c");
+    CHECK_ASM_OPT("lda <$1100,pcr", &opt, "error: target is 253 bytes away");
+    /* Offsets wrap around the address space. */
+    CHECK_ASM_OPT("lda 0,pcr", &opt, "a6 8d ef fc");
+    CHECK_ASM_OPT("lda $f000,pcr", &opt, "a6 8d df fc");
+    AsmOptions high = opt;
+    high.org = 0xFFF0;
+    CHECK_ASM_OPT("lda $10,pcr", &high, "a6 8c 1d");
+    /* Forward references use 16 bits unless forced. */
+    CHECK_ASM_OPT("leax t,pcr\nnop\nt:", &opt, "30 8d 00 01 12");
+    CHECK_ASM_OPT("leax <t,pcr\nnop\nt:", &opt, "30 8c 01 12");
+
+    /* n,PC: n is the offset itself. */
+    CHECK_ASM_OPT("lda 5,pc", &opt, "a6 8c 05");
+    CHECK_ASM_OPT("lda 0,pc", &opt, "a6 8c 00");
+    CHECK_ASM_OPT("lda -1,pc", &opt, "a6 8c ff");
+    CHECK_ASM_OPT("lda $1010,pc", &opt, "a6 8d 10 10");
+    CHECK_ASM_OPT("lda >5,pc", &opt, "a6 8d 00 05");
+    CHECK_ASM_OPT("lda [5,pc]", &opt, "a6 9c 05");
+    CHECK_ASM_OPT("lda <200,pc", &opt, "error: offset 200 doesn't fit in 8 bits");
+}
+
+static void test_indexed_errors(void)
+{
+    CHECK_ASM("lda ,pc", "error: PC-relative addressing needs an offset");
+    CHECK_ASM("lda ,pcr", "error: PC-relative addressing needs an offset");
+    CHECK_ASM("lda ,pc+", "error: auto-increment and auto-decrement need X, Y, U or S");
+    CHECK_ASM("lda ,--pcr", "error: auto-increment and auto-decrement need X, Y, U or S");
+    CHECK_ASM("lda a,pc", "error: an accumulator offset needs X, Y, U or S");
+    CHECK_ASM("lda 1,x+", "error: auto-increment and auto-decrement can't have an offset");
+    CHECK_ASM("lda b,-x", "error: auto-increment and auto-decrement can't have an offset");
+    CHECK_ASM("lda [,x+]", "error: indirect auto-increment and auto-decrement must be by 2");
+    CHECK_ASM("lda [,-y]", "error: indirect auto-increment and auto-decrement must be by 2");
+    CHECK_ASM("lda ,z", "error: expected index register (X, Y, U, S, PC or PCR), found "
+                        "identifier 'z'");
+    CHECK_ASM("lda 1,", "error: expected index register");
+    CHECK_ASM("lda ,---x", "error: expected index register (X, Y, U, S, PC or PCR), found '-'");
+    CHECK_ASM("lda ,x+++", "error: expected end of line, found '+'");
+    CHECK_ASM("lda [,x", "error: expected ']', found end of line");
+    CHECK_ASM("lda [$1234", "error: expected ']', found end of line");
+    CHECK_ASM("lda [<$12]", "error: there is no direct-page indirect mode");
+    CHECK_ASM("lda [dp:$12]", "error: there is no direct-page indirect mode");
+    CHECK_ASM("lda [b8:$12]", "error: 'b8:' sets the size of an indexed offset");
+    CHECK_ASM("lda [<<$12]", "error: '<<' sets the size of an indexed offset");
+    CHECK_ASM("lda dp:1,x", "error: 'dp:' selects direct or extended addressing; it can't be "
+                            "used with an indexed operand");
+    CHECK_ASM("lda ext:1,x", "error: 'ext:' selects direct or extended addressing");
+    CHECK_ASM("lda <,x", "error: '<' sets the size of an offset, but there is no offset");
+    CHECK_ASM("lda <a,x", "error: '<' sets the size of an offset, but there is no offset");
+    CHECK_ASM("lda b8:,x+", "error: 'b8:' sets the size of an offset, but there is no offset");
+    CHECK_ASM("lda <<1,pcr", "error: there is no 5-bit PC-relative offset");
+    CHECK_ASM("lda b5:1,pc", "error: there is no 5-bit PC-relative offset");
+    CHECK_ASM("lda [<<1,x]", "error: there is no 5-bit indirect offset");
+    CHECK_ASM("lda [b5:1,x]", "error: there is no 5-bit indirect offset");
+    CHECK_ASM("andcc ,x", "error: 'andcc' doesn't allow indexed addressing");
+    CHECK_ASM("cwai [$1234]", "error: 'cwai' doesn't allow indexed addressing");
 }
 
 static void test_positions(void)
@@ -361,6 +520,10 @@ int main(void)
     RUN_TEST(test_labels_and_constants);
     RUN_TEST(test_forward_references);
     RUN_TEST(test_statements);
+    RUN_TEST(test_indexed_forms);
+    RUN_TEST(test_indexed_offset_sizes);
+    RUN_TEST(test_pc_relative);
+    RUN_TEST(test_indexed_errors);
     RUN_TEST(test_positions);
     RUN_TEST(test_statement_records);
     RUN_TEST(test_address_overflow);

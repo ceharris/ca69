@@ -118,6 +118,9 @@ Expr *asm_parse_expr(Asm *a);
 /* Evaluate without reporting errors. */
 EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value);
 
+/* Emit one byte, such as an indexed postbyte. */
+void asm_emit_byte(Asm *a, uint8_t b);
+
 /*
  * Emit an opcode from the opcode table: one byte, or for a value above
  * $FF, the page prefix ($10 or $11) followed by the opcode byte.
@@ -131,5 +134,11 @@ void asm_emit_opcode(Asm *a, uint16_t op);
  * its offset is from the address after it.
  */
 void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos);
+
+/*
+ * The offset from `base` to `target` in the 64K address space, as stored
+ * by OSIZE_REL8/16: -32768 to 32767.
+ */
+int32_t asm_wrapped_offset(int32_t target, uint32_t base);
 
 #endif

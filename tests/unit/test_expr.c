@@ -312,7 +312,7 @@ static void test_byte_mode(void)
     CHECK_BYTE_MODE_VALUE(">$1234", 0x12);
     CHECK_BYTE_MODE_VALUE(">$1234+1", 0x13); /* unary binds tighter */
     CHECK_BYTE_MODE_VALUE("1 < 2", 1);         /* binary < still compares */
-    check_parse_error_("<<1", true, "forces an operand size", __LINE__);
+    check_parse_error_("<<1", true, "use 'b5:' to force a 5-bit offset", __LINE__);
 }
 
 static void test_size_operators_rejected_in_default_mode(void)

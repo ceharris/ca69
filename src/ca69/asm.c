@@ -136,7 +136,7 @@ EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value)
 
 /* ---- Output ---- */
 
-static void emit_byte(Asm *a, uint8_t b)
+void asm_emit_byte(Asm *a, uint8_t b)
 {
     if (a->pc > 0xFFFF && !a->overflowed) {
         diag_error(&asm_cur(a)->pos, "code extends past address $FFFF");
@@ -150,8 +150,8 @@ static void emit_byte(Asm *a, uint8_t b)
 void asm_emit_opcode(Asm *a, uint16_t op)
 {
     if (op > 0xFF)
-        emit_byte(a, (uint8_t)(op >> 8));
-    emit_byte(a, (uint8_t)op);
+        asm_emit_byte(a, (uint8_t)(op >> 8));
+    asm_emit_byte(a, (uint8_t)op);
 }
 
 /*
@@ -181,8 +181,7 @@ static bool check_address(int32_t value, const SrcPos *pos)
     return true;
 }
 
-/* The offset from `base` to `target` in a 64K address space: -32768 to 32767. */
-static int32_t wrapped_offset(int32_t target, uint32_t base)
+int32_t asm_wrapped_offset(int32_t target, uint32_t base)
 {
     uint32_t d = ((uint32_t)target - base) & 0xFFFF;
     return d > 0x7FFF ? (int32_t)d - 0x10000 : (int32_t)d;
@@ -210,7 +209,7 @@ static bool store_operand(Asm *a, OperandSize size, int32_t value, size_t offset
     case OSIZE_REL16: {
         if (!check_address(value, pos))
             return false;
-        int32_t d = wrapped_offset(value, base);
+        int32_t d = asm_wrapped_offset(value, base);
         if (size == OSIZE_REL8) {
             if (d < -128 || d > 127) {
                 diag_error(pos, "target is %ld bytes away, which doesn't fit in an 8-bit offset "
@@ -258,7 +257,7 @@ void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos)
     if (n == 0)
         offset--; /* OSIZE_OFFSET5: the byte already emitted */
     for (int i = 0; i < n; i++)
-        emit_byte(a, 0);
+        asm_emit_byte(a, 0);
     uint32_t base = a->pc;
 
     int32_t value;
