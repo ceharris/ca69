@@ -47,11 +47,24 @@ static bool dir_segment(Asm *a)
     return true;
 }
 
-/* name[, name...]: call `each` for every name. */
-static bool name_list(Asm *a, void (*each)(SymTab *t, StrId name, const SrcPos *pos))
+/*
+ * name[, name...]: call `each` for every name. `verb` ("imported", ...)
+ * says what can't be done to cheap locals and unnamed labels.
+ */
+static bool name_list(Asm *a, void (*each)(SymTab *t, StrId name, const SrcPos *pos),
+                      const char *verb)
 {
     for (;;) {
         const Token *t = asm_cur(a);
+        if (t->kind == TOK_LOCAL_IDENT) {
+            diag_error(&t->pos, "cheap local '%s' can't be %s", strpool_str(&a->pool, t->str),
+                       verb);
+            return false;
+        }
+        if (t->kind == TOK_COLON) {
+            diag_error(&t->pos, "an unnamed label can't be %s", verb);
+            return false;
+        }
         if (t->kind != TOK_IDENT) {
             asm_expected(a, "symbol name");
             return false;
@@ -67,13 +80,13 @@ static bool name_list(Asm *a, void (*each)(SymTab *t, StrId name, const SrcPos *
 /* .import name[, name...] */
 static bool dir_import(Asm *a)
 {
-    return name_list(a, symtab_import);
+    return name_list(a, symtab_import, "imported");
 }
 
 /* .export name[, name...] */
 static bool dir_export(Asm *a)
 {
-    return name_list(a, symtab_export);
+    return name_list(a, symtab_export, "exported");
 }
 
 /* ---- Data ---- */

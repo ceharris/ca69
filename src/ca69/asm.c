@@ -218,11 +218,9 @@ static uint32_t ref_symbol(void *ctx, const SymRefSyntax *ref, const SrcPos *pos
         diag_error(pos, "scoped symbol names are not supported yet");
         return 0;
     case SYMREF_CHEAP_LOCAL:
-        diag_error(pos, "cheap local labels are not supported yet");
-        return 0;
+        return symtab_ref_local(&a->syms, ref->parts[0], pos);
     case SYMREF_UNNAMED:
-        diag_error(pos, "unnamed labels are not supported yet");
-        return 0;
+        return symtab_ref_unnamed(&a->syms, ref->unnamed, pos);
     }
     return 0;
 }
@@ -857,14 +855,29 @@ static void place_code(Asm *a)
 
 /* ---- Statements ---- */
 
-/* name = expression (the current token is the '=') */
+/*
+ * Define the label or constant `name`, an identifier or a cheap local;
+ * NULL after reporting an error.
+ */
+static Symbol *define_name(Asm *a, const Token *name, SymKind kind)
+{
+    if (name->kind == TOK_LOCAL_IDENT)
+        return symtab_define_local(&a->syms, name->str, kind, &name->pos);
+    return symtab_define(&a->syms, name->str, kind, &name->pos);
+}
+
+/*
+ * name = expression (the current token is the '='). The expression is
+ * read before `name` is defined, so a cheap local in it belongs to the
+ * scope before.
+ */
 static bool assignment(Asm *a, const Token *name)
 {
     asm_advance(a);
     Expr *e = asm_parse_expr(a);
     if (!e)
         return false;
-    Symbol *s = symtab_define(&a->syms, name->str, SYM_EQUATE, &name->pos);
+    Symbol *s = define_name(a, name, SYM_EQUATE);
     if (!s) {
         expr_free(e);
         return true; /* the statement itself was well formed */
@@ -887,7 +900,7 @@ static bool assignment(Asm *a, const Token *name)
 
 static void define_label(Asm *a, const Token *name)
 {
-    Symbol *s = symtab_define(&a->syms, name->str, SYM_LABEL, &name->pos);
+    Symbol *s = define_name(a, name, SYM_LABEL);
     if (s)
         place_label(a, s);
 }
@@ -951,7 +964,7 @@ static void statement(Asm *a)
     Token first = *asm_cur(a);
     bool ok = true;
 
-    if (first.kind == TOK_IDENT && !is_mnemonic(a, &first)) {
+    if ((first.kind == TOK_IDENT && !is_mnemonic(a, &first)) || first.kind == TOK_LOCAL_IDENT) {
         TokenKind next = asm_peek(a)->kind;
         if (next == TOK_COLON) {
             define_label(a, &first);
@@ -961,15 +974,19 @@ static void statement(Asm *a)
         } else if (next == TOK_EQ || next == TOK_ASSIGN) {
             asm_advance(a);
             ok = assignment(a, &first);
+        } else if (first.kind == TOK_LOCAL_IDENT) {
+            asm_advance(a);
+            asm_expected(a, "':' or '=' after a cheap local");
+            ok = false;
         } else {
             ok = instruction(a); /* reports the unknown instruction */
         }
-    } else if (first.kind == TOK_LOCAL_IDENT) {
-        diag_error(&first.pos, "cheap local labels are not supported yet");
-        ok = false;
     } else if (first.kind == TOK_COLON) {
-        diag_error(&first.pos, "unnamed labels are not supported yet");
-        ok = false;
+        Symbol *s = symtab_define_unnamed(&a->syms, &first.pos);
+        if (s)
+            place_label(a, s);
+        asm_advance(a);
+        ok = instruction(a);
     } else {
         ok = instruction(a);
     }
