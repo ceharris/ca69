@@ -1,6 +1,7 @@
 #include "ca69/expr.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "common/diag.h"
 #include "common/mem.h"
@@ -147,40 +148,164 @@ static EvalStatus apply_binary(const Expr *e, int32_t a, int32_t b, bool report,
     return EVAL_OK;
 }
 
-/* Combine two statuses: an error wins over unknown, which wins over ok. */
+/* Combine two statuses: error, then unknown, then link time, then ok. */
 static EvalStatus worst(EvalStatus a, EvalStatus b)
 {
     return a > b ? a : b;
 }
 
-EvalStatus expr_eval(const Expr *e, const ExprEnv *env, bool report, int32_t *value)
+ExprValue expr_value_const(int32_t value)
+{
+    ExprValue v;
+    memset(&v, 0, sizeof v);
+    v.value = value;
+    return v;
+}
+
+ExprValue expr_value_base(uint32_t base, int32_t offset)
+{
+    ExprValue v = expr_value_const(offset);
+    v.nterms = 1;
+    v.terms[0].base = base;
+    v.terms[0].coef = 1;
+    return v;
+}
+
+/* Multiply every term by `k`; terms that become 0 are dropped. */
+static void scale_terms(ExprValue *v, int32_t k)
+{
+    int n = 0;
+    for (int i = 0; i < v->nterms; i++) {
+        int32_t c = expr_wrap((uint32_t)v->terms[i].coef * (uint32_t)k);
+        if (c != 0) {
+            v->terms[n].base = v->terms[i].base;
+            v->terms[n++].coef = c;
+        }
+    }
+    v->nterms = n;
+}
+
+/* Add `sign` (1 or -1) times b's terms to a's; false if there are too many. */
+static bool add_terms(ExprValue *a, const ExprValue *b, int32_t sign)
+{
+    for (int i = 0; i < b->nterms; i++) {
+        uint32_t c = (uint32_t)b->terms[i].coef * (uint32_t)sign;
+        int j = 0;
+        while (j < a->nterms && a->terms[j].base != b->terms[i].base)
+            j++;
+        if (j == a->nterms) {
+            if (a->nterms == EXPR_MAX_TERMS)
+                return false;
+            a->terms[a->nterms].base = b->terms[i].base;
+            a->terms[a->nterms++].coef = 0;
+        }
+        a->terms[j].coef = expr_wrap((uint32_t)a->terms[j].coef + c);
+    }
+    scale_terms(a, 1); /* drop the terms that cancelled */
+    return true;
+}
+
+/* Division or modulo by a constant 0, whatever the other operand is. */
+static bool divides_by_zero(const Expr *e, const ExprValue *b, bool report)
+{
+    if ((e->op != OP_DIV && e->op != OP_MOD) || b->nterms != 0 || b->value != 0)
+        return false;
+    if (report)
+        diag_error(&e->pos, "%s by zero", e->op == OP_DIV ? "division" : "modulo");
+    return true;
+}
+
+/*
+ * Apply a binary operator to two values, at least one of which has terms.
+ * Returns EVAL_LINK unless the result is a linear form.
+ */
+static EvalStatus combine_linear(const Expr *e, ExprValue *a, const ExprValue *b,
+                                 ExprValue *out)
+{
+    switch (e->op) {
+    case OP_ADD:
+    case OP_SUB:
+        if (!add_terms(a, b, e->op == OP_ADD ? 1 : -1))
+            return EVAL_LINK;
+        a->value = expr_wrap(e->op == OP_ADD ? (uint32_t)a->value + (uint32_t)b->value
+                                             : (uint32_t)a->value - (uint32_t)b->value);
+        *out = *a;
+        return EVAL_OK;
+    case OP_MUL: {
+        const ExprValue *k = a->nterms == 0 ? a : b->nterms == 0 ? b : NULL;
+        if (!k)
+            return EVAL_LINK;
+        *out = k == a ? *b : *a;
+        out->value = expr_wrap((uint32_t)out->value * (uint32_t)k->value);
+        scale_terms(out, k->value);
+        return EVAL_OK;
+    }
+    default:
+        return EVAL_LINK;
+    }
+}
+
+EvalStatus expr_eval_value(const Expr *e, const ExprEnv *env, bool report, ExprValue *value)
 {
     switch (e->kind) {
     case EXPR_CONST:
-        *value = e->value;
+        *value = expr_value_const(e->value);
         return EVAL_OK;
     case EXPR_SYMBOL:
-        if (env && env->symbol_value && env->symbol_value(env->ctx, e->sym, value))
-            return EVAL_OK;
+        if (env && env->symbol_value)
+            return env->symbol_value(env->ctx, e->sym, value);
         return EVAL_UNKNOWN;
-    case EXPR_PC:
-        if (env && env->pc_value && env->pc_value(env->ctx, value))
+    case EXPR_PC: {
+        int32_t pc;
+        if (env && env->pc_value && env->pc_value(env->ctx, &pc)) {
+            *value = expr_value_const(pc);
             return EVAL_OK;
+        }
         return EVAL_UNKNOWN;
+    }
     case EXPR_UNARY: {
-        int32_t a;
-        EvalStatus s = expr_eval(e->left, env, report, &a);
-        return s == EVAL_OK ? apply_unary(e, a, value) : s;
+        ExprValue a;
+        EvalStatus s = expr_eval_value(e->left, env, report, &a);
+        if (s != EVAL_OK)
+            return s;
+        if (a.nterms == 0) {
+            *value = expr_value_const(0);
+            return apply_unary(e, a.value, &value->value);
+        }
+        if (e->op != OP_NEG)
+            return EVAL_LINK;
+        *value = a;
+        value->value = expr_wrap(0u - (uint32_t)a.value);
+        scale_terms(value, -1);
+        return EVAL_OK;
     }
     case EXPR_BINARY: {
-        int32_t a, b;
+        ExprValue a, b;
         /* Evaluate both sides so every error is reported. */
-        EvalStatus s = worst(expr_eval(e->left, env, report, &a),
-                             expr_eval(e->right, env, report, &b));
-        return s == EVAL_OK ? apply_binary(e, a, b, report, value) : s;
+        EvalStatus sa = expr_eval_value(e->left, env, report, &a);
+        EvalStatus sb = expr_eval_value(e->right, env, report, &b);
+        EvalStatus s = worst(sa, sb);
+        if (s == EVAL_OK && a.nterms == 0 && b.nterms == 0) {
+            *value = expr_value_const(0);
+            return apply_binary(e, a.value, b.value, report, &value->value);
+        }
+        if ((s == EVAL_OK || s == EVAL_LINK) && sb == EVAL_OK && divides_by_zero(e, &b, report))
+            return EVAL_ERROR;
+        return s == EVAL_OK ? combine_linear(e, &a, &b, value) : s;
     }
     }
     return EVAL_ERROR;
+}
+
+EvalStatus expr_eval(const Expr *e, const ExprEnv *env, bool report, int32_t *value)
+{
+    ExprValue v;
+    EvalStatus s = expr_eval_value(e, env, report, &v);
+    if (s == EVAL_OK && v.nterms > 0)
+        return EVAL_LINK;
+    if (s == EVAL_OK)
+        *value = v.value;
+    return s;
 }
 
 static const char *const op_names[OP_COUNT] = {

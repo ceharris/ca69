@@ -87,7 +87,8 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   (statements, fragments and layout, fixups), `insn` (instruction operands and
   encoding).
   `ca69 --dump-tokens file` prints the token stream and
-  `ca69 --dump-code file` the address and bytes of each statement.
+  `ca69 --dump-code file` the offset and bytes of each statement (`..` for
+  bytes the linker fills in).
 - `src/ld69/` — the linker executable.
 - `tests/support/` — unit-test macros (`test.h`) and the golden-file reader.
 - `tests/unit/` — one executable per `test_*.c`, registered in

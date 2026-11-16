@@ -65,7 +65,7 @@ set_tests_properties(ca69_dump_tokens_missing_file PROPERTIES WILL_FAIL TRUE)
 add_test(NAME ca69_dump_code
     COMMAND ca69 --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/basic.s)
 set_tests_properties(ca69_dump_code PROPERTIES
-    PASS_REGULAR_EXPRESSION "^3: 0000 86 12\r?\n4: 0002 96 34\r?\n5: 0004 9e 08\r?\n6: 0006 10 3f\r?\n7: 0008 12\r?\n$")
+    PASS_REGULAR_EXPRESSION "^3: 0000 86 12\r?\n4: 0002 96 34\r?\n5: 0004 be \\.\\. \\.\\.\r?\n6: 0007 10 3f\r?\n7: 0009 12\r?\n$")
 add_test(NAME ca69_assembly_error COMMAND ca69 ${CMAKE_CURRENT_SOURCE_DIR}/data/error.s)
 set_tests_properties(ca69_assembly_error PROPERTIES
     PASS_REGULAR_EXPRESSION "error.s:2:14: error: value 256 doesn't fit in 8 bits")

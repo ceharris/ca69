@@ -163,6 +163,63 @@ static void test_circular(void)
     teardown();
 }
 
+/* Define `s` as a pending constant: a minus b. */
+static void define_difference(const char *s, const char *a, const char *b, uint32_t line)
+{
+    Symbol *sym = define(s, SYM_EQUATE, line);
+    SrcPos pos = at(line);
+    sym->expr = expr_binary(pos, OP_SUB, expr_symbol(pos, ref(a, line)),
+                            expr_symbol(pos, ref(b, line)));
+}
+
+static void test_relocatable_labels(void)
+{
+    setup();
+    uint32_t seg = symtab_add_segment(&tab, name("CODE"));
+    CHECK_INT_EQ(symtab_find(&tab, name("CODE")), 0); /* hidden */
+    ExprValue v;
+    CHECK_INT_EQ(symtab_eval(&tab, seg, &v), EVAL_OK);
+    CHECK_INT_EQ(v.value, 0);
+    CHECK_INT_EQ(v.nterms, 1);
+    CHECK_INT_EQ(v.terms[0].base, seg);
+    CHECK_INT_EQ(v.terms[0].coef, 1);
+
+    Symbol *start = define("start", SYM_LABEL, 1);
+    start->known = true;
+    start->base = seg;
+    start->value = 2;
+    Symbol *end = define("end", SYM_LABEL, 2);
+    end->known = true;
+    end->base = seg;
+    end->value = 7;
+    uint32_t h = symtab_find(&tab, name("end"));
+    CHECK_INT_EQ(symtab_eval(&tab, h, &v), EVAL_OK);
+    CHECK_INT_EQ(v.value, 7);
+    CHECK_INT_EQ(v.nterms, 1);
+    CHECK_INT_EQ(v.terms[0].base, seg);
+    int32_t c;
+    CHECK(!symtab_value(&tab, h, &c)); /* not a constant */
+
+    /* A difference within the segment is a constant, and is kept. */
+    define_difference("size", "end", "start", 3);
+    uint32_t size = symtab_find(&tab, name("size"));
+    CHECK(symtab_value(&tab, size, &c));
+    CHECK_INT_EQ(c, 5);
+    CHECK(symtab_get(&tab, size)->expr == NULL);
+
+    /* A relocatable value keeps its expression. */
+    define_sum("after", "end", "size", 4);
+    uint32_t after = symtab_find(&tab, name("after"));
+    CHECK_INT_EQ(symtab_eval(&tab, after, &v), EVAL_OK);
+    CHECK_INT_EQ(v.value, 12);
+    CHECK_INT_EQ(v.nterms, 1);
+    CHECK(symtab_get(&tab, after)->expr != NULL);
+
+    symtab_check(&tab);
+    CHECK_INT_EQ(errors, 0);
+    teardown();
+}
+
 int main(void)
 {
     diag_set_program("test_symtab");
@@ -171,6 +228,7 @@ int main(void)
     RUN_TEST(test_pending_constant);
     RUN_TEST(test_undefined);
     RUN_TEST(test_circular);
+    RUN_TEST(test_relocatable_labels);
     free(last_error);
     return test_finish();
 }

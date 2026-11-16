@@ -32,7 +32,10 @@ static void capture_sink(const Diag *d, void *ctx)
     }
 }
 
-/* Assemble `text` and return the code as "86 12 ...", or "error: <first message>". */
+/*
+ * Assemble `text` and return the code as "86 12 ...", with ".." for bytes
+ * the linker fills in, or "error: <first message>".
+ */
 static char *assemble_opt(const char *text, const AsmOptions *opt)
 {
     errors = 0;
@@ -52,17 +55,25 @@ static char *assemble_opt(const char *text, const AsmOptions *opt)
     if (!ok || errors) {
         sb_printf(&sb, "error: %s", first_error ? first_error : "(no message)");
     } else {
-        for (size_t i = 0; i < a.ncode; i++)
-            sb_printf(&sb, i ? " %02x" : "%02x", a.code[i]);
+        for (size_t i = 0; i < a.ncode; i++) {
+            if (i)
+                sb_appendc(&sb, ' ');
+            if (asm_linked_byte(&a, i))
+                sb_append(&sb, "..");
+            else
+                sb_printf(&sb, "%02x", a.code[i]);
+        }
     }
     asm_free(&a);
     return sb_detach(&sb);
 }
 
+/* Absolute code at 0; most tests use it. */
 static AsmOptions defaults(void)
 {
     AsmOptions opt;
     asm_default_options(&opt);
+    opt.absolute = true;
     return opt;
 }
 
@@ -851,6 +862,76 @@ static void test_address_overflow(void)
     CHECK_INT_EQ(errors, 1);
 }
 
+static void test_relocatable(void)
+{
+    AsmOptions r;
+    asm_default_options(&r); /* relocatable */
+
+    /* Branches within the segment are known when assembling. */
+    CHECK_ASM_OPT("l: bra l", &r, "20 fe");
+    CHECK_ASM_OPT("bra l\nnop\nl: nop", &r, "20 01 12 12");
+    CHECK_ASM_OPT("lbra l\nl: nop", &r, "16 00 00 12");
+    /* To an absolute address, the offset depends on where the code goes. */
+    CHECK_ASM_OPT("bra $10", &r, "20 ..");
+    CHECK_ASM_OPT("lbra $1000", &r, "16 .. ..");
+
+    /* Addresses in the segment are known only at link time: extended. */
+    CHECK_ASM_OPT("jsr l\nl: rts", &r, "bd .. .. 39");
+    CHECK_ASM_OPT("l: jsr l", &r, "bd .. ..");
+    CHECK_ASM_OPT("lda <l\nl: nop", &r, "96 .. 12");
+    CHECK_ASM_OPT("lda l,x\nl: nop", &r, "a6 89 .. .. 12");
+    CHECK_ASM_OPT("lda <<l,x\nl: nop", &r, "a6 .. 12");
+    /* Constants are as in absolute code. */
+    CHECK_ASM_OPT("lda $10", &r, "96 10");
+    CHECK_ASM_OPT("lda >$10", &r, "b6 00 10");
+
+    /* PC-relative operands within the segment are known, and relaxed. */
+    CHECK_ASM_OPT("leax l,pcr\nl: nop", &r, "30 8c 00 12");
+    CHECK_ASM_OPT("l: leax l,pcr", &r, "30 8c fd");
+    CHECK_PREFIX(with_nops("leax t,pcr\n", 128, "t:"), &r, "30 8d 00 80 12");
+    CHECK_ASM_OPT("leax $1234,pcr", &r, "30 8d .. ..");
+    CHECK_ASM_OPT("leax <$1234,pcr", &r, "30 8c ..");
+    CHECK_ASM_OPT("leax t,pcr\nlda u\nt: nop\nu: nop", &r, "30 8c 03 b6 .. .. 12 12");
+
+    /* Differences within the segment are constants. */
+    CHECK_ASM_OPT("s: nop\ne: ldb #e-s", &r, "12 c6 01");
+    CHECK_ASM_OPT("ldb #e-s\ns: lda fwd\ne:\nfwd = $1234", &r, "c6 03 b6 12 34");
+    CHECK_ASM_OPT("size = e - s\ns: nop\ne: lda #size", &r, "12 86 01");
+    CHECK_ASM_OPT("lda l-*,x\nl: nop", &r, "a6 02 12");
+    CHECK_ASM_OPT("lda #l-l\nl:", &r, "86 00");
+
+    /* '*' and other relocatable values are left for the linker. */
+    CHECK_ASM_OPT("ldd #*", &r, "cc .. ..");
+    CHECK_ASM_OPT("here = *\nldd #here+1", &r, "cc .. ..");
+    CHECK_ASM_OPT("ldd #l*2\nl:", &r, "cc .. ..");
+    CHECK_ASM_OPT("lda #.hibyte(l)\nl:", &r, "86 ..");
+    CHECK_ASM_OPT("lda #l\nl:", &r, "86 .."); /* range checked by the linker */
+    CHECK_ASM_OPT("lda #l/0\nl:", &r, "error: division by zero");
+
+    AsmOptions h = r;
+    h.cpu = CPU_6309;
+    CHECK_ASM_OPT("aim #l,$10\nl:", &h, "02 .. 10");
+    CHECK_ASM_OPT("band a,l,1,$10\nl:", &h, "error: a bit number must be a constant");
+
+    /* Statement addresses are offsets in the segment. */
+    Asm a;
+    asm_init(&a, &r);
+    const char *text = "nop\njsr l\nl: nop\n";
+    CHECK(asm_assemble(&a, "<test>", text, strlen(text)));
+    CHECK_INT_EQ(a.nstmts, 3);
+    CHECK_INT_EQ(a.stmts[1].addr, 1);
+    CHECK_INT_EQ(a.stmts[2].addr, 4);
+    CHECK_INT_EQ(a.nfixups, 1);
+    CHECK(a.fixups[0].link);
+    CHECK_INT_EQ(a.fixups[0].size, OSIZE_WORD);
+    CHECK_INT_EQ(a.fixups[0].offset, 2);
+    asm_free(&a);
+
+    /* A segment can't be larger than the address space. */
+    CHECK_PREFIX(with_nops("", 65536, ""), &r, "12 12");
+    CHECK_PREFIX(with_nops("", 65537, ""), &r, "error: segment 'CODE' is larger than 64K");
+}
+
 int main(void)
 {
     diag_set_program("test_asm");
@@ -878,6 +959,7 @@ int main(void)
     RUN_TEST(test_relaxation);
     RUN_TEST(test_address_overflow);
     RUN_TEST(test_operand_sizes);
+    RUN_TEST(test_relocatable);
     free(first_error);
     free(first_warning);
     return test_finish();

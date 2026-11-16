@@ -340,6 +340,32 @@ segment of this file or an imported symbol (ca65 does the same). A label in a re
   non-constants) on a relocatable value are not assembly-time errors;
   the expression is just evaluated at link time.
 
+How it works (milestone 2, task 1; `expr.c`, `symtab.c`, `asm.c`):
+
+- `expr_eval_value` gives an `ExprValue`: a constant and up to four
+  terms (base, coefficient). Bases are symbol handles: a segment's
+  hidden `SYM_SEGMENT` symbol (and, from task 2, imports). A label in a
+  relocatable segment has the segment's base and its offset as value.
+  `+`, `-`, negation and multiplication by a constant combine terms; any
+  other operator on a value with terms gives `EVAL_LINK`, as does a value
+  with more than four bases (rare; the linker still evaluates it).
+  Statuses combine as error, then unknown, then link time. Division by a
+  constant zero is an error at assembly time even when the dividend is
+  a link-time value.
+- `expr_eval` still gives only constants: a value with terms is
+  `EVAL_LINK`. An equate whose value isn't a constant keeps its
+  expression and is evaluated each time it is used.
+- A relative operand's target (branches, `n,PCR`) is evaluated as an
+  offset in the segment: known if its only term is the current segment's
+  base, with coefficient 1. Any other target, including a constant
+  address from relocatable code, is a link-time value.
+- Fixups whose value is `EVAL_LINK` after layout are marked `link`, with
+  their bytes left as 0, for the object writer (task 4). Their range
+  checks are the linker's. That includes the direct-page check of
+  `OSIZE_DIRECT_PAGE` and `.setdp`, which for link-time values becomes
+  a linker assertion in milestone 3; until then it isn't checked.
+- `*` in relocatable code is always a hidden label at the statement.
+
 **Absolute code.** `AsmOptions.org` stays, as an option that makes
 the default segment absolute at that address; golden tests, unit tests
 and `--dump-code` keep using it. The `ca69` command line produces only
@@ -631,7 +657,7 @@ and "Command lines"):
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | Relocatable values: labels are segment-relative; expressions evaluate to a constant or a relocatable value ; same-segment differences, branches and `label,PCR` stay assembly-time constants; everything else becomes a fixup that keeps its expression. Still one segment. | next |
+| 1 | Relocatable values: labels are segment-relative; expressions evaluate to a constant or a relocatable value; same-segment differences, branches and `label,PCR` stay assembly-time constants; everything else becomes a fixup that keeps its expression. Still one segment. | in review |
 | 2 | Directives: a directive dispatcher in the statement parser, then `.segment` (each segment its own fragments and layout), `.import`, `.export`. | — |
 | 3 | Object format: spec in `docs/OBJECT.md`; an in-memory model, writer and reader in `src/common/objfile`; expression trees and their evaluator move from `src/ca69` to `src/common` (the parser stays). Round-trip unit tests. | — |
 | 4 | `ca69` writes object files (`-o`); `od69` prints every section in readable form. Command-line tests compare `od69` output with expected text. | — |
@@ -645,20 +671,21 @@ done at any point before 6.
 
 Notes for resuming:
 
-- `ca69 file` assembles at origin 0 into a byte buffer and writes no
-  output yet (the object format is milestone 2); `--dump-code` shows the
-  bytes. There are no directives yet: CPU, origin and direct page are
-  `AsmOptions` fields, which the golden tests set from `@cpu`, `@org` and
-  `@setdp`.
+- `ca69 file` assembles relocatable code (one segment, `CODE`) into a
+  byte buffer and writes no output yet (the object format is task 4);
+  `--dump-code` shows offsets and bytes, with `..` for bytes the linker
+  fills in. There are no directives yet: CPU, absolute origin and direct
+  page are `AsmOptions` fields; the golden tests and most unit tests use
+  absolute code, set from `@cpu`, `@org` and `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the
   golden files agree with lwasm everywhere (no `=!` overrides were
   needed). Forward references are relaxed (milestone 1, task 7): see "Instruction
   sizing and forward references".
-- **Next: milestone 2, task 1** (relocatable values).
-- Layout today places one block of code at an absolute origin. Segments
-  (milestone 2) will each be laid out separately, and labels in
-  relocatable segments won't have known absolute addresses at all, only
-  differences within a segment.
+- **Next: milestone 2, task 2** (`.segment`, `.import`, `.export`), once
+  task 1 is merged.
+- Layout places one block of code, at an absolute origin or at offset 0
+  of the relocatable segment. With `.segment` (task 2), each segment
+  will be laid out separately.
 - The symbol table has one global scope; scoped names, cheap locals and
   unnamed labels report "not supported yet" (milestone 3).
 - `test_encoding` compares ca69 with the golden files in
