@@ -1,0 +1,69 @@
+# SB 6809 Mk2 ROM
+
+The monitor ROM of the SB 6809 Mk2 computer, ported from lwasm syntax to
+ca65 syntax as an end-to-end test of `ca69` and `ld69` (milestone 3,
+task 12; copied with the owner's agreement in review of #19). The test
+`ld69_link_mk2` assembles the five modules, links them with `mk2.cfg`,
+and compares the image with `mk2.bin`, which lwasm and lwlink built from
+the original sources.
+
+## The port
+
+The original is in `../mk2/rom` next to this repository: `monitor.s`,
+`acia.s`, `stdio.s`, `registers.s` and `vectors.s`, and the include
+files `*.h.s`. Only the syntax changed:
+
+| lwasm | ca65 |
+|---|---|
+| `name equ value` | `name = value` |
+| `section NAME` | `.segment "NAME"` (`ZEROPAGE` with `: direct`) |
+| `section NAME,bss` | `.segment "NAME"` (`type = bss` in `mk2.cfg`) |
+| `rmb n` | `.res n` |
+| `export name` | `.export name` |
+| `extern name` in an include file | `.global name` (`.globaldp` for the page-0 registers in `registers.h.s`) |
+| `extern name` in `vectors.s` | `.import name` |
+| `include`, `includebin` | `.include`, `.incbin` |
+| `ifndef` / `endc` | `.ifndef` / `.endif` |
+| `name macro` / `endm` | `.macro name` / `.endmacro` |
+| `.str "text"` | `.byte "text"` |
+
+An include file's `extern` becomes `.global` because the module that
+defines a symbol includes the header that declares it, and ca65 doesn't
+allow defining an imported symbol.
+
+`msbasic.s`, the BASIC that `monitor.s` includes as `msbasic.bin`,
+isn't copied: `msbasic.bin` here is a 16-byte stand-in, used by both
+builds.
+
+## How `mk2.bin` was made
+
+From the original sources, with this directory's `msbasic.bin`, using
+lwtools 4.23 as the ROM's `Makefile` does:
+
+```
+lwasm --6809 --obj -o monitor.o monitor.s     # likewise acia, stdio,
+                                              # registers, vectors
+lwlink -s sbmk2.cfg -f ihex -o rom.hex monitor.o acia.o stdio.o vectors.o registers.o
+```
+
+with the ROM's `sbmk2.cfg`:
+
+```
+section ZEROPAGE load 0x0
+section ACIA load 0x200
+section DATA load 0x300
+section CODE load 0x8100
+section BASIC load 0xDB00
+section VECTORS load 0xFFF0
+```
+
+`rom.hex` was then made into the 32K EEPROM image from $8000 to $FFFF,
+with $FF where nothing is loaded (what `mk2.cfg` gives with `fill =
+yes, fillval = $FF`).
+
+One line of the original was changed for the reference build:
+`ldb INPUT_BUF_SIZE` in `monitor.s` (`ihex_load`) became
+`ldb <INPUT_BUF_SIZE`. In its object mode lwasm assumes no direct page,
+so it assembles a constant address below $100 as extended; ca69 assumes
+page 0 until a `.setdp`, and uses direct addressing (docs/PLAN.md,
+"`.setdp`"). With the size forced, the images are identical.
