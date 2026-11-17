@@ -188,7 +188,7 @@ static void test_size_prefixes(void)
     CHECK_ASM("lda dp :$12", "error: expected end of line");
     CHECK_ASM("lda foo:$12", "error: expected end of line");
     /* dp::name is a scoped symbol, not a prefix. */
-    CHECK_ASM("lda dp::x", "error: scoped symbol names are not supported yet");
+    CHECK_ASM("lda dp::x", "error: there is no scope 'dp'");
 }
 
 static void test_setdp(void)
@@ -1753,6 +1753,151 @@ static char *listed_lines(const char *text, bool expansions)
     return sb_detach(&sb);
 }
 
+static void test_scopes(void)
+{
+    /* A name not defined in the scope is found in the scopes around it,
+       defined before or after. */
+    CHECK_ASM("v = 1\n.proc pr\nlda #v\n.endproc", "86 01");
+    CHECK_ASM(".proc pr\nlda #v\n.endproc\nv = 2", "86 02");
+    CHECK_ASM(".proc pr\nlda v\n.endproc\nv = $12", "96 12");
+    CHECK_ASM(".proc pr\nlda #v\nv = 3\n.endproc\nv = 2", "86 03");
+    CHECK_ASM("v = 1\n.proc pr\nv = 2\nlda #v\nlda #::v\n.endproc\nlda #v", "86 02 86 01 86 01");
+    /* One defined before is known at once (in ca65, only at the end). */
+    CHECK_ASM("v = 1\n.proc pr\n.if v = 1\nnop\n.endif\n.res v, 0\n.endproc", "12 00");
+    /* ... so defining it in the scope afterwards is an error, in that
+       scope or one between. */
+    CHECK_ASM("v = 1\n.proc pr\nlda #v\nv = 3\n.endproc",
+              "error: 'v' can't be defined in this scope after a use of '::v' from a scope "
+              "around it");
+    CHECK_INT_EQ(first_error_pos.line, 4);
+    CHECK_INT_EQ(last_note_pos.line, 3);
+    CHECK_ASM("v = 1\n.scope m\n.scope i\nlda #v\n.endscope\nv = 2\n.endscope",
+              "error: 'v' can't be defined in this scope after a use of '::v'");
+    CHECK_ASM(".scope m\nv = 1\n.scope i\nlda #v\nv: nop\n.endscope\n.endscope",
+              "error: 'v' can't be defined in this scope after a use of 'm::v'");
+    CHECK_ASM("v = 1\n.scope s1\nlda #v\n.endscope\n.scope s2\nv = 2\nlda #v\n.endscope",
+              "86 01 86 02");
+
+    /* Names with scopes. */
+    CHECK_ASM(".scope sc\nk = 5\n.endscope\nlda #sc::k", "86 05");
+    CHECK_ASM(".proc pr\ninner: nop\n.endproc\njmp pr::inner\njmp pr", "12 0e 00 0e 00");
+    CHECK_ASM(".scope sc\n.endscope\nlda #sc::k\nsc::k = 7", "86 07");
+    CHECK_ASM(".scope o\n.scope i\nk = 4\n.endscope\n.endscope\nlda #o::i::k", "86 04");
+    CHECK_ASM(".scope o\n.scope i\nk = 4\n.endscope\n.scope j\nlda #i::k\n.endscope\n.endscope",
+              "86 04");
+    CHECK_ASM(".scope sc\n::g = 6\n::h: nop\n.endscope\nlda #g\njmp h", "12 86 06 0e 00");
+    CHECK_ASM("sc = 3\n.scope sc\n.endscope\nlda #sc", "86 03"); /* separate names */
+    CHECK_ASM(".scope\nk = 1\n.endscope\nlda #k", "error: undefined symbol 'k'");
+    CHECK_ASM("lda #nope::k", "error: there is no scope 'nope'");
+    CHECK_ASM("lda #sc::k\n.scope sc\nk = 1\n.endscope", "error: there is no scope 'sc'");
+    CHECK_ASM(".scope sc\n.endscope\nlda #sc::i::k", "error: there is no scope 'sc::i'");
+    CHECK_ASM(".scope sc\n.endscope\nlda #::i::k", "error: there is no scope '::i'");
+    CHECK_ASM(".scope sc\n.endscope\nlda #sc::k", "error: undefined symbol 'sc::k'");
+    CHECK_ASM(".proc pr\nlda nope\n.endproc", "error: undefined symbol 'pr::nope'");
+    CHECK_ASM("nope::k = 1", "error: there is no scope 'nope'");
+    CHECK_ASM("sc::k nop", "error: expected ':' or '=' after the symbol name");
+
+    /* Opening and closing. */
+    CHECK_ASM(".scope sc\n.endscope\n.scope sc\n.endscope",
+              "error: there is already a scope 'sc' here");
+    CHECK_ASM(".scope sc\n.endscope\n.proc sc\n.endproc",
+              "error: there is already a scope 'sc' here");
+    CHECK_ASM(".proc pr\n.endproc\n.proc pr\n.endproc", "error: 'pr' is already defined");
+    CHECK_ASM(".proc pr\n.endscope", "error: '.endscope' can't end a '.proc'");
+    CHECK_ASM(".scope\n.endproc", "error: '.endproc' can't end a '.scope'");
+    CHECK_ASM(".endproc", "error: '.endproc' without '.proc'");
+    CHECK_ASM(".endscope", "error: '.endscope' without '.scope'");
+    CHECK_ASM(".proc pr\nnop", "error: '.proc pr' has no '.endproc'");
+    CHECK_ASM(".scope\nnop", "error: this '.scope' has no '.endscope'");
+    CHECK_ASM(".proc", "error: expected name of the .proc");
+    CHECK_ASM(".proc 1", "error: expected name of the .proc");
+
+    /* .defined and .ifdef. */
+    CHECK_ASM("v = 1\n.proc pr\n.byte .defined(v), .defined(pr::w), .defined(::v)\nw = 2\n"
+              ".endproc\n.byte .defined(pr::w), .defined(w)",
+              "01 00 01 01 00");
+    CHECK_ASM(".scope sc\nk = 1\n.endscope\n.ifdef sc::k\nnop\n.endif\n.ifndef ::k\nnop\n.endif",
+              "12 12");
+    CHECK_ASM(".byte .defined(nope::k)", "error: there is no scope 'nope'");
+
+    /* Cheap locals: .proc starts a new scope for them (its label), and
+       closing any scope does (as in ca65); .scope doesn't. */
+    CHECK_ASM("g:\n@c: nop\n.proc pr\nbra @c\n@c: nop\n.endproc", "12 20 00 12");
+    CHECK_ASM("g:\n@c: nop\n.proc pr\n.endproc\nbra @c", "error: undefined symbol '@c'");
+    CHECK_ASM("g:\n@c: nop\n.scope\nbra @c\n.endscope", "12 20 fd");
+    CHECK_ASM("g:\n@c: nop\n.scope\n.endscope\nbra @c", "error: undefined symbol '@c'");
+    /* Unnamed labels don't depend on scopes. */
+    CHECK_ASM(": nop\n.proc pr\nbra :-\n.endproc", "12 20 fd");
+}
+
+static void test_sizeof(void)
+{
+    AsmOptions r;
+    asm_default_options(&r);
+
+    /* The bytes put into the segment the scope was opened in. */
+    CHECK_ASM(".proc pr\nnop\nnop\n.endproc\nlda #.sizeof(pr)", "12 12 86 02");
+    CHECK_ASM_OPT(".proc pr\nnop\nnop\n.endproc\nlda #.sizeof(pr)", &r, "12 12 86 02");
+    CHECK_ASM(".proc pr\nnop\n.segment \"DATA\"\n.byte 1, 2\n.segment \"CODE\"\nnop\n"
+              ".endproc\n.byte .sizeof(pr)",
+              "12 12 02 | DATA: 01 02");
+    CHECK_ASM(".scope sc\nnop\n.segment \"DATA\"\n.byte 1\n.endscope\n.byte .sizeof(sc)",
+              "12 | DATA: 01 01");
+    CHECK_ASM(".scope o\n.scope i\nnop\n.endscope\nnop\n.endscope\n"
+              ".byte .sizeof(o), .sizeof(o::i)",
+              "12 12 02 01");
+    /* An empty scope's size is 0 (an error in ca65). */
+    CHECK_ASM(".scope sc\n.endscope\n.byte .sizeof(sc)", "00");
+    /* Known once the size of everything in it is: inside the scope, or
+       before layout sizes a forward reference (an error in ca65). */
+    CHECK_ASM(".proc pr\nlda #.sizeof(pr)\n.endproc", "86 02");
+    CHECK_ASM_OPT(".proc pr\nlda fwd\nfwd: nop\n.endproc\n.byte .sizeof(pr)\n", &r,
+                  "b6 .. .. 12 04");
+    CHECK_ASM(".proc pr\nlda fwd\n.endproc\n.byte .sizeof(pr)\nfwd = $1234", "b6 12 34 03");
+    CHECK_ASM(".proc pr\nnop\n.endproc\n.if .sizeof(pr) = 1\nnop\n.endif", "12 12");
+    CHECK_ASM(".proc pr\nlda fwd\n.endproc\n.if .sizeof(pr) = 3\n.endif\nfwd = 1",
+              "error: must be a constant known at this point");
+
+    CHECK_ASM(".byte .sizeof(nope)", "error: there is no scope 'nope' to take the size of");
+    CHECK_ASM("v = 1\n.byte .sizeof(v)", "error: there is no scope 'v' to take the size of");
+    CHECK_ASM(".byte .sizeof(1)", "error: expected symbol name, found integer 1");
+    CHECK_ASM(".sizeof(x)", "error: unknown or unsupported directive '.sizeof'");
+}
+
+static void test_scoped_symbols(void)
+{
+    AsmOptions r;
+    asm_default_options(&r);
+
+    /* Exports are by name alone; an export in a scope of a name it doesn't
+       define exports the one around it (as ca65). */
+    CHECK_ASM_OPT(".proc pr\n.export e\ne: nop\n.endproc", &r, "12");
+    CHECK_ASM_OPT(".scope sc\n.export e\n.endscope\ne: nop", &r, "12");
+    CHECK_ASM_OPT("e: nop\n.scope sc\n.export e\n.endscope", &r, "12");
+    CHECK_ASM_OPT(".export e\n.proc pr\ne: nop\n.endproc", &r,
+                  "error: exported symbol 'e' is never defined");
+    CHECK_ASM_OPT(".scope s1\n.export e\ne: nop\n.endscope\n.scope s2\n.export e\ne: nop\n"
+                  ".endscope",
+                  &r, "error: 's2::e' can't be exported: 's1::e' is exported under the same "
+                      "name, 'e'");
+    CHECK_ASM_OPT(".export e\ne: nop\n.scope sc\n.import e\njsr e\n.endscope", &r,
+                  "error: 'sc::e' can't be imported: 'e' is exported under the same name, 'e'");
+    CHECK_ASM_OPT(".import f\n.scope sc\n.export f\n.endscope", &r,
+                  "error: 'f' is imported, so it can't be exported");
+
+    /* Imports are in the scope; the same name in two is one import. */
+    CHECK_ASM_OPT(".proc pr\n.import f\njsr f\n.endproc\n.scope sc\n.import f\njsr f\n.endscope",
+                  &r, "bd .. .. bd .. ..");
+    CHECK_ASM_OPT(".proc pr\n.import f\n.endproc\njsr f", &r, "error: undefined symbol 'f'");
+    CHECK_ASM_OPT(".import f\n.proc pr\njsr f\n.import f\n.endproc", &r,
+                  "error: 'f' can't be imported in this scope after a use of '::f'");
+    CHECK_ASM_OPT(".import f\n.proc pr\njsr f\n.endproc", &r, "bd .. ..");
+
+    /* A direct symbol from a scope is used with direct addressing. */
+    CHECK_ASM_OPT(".importdp zp\n.proc pr\nlda zp\n.endproc", &r, "96 ..");
+    CHECK_ASM(".scope dpv\nv = $12\n.endscope\nlda dpv::v", "96 12");
+}
+
 static void test_listing_lines(void)
 {
     /* Every line, with its text as written, whatever ends it. */
@@ -1823,6 +1968,9 @@ int main(void)
     RUN_TEST(test_defines);
     RUN_TEST(test_macros);
     RUN_TEST(test_listing_lines);
+    RUN_TEST(test_scopes);
+    RUN_TEST(test_sizeof);
+    RUN_TEST(test_scoped_symbols);
     free(first_error);
     free(first_warning);
     return test_finish();
