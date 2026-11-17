@@ -124,7 +124,7 @@ tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
   stack of files and macro expansions being read, and finding included
   files), `tokreader`
   (token stream with lookahead), `exprparse` (expression parser), `symtab` (symbol
-  table), `asm` (statements, segments, fragments and layout, fixups), `insn`
+  table and scopes), `asm` (statements, segments, fragments and layout, fixups), `insn`
   (instruction operands and encoding), `directive` (directives), `cond`
   (conditional assembly), `macro` (macro definitions and expansions), `objout`
   (the object file for an assembled source), `listing` (the lines read,

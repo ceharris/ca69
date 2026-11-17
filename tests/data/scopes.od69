@@ -1,0 +1,12 @@
+segment CODE: absolute, align 1, 12 bytes
+  0000: bd 00 00 20 fe bd 00 00 39 12 05 05
+  fixup 0001 WORD = putc  at scopes.s:9:17
+  fixup 0006 WORD = putc  at scopes.s:16:17
+import putc: absolute  at scopes.s:7:17
+export reset_count: direct constant = 3  at scopes.s:8:1
+export shared: absolute label = (+ [CODE] 10)  at scopes.s:22:1
+label reset = [CODE]  at scopes.s:5:17
+label reset::inner = [CODE]  at scopes.s:9:1
+label reset::@loop = (+ [CODE] 3)  at scopes.s:10:1
+label io::inner = (+ [CODE] 8)  at scopes.s:17:1
+label io::deep = (+ [CODE] 9)  at scopes.s:19:1

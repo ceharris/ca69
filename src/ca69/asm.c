@@ -209,6 +209,7 @@ void asm_free(Asm *a)
     free(a->asserts);
     free(a->setdp_segs);
     free(a->conds);
+    free(a->open_scopes);
     macro_free_all(a);
     input_free(&a->input);
     listing_free(&a->list);
@@ -294,17 +295,36 @@ static void place_label(Asm *a, Symbol *s)
     }
 }
 
+/* A hidden label, called `name` in messages, at the end of segment `seg` so far. */
+static uint32_t label_at_end(Asm *a, size_t seg, const char *name, const SrcPos *pos)
+{
+    uint32_t h = symtab_add_hidden(&a->syms, strpool_intern(&a->pool, name), pos);
+    size_t cur = a->cur_seg;
+    uint32_t pc = a->stmt_pc;
+    size_t frag = a->stmt_frag, offset = a->stmt_offset;
+    a->cur_seg = seg;
+    AsmSegment *sg = cur_seg(a);
+    a->stmt_pc = sg->pc;
+    a->stmt_frag = sg->cur_frag;
+    a->stmt_offset = sg->ncode;
+    place_label(a, symtab_get(&a->syms, h));
+    a->cur_seg = cur;
+    a->stmt_pc = pc;
+    a->stmt_frag = frag;
+    a->stmt_offset = offset;
+    return h;
+}
+
 /* ---- Expressions ---- */
 
 static uint32_t ref_symbol(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
 {
     Asm *a = ctx;
     switch (ref->kind) {
-    case SYMREF_NAME:
-        if (ref->nparts == 1)
-            return symtab_ref(&a->syms, ref->parts[0], pos);
-        diag_error(pos, "scoped symbol names are not supported yet");
-        return 0;
+    case SYMREF_NAME: {
+        SymPath path = { ref->rooted, ref->nparts, ref->parts };
+        return symtab_ref_path(&a->syms, &path, pos);
+    }
     case SYMREF_CHEAP_LOCAL:
         return symtab_ref_local(&a->syms, ref->parts[0], pos);
     case SYMREF_UNNAMED:
@@ -378,9 +398,15 @@ bool asm_constant(Asm *a, const char *what, int32_t *value)
     return true;
 }
 
-bool asm_defined(Asm *a, StrId name, bool local)
+bool asm_defined(Asm *a, const SymRefSyntax *ref, const SrcPos *pos)
 {
-    uint32_t h = local ? symtab_find_local(&a->syms, name) : symtab_find(&a->syms, name);
+    uint32_t h;
+    if (ref->kind == SYMREF_CHEAP_LOCAL) {
+        h = symtab_find_local(&a->syms, ref->parts[0]);
+    } else {
+        SymPath path = { ref->rooted, ref->nparts, ref->parts };
+        h = symtab_find_path(&a->syms, &path, pos);
+    }
     if (h == 0)
         return false;
     SymKind k = symtab_get(&a->syms, h)->kind;
@@ -394,9 +420,21 @@ bool asm_is_const(Asm *a, Expr *e)
     return asm_eval(a, e, &v) == EVAL_OK;
 }
 
-static bool is_defined_cb(void *ctx, const SymRefSyntax *ref)
+static bool is_defined_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
 {
-    return asm_defined(ctx, ref->parts[0], ref->kind == SYMREF_CHEAP_LOCAL);
+    return asm_defined(ctx, ref, pos);
+}
+
+static uint32_t size_of_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
+{
+    Asm *a = ctx;
+    if (ref->kind != SYMREF_NAME) {
+        diag_error(pos, "there is no scope '%s' to take the size of",
+                   strpool_str(&a->pool, ref->parts[0]));
+        return 0;
+    }
+    SymPath path = { ref->rooted, ref->nparts, ref->parts };
+    return symtab_scope_size(&a->syms, &path, pos);
 }
 
 static bool is_const_cb(void *ctx, Expr *e)
@@ -1159,15 +1197,26 @@ static void place_code(Asm *a)
 
 /* ---- Statements ---- */
 
+static bool instruction(Asm *a);
+
 /*
- * Define the label or constant `name`, an identifier or a cheap local;
- * NULL after reporting an error.
+ * A name being defined: `tok`, an identifier or a cheap local, or if
+ * `path` isn't NULL, a name written with its scopes, at `pos`.
  */
-static Symbol *define_name(Asm *a, const Token *name, SymKind kind)
+typedef struct DefName {
+    const Token *tok;
+    const SymPath *path;
+    SrcPos pos;
+} DefName;
+
+/* Define the label or constant `name`; NULL after reporting an error. */
+static Symbol *define_name(Asm *a, const DefName *name, SymKind kind)
 {
-    if (name->kind == TOK_LOCAL_IDENT)
-        return symtab_define_local(&a->syms, name->str, kind, &name->pos);
-    return symtab_define(&a->syms, name->str, kind, &name->pos);
+    if (name->path)
+        return symtab_define_path(&a->syms, name->path, kind, &name->pos);
+    if (name->tok->kind == TOK_LOCAL_IDENT)
+        return symtab_define_local(&a->syms, name->tok->str, kind, &name->pos);
+    return symtab_define(&a->syms, name->tok->str, kind, &name->pos);
 }
 
 /*
@@ -1175,7 +1224,7 @@ static Symbol *define_name(Asm *a, const Token *name, SymKind kind)
  * read before `name` is defined, so a cheap local in it belongs to the
  * scope before.
  */
-bool asm_assignment(Asm *a, const Token *name)
+static bool assign(Asm *a, const DefName *name)
 {
     asm_advance(a);
     Expr *e = asm_parse_expr(a);
@@ -1202,11 +1251,100 @@ bool asm_assignment(Asm *a, const Token *name)
     return true;
 }
 
-static void define_label(Asm *a, const Token *name)
+bool asm_assignment(Asm *a, const Token *name)
+{
+    DefName n = { name, NULL, name->pos };
+    return assign(a, &n);
+}
+
+static void define_label(Asm *a, const DefName *name)
 {
     Symbol *s = define_name(a, name, SYM_LABEL);
     if (s)
         place_label(a, s);
+}
+
+void asm_open_scope(Asm *a, StrId name, bool proc, const SrcPos *pos)
+{
+    if (proc) {
+        Symbol *s = symtab_define(&a->syms, name, SYM_LABEL, pos);
+        if (s)
+            place_label(a, s);
+    }
+    uint32_t start = label_at_end(a, a->cur_seg, proc ? ".proc" : ".scope", pos);
+    symtab_open_scope(&a->syms, name, proc, pos);
+    a->open_scopes = xgrow(a->open_scopes, &a->open_scopes_cap, a->nopen_scopes + 1,
+                           sizeof *a->open_scopes);
+    AsmOpenScope *o = &a->open_scopes[a->nopen_scopes++];
+    o->seg = a->cur_seg;
+    o->start = start;
+}
+
+/* ".proc" or ".scope" */
+static const char *scope_directive(bool proc)
+{
+    return proc ? ".proc" : ".scope";
+}
+
+bool asm_close_scope(Asm *a, bool proc, const SrcPos *pos)
+{
+    const char *end = proc ? ".endproc" : ".endscope";
+    if (a->nopen_scopes == 0) {
+        diag_error(pos, "'%s' without '%s'", end, scope_directive(proc));
+        return false;
+    }
+    const SymScope *sc = &a->syms.scopes[a->syms.cur_scope];
+    if (sc->proc != proc) {
+        diag_error(pos, "'%s' can't end a '%s'", end, scope_directive(sc->proc));
+        diag_note(&sc->pos, "the '%s' was opened here", scope_directive(sc->proc));
+        return false;
+    }
+    AsmOpenScope *o = &a->open_scopes[--a->nopen_scopes];
+    uint32_t last = label_at_end(a, o->seg, end, pos);
+    Expr *size = expr_binary(*pos, OP_SUB, expr_symbol(*pos, last), expr_symbol(*pos, o->start));
+    symtab_close_scope(&a->syms, size);
+    return true;
+}
+
+/* Report the scopes still open at the end of the input. */
+static void check_open_scopes(Asm *a)
+{
+    while (a->nopen_scopes > 0) {
+        const SymScope *sc = &a->syms.scopes[a->syms.cur_scope];
+        const char *open = scope_directive(sc->proc);
+        const char *end = sc->proc ? ".endproc" : ".endscope";
+        if (sc->name)
+            diag_error(&sc->pos, "'%s %s' has no '%s'", open, strpool_str(&a->pool, sc->name),
+                       end);
+        else
+            diag_error(&sc->pos, "this '%s' has no '%s'", open, end);
+        a->nopen_scopes--;
+        symtab_close_scope(&a->syms, NULL);
+    }
+}
+
+/*
+ * A statement that starts with a name written with its scopes (`a::b:`,
+ * `::b = 1`), the current token.
+ */
+static bool scoped_definition(Asm *a)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    SymRefSyntax ref;
+    if (!expr_parse_name(&a->ep, &ref))
+        return false;
+    SymPath path = { ref.rooted, ref.nparts, ref.parts };
+    DefName name = { NULL, &path, pos };
+    TokenKind next = asm_cur(a)->kind;
+    if (next == TOK_COLON) {
+        define_label(a, &name);
+        asm_advance(a);
+        return instruction(a);
+    }
+    if (next == TOK_EQ || next == TOK_ASSIGN)
+        return assign(a, &name);
+    asm_expected(a, "':' or '=' after the symbol name");
+    return false;
 }
 
 /*
@@ -1317,11 +1455,16 @@ static void statement(Asm *a)
 
     if (first.kind == TOK_IDENT && macro_find(a, first.str)) {
         ok = instruction(a); /* a call, even before ':' or '=', as in ca65 */
+    } else if (first.kind == TOK_DCOLON ||
+               (first.kind == TOK_IDENT && !is_mnemonic(a, &first) &&
+                asm_peek(a)->kind == TOK_DCOLON)) {
+        ok = scoped_definition(a);
     } else if ((first.kind == TOK_IDENT && !is_mnemonic(a, &first)) ||
                first.kind == TOK_LOCAL_IDENT) {
         TokenKind next = asm_peek(a)->kind;
         if (next == TOK_COLON) {
-            define_label(a, &first);
+            DefName name = { &first, NULL, first.pos };
+            define_label(a, &name);
             asm_advance(a);
             asm_advance(a);
             ok = instruction(a);
@@ -1386,7 +1529,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     input_push(&a->input, name, text, len);
     tokreader_init(&a->in, input_token_source, &a->input);
     ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a,
-                      is_defined_cb, is_const_cb };
+                      is_defined_cb, size_of_cb, is_const_cb };
     a->ep = ep;
 
     /* -D constants; they don't start a scope for cheap locals. */
@@ -1399,7 +1542,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
             s->value = d->value;
         }
     }
-    a->syms.scope = 0;
+    a->syms.cheap = 0;
 
     /*
      * Each file or expansion ends with its own TOK_EOF; then the source
@@ -1420,6 +1563,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     diag_set_context(NULL, NULL);
     input_free(&a->input);
 
+    check_open_scopes(a);
     symtab_end_input(&a->syms);
     layout(a);
     symtab_check(&a->syms);

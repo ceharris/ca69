@@ -19,9 +19,9 @@
  * Primaries: integers, character constants, symbols (`name`, `a::b`,
  * `::name`, `@local`, unnamed references `:+` / `:--`), `*` (the program
  * counter), parenthesized expressions, and the functions .lobyte, .hibyte,
- * .bankbyte, .loword, .hiword, .min, .max and .strlen, and .defined (.def),
- * .const and .blank, which are decided when they are read (a constant 0
- * or 1).
+ * .bankbyte, .loword, .hiword, .min, .max, .strlen and .sizeof, and
+ * .defined (.def), .const and .blank, which are decided when they are read
+ * (a constant 0 or 1).
  *
  * Unary `<` and `>`: in byte mode (`.feature lt_gt_bytes`) they are ca65's
  * low-byte and high-byte operators. Otherwise they force operand sizes,
@@ -66,11 +66,17 @@ typedef struct ExprParser {
     void *ctx;
 
     /*
-     * .defined(name): whether `name` (SYMREF_NAME or SYMREF_CHEAP_LOCAL) is
-     * defined at this point; no reference to it is made. NULL if symbols
-     * can't be used.
+     * .defined(name): whether `name` (SYMREF_NAME or SYMREF_CHEAP_LOCAL),
+     * written at `pos`, is defined at this point; no reference to it is
+     * made. NULL if symbols can't be used.
      */
-    bool (*is_defined)(void *ctx, const SymRefSyntax *ref);
+    bool (*is_defined)(void *ctx, const SymRefSyntax *ref, const SrcPos *pos);
+    /*
+     * .sizeof(name): a symbol whose value is the size of `name`, written
+     * at `pos`; 0 if it has none, after the callback reports why. NULL if
+     * symbols can't be used.
+     */
+    uint32_t (*size_of)(void *ctx, const SymRefSyntax *ref, const SrcPos *pos);
     /*
      * .const(expr): whether the value of `e` is a constant known at this
      * point. `e` remains the parser's. NULL if this can't be known.
@@ -84,5 +90,12 @@ typedef struct ExprParser {
  * of kind TOK_INVALID are not reported again.
  */
 Expr *expr_parse(ExprParser *p);
+
+/*
+ * Parse a symbol name at the current token: a cheap local, or a name with
+ * or without scopes (`name`, `a::b`, `::name`). False after reporting an
+ * error.
+ */
+bool expr_parse_name(ExprParser *p, SymRefSyntax *ref);
 
 #endif

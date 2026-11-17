@@ -2,14 +2,39 @@
 #define CA69_SYMTAB_H
 
 /*
- * Symbol table: a single global scope of labels, `=` constants and imported
- * symbols (scopes come later), plus cheap locals and unnamed labels.
+ * Symbol table: labels, `=` constants and imported symbols in nested
+ * scopes, plus cheap locals and unnamed labels.
+ *
+ * Scopes (`.scope`, `.proc`) nest inside the file's scope, scope 0. Each
+ * symbol is in one scope. A scope may have a name, by which `a::b` finds
+ * the symbol `b` in it (`a` is looked for in the current scope and then
+ * the ones around it, and must have been opened already), and `::b` the
+ * symbol `b` in the file's scope. Scopes and symbols have separate names.
+ *
+ * A name written without a scope, used in a scope, is the symbol of that
+ * name in the nearest scope that has one, from the current one outwards
+ * (docs/PLAN.md, "Scopes"):
+ *
+ *   - If that symbol is defined (or imported), the use refers to it at
+ *     once, so its value can be used straight away. The scopes from the
+ *     current one out to that one get a SYM_ALIAS for the name, so that
+ *     defining the name in one of them afterwards is an error (ca65 would
+ *     resolve the earlier use to that later definition).
+ *   - Otherwise the use makes an undefined symbol in the current scope.
+ *     At the end of the input (symtab_end_input), one still undefined is
+ *     looked for in the scopes around it, as in ca65, and becomes a
+ *     SYM_ALIAS for the one it finds.
+ *
+ * A name written with a scope (`a::b`, `::b`) is always the one in that
+ * scope. Definitions are always in the current scope, or the scope named.
  *
  * A cheap local (`@name`) belongs to the ordinary symbol defined last (a
  * label or `=` constant): each such definition starts a new scope for
  * cheap locals, as in ca65, and a cheap local before the first one is an
- * error. Unnamed labels (`:`) are numbered in the order they are defined;
- * a reference counts forward or back from the point it is made.
+ * error. Closing a scope also starts one (as in ca65, where closing a
+ * scope defines a symbol for its size). Unnamed labels (`:`) are numbered
+ * in the order they are defined, whatever the scope; a reference counts
+ * forward or back from the point it is made.
  *
  * Symbols are referred to by handle (1, 2, ...), which is what expression
  * trees store. A reference to a name not defined yet creates an undefined
@@ -53,7 +78,8 @@ typedef enum SymKind {
     SYM_LABEL,     /* name: */
     SYM_EQUATE,    /* name = expr */
     SYM_IMPORT,    /* .import name */
-    SYM_SEGMENT    /* the start of a relocatable segment (hidden) */
+    SYM_SEGMENT,   /* the start of a relocatable segment (hidden) */
+    SYM_ALIAS      /* stands for a symbol of an enclosing scope (`alias`) */
 } SymKind;
 
 typedef enum SymAddrSize {
@@ -89,25 +115,52 @@ typedef struct Symbol {
     size_t frag;    /*   its fragment and offset (see asm.h) */
     size_t frag_offset;
     bool provisional; /* `value` is its address in the current layout pass */
-    uint32_t scope; /* a cheap local: the scope it belongs to (from 1); 0
-                       for any other symbol */
+    uint32_t cheap; /* a cheap local: the cheap-local scope it belongs to
+                       (from 1); 0 for any other symbol */
     bool unnamed;   /* an unnamed label */
     int unnamed_ref; /* an unnamed label: how its first reference counts
                         (+2 for :++) */
+    uint32_t owner; /* the scope it is in (an index into SymTab.scopes) */
+    uint32_t name_next; /* the symbol made before it with the same name, in
+                           any scope; 0 for none */
+    uint32_t alias; /* SYM_ALIAS: the symbol it stands for (never an alias) */
+    bool fixed;     /* named with its scope (`a::b`): not looked for in
+                       the scopes around it */
+    bool hidden;    /* made by symtab_add_hidden or for a scope's size: not
+                       found by name, and not a label of the program */
 } Symbol;
+
+typedef struct SymScope {
+    StrId name;     /* 0 (the empty string) if it has none */
+    uint32_t parent; /* the scope around it (the file's has none: 0) */
+    uint32_t name_next; /* the scope made before it with the same name, or 0 */
+    bool proc;      /* opened by .proc */
+    bool closed;
+    SrcPos pos;     /* where it was opened */
+    uint32_t size;  /* a hidden constant: its size in bytes, set when it is
+                       closed (symtab_close_scope); 0 for the file's */
+} SymScope;
 
 typedef struct SymTab {
     StrPool *pool;
     Symbol *syms; /* handle h is syms[h - 1] */
     size_t count;
     size_t cap;
-    uint32_t *by_name; /* StrId -> handle, 0 for none */
+    uint32_t *by_name; /* StrId -> the latest symbol of that name, 0 for none
+                          (the others follow Symbol.name_next) */
     size_t nby_name;
     uint32_t epoch;
     uint32_t provisional_uses; /* provisional values handed out so far */
 
-    uint32_t scope;           /* cheap locals' scope: the number of ordinary
-                                 symbols defined so far */
+    SymScope *scopes; /* scopes[0] is the file's */
+    size_t nscopes;
+    size_t scopes_cap;
+    uint32_t cur_scope;
+    uint32_t *scope_by_name; /* StrId -> 1 + the latest scope of that name */
+    size_t nscope_by_name;
+
+    uint32_t cheap;           /* cheap locals' scope: the number of ordinary
+                                 symbols defined (and scopes closed) so far */
     uint32_t *local_by_name;  /* StrId -> latest cheap local of that name */
     size_t nlocal_by_name;
     uint32_t *unnamed;        /* unnamed labels in order: the defined ones,
@@ -120,25 +173,82 @@ typedef struct SymTab {
 void symtab_init(SymTab *t, StrPool *pool);
 void symtab_free(SymTab *t);
 
-/* The handle for a name, or 0 if it has never been seen. */
+/* The handle for a name in the file's scope, or 0 if it has never been seen. */
 uint32_t symtab_find(const SymTab *t, StrId name);
 
 /*
- * The handle for a reference to `name` at `pos`, creating an undefined
- * symbol if needed. The first reference's position is remembered for
- * "undefined symbol" errors.
+ * A name with the scopes it is in: `nparts` names, the scopes' then the
+ * symbol's, the first scope found from the current scope outwards, or from
+ * the file's scope if `rooted` (`::name`).
+ */
+typedef struct SymPath {
+    bool rooted;
+    size_t nparts;
+    const StrId *parts;
+} SymPath;
+
+/*
+ * The symbol a use of `name` at `pos` (written without a scope) refers
+ * to, as described above, creating an undefined symbol if needed. The
+ * first reference's position is remembered for "undefined symbol" errors.
  */
 uint32_t symtab_ref(SymTab *t, StrId name, const SrcPos *pos);
+
+/*
+ * As symtab_ref, for a name written with its scopes (or a plain name, if
+ * `path` has one part and isn't rooted). 0 after reporting an error if a
+ * scope it names doesn't exist (yet).
+ */
+uint32_t symtab_ref_path(SymTab *t, const SymPath *path, const SrcPos *pos);
+
+/*
+ * The symbol `path` names, without making a reference (for .defined): a
+ * plain name is looked for from the current scope outwards. 0 if there is
+ * none; after reporting an error if a scope it names doesn't exist.
+ */
+uint32_t symtab_find_path(SymTab *t, const SymPath *path, const SrcPos *pos);
 
 Symbol *symtab_get(SymTab *t, uint32_t handle);
 const char *symtab_name(const SymTab *t, uint32_t handle);
 
 /*
- * Define `name` at `pos` as a label or constant with no value yet; the
- * caller fills in the value or expression. Returns NULL after reporting an
- * error if the name is already defined.
+ * The name of a symbol with the names of the scopes it is in (`pr::inner`),
+ * for messages and labels; just its name in the file's scope. Anonymous
+ * scopes are left out.
+ */
+const char *symtab_qualified_name(SymTab *t, uint32_t handle);
+
+/*
+ * Define `name` at `pos`, in the current scope, as a label or constant
+ * with no value yet; the caller fills in the value or expression. Returns
+ * NULL after reporting an error if the name is already defined there, or
+ * was used there as an enclosing scope's symbol (a SYM_ALIAS).
  */
 Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos);
+
+/* As symtab_define, for a name written with its scopes (`a::b`, `::b`). */
+Symbol *symtab_define_path(SymTab *t, const SymPath *path, SymKind kind, const SrcPos *pos);
+
+/*
+ * Open a scope inside the current one, at `pos`, called `name` (0 for an
+ * anonymous one), for .proc if `proc`. A name already used by a scope
+ * there is reported as an error; the scope is opened anyway, without a
+ * name, so that its end still matches. Returns its index.
+ */
+uint32_t symtab_open_scope(SymTab *t, StrId name, bool proc, const SrcPos *pos);
+
+/*
+ * Close the current scope (not the file's), whose size is `size` (owned
+ * by the table from now on), and continue in the one around it.
+ */
+void symtab_close_scope(SymTab *t, Expr *size);
+
+/*
+ * The hidden constant holding the size of the scope that `path` names
+ * (for .sizeof), set once it is closed; 0 after reporting an error if
+ * there is no such scope.
+ */
+uint32_t symtab_scope_size(SymTab *t, const SymPath *path, const SrcPos *pos);
 
 /*
  * A reference to the cheap local `name` (with its '@') in the current
@@ -190,7 +300,10 @@ void symtab_global(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos);
 
 /*
  * Once all input has been read: make each `.global` symbol an export if
- * it is defined, and otherwise an import.
+ * it is defined, and otherwise an import; then make each symbol still
+ * undefined in a scope other than the file's an alias for the symbol of
+ * the same name in the nearest scope around it that defines or imports
+ * one (an export of it exports that symbol).
  */
 void symtab_end_input(SymTab *t);
 
@@ -235,8 +348,10 @@ ExprEnv symtab_env(SymTab *t);
 
 /*
  * Report every undefined symbol (at its first reference, or its .export),
- * every constant that can't be evaluated, and every symbol exported as
- * direct whose value is absolute. Call after layout.
+ * every constant that can't be evaluated, every symbol exported as
+ * direct whose value is absolute, and exports from different scopes with
+ * the same name (an export's name is its own, without its scopes, as in
+ * ca65). Call after layout.
  */
 void symtab_check(SymTab *t);
 

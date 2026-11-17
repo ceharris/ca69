@@ -187,7 +187,7 @@ set_tests_properties(ca69_cpu_unknown PROPERTIES
 # ca69_output_test(<name> <expected-file> <command> [args...] [THEN ...])
 # runs the commands there (see run_and_compare.cmake).
 set(OBJ_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/objects)
-foreach(f object.s basic.s error.s)
+foreach(f object.s basic.s error.s scopes.s)
     configure_file(data/${f} ${OBJ_TEST_DIR}/${f} COPYONLY)
 endforeach()
 function(ca69_output_test name expected)
@@ -209,6 +209,11 @@ ca69_output_test(ca69_object_not_written_after_error empty.out
     ${CMAKE_COMMAND} -E rm -f error.o
     THEN FAILS $<TARGET_FILE:ca69> error.s
     THEN FAILS $<TARGET_FILE:od69> error.o)
+# Scopes: exports by name alone, one import for a name imported in two
+# scopes, and labels (-g) with the names of their scopes.
+ca69_output_test(ca69_object_scopes scopes.od69
+    $<TARGET_FILE:ca69> -g scopes.s
+    THEN $<TARGET_FILE:od69> scopes.o)
 ca69_output_test(od69_two_files od69-two.out
     $<TARGET_FILE:ca69> -o two-1.o object.s
     THEN $<TARGET_FILE:ca69> -o two-2.o basic.s
@@ -278,7 +283,7 @@ foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg r
         org.s org.cfg direct-main.s direct-lib.s direct.cfg direct-checks.s direct-checks-abs.s
         direct-cross.cfg assert.s assert.cfg assert-moved.cfg setdp.s setdp.cfg setdp-moved.cfg
         hex.s hex-srec.cfg hex-ihex.cfg map-a.s map-b.s map.cfg unused-export.s unused-zero.s
-        unused-export.cfg)
+        unused-export.cfg scopes.s scopes.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -453,6 +458,15 @@ add_test(NAME ld69_label_file
             THEN $<TARGET_FILE:ld69> --config map.cfg -o labels.bin -Ln labels.lbl
                  labels-a.o labels-b.o
             THEN ${CMAKE_COMMAND} -E cat labels.lbl
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+# ... with the names of their scopes.
+add_test(NAME ld69_label_file_scopes
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/link/scopes.lbl
+            ${CMAKE_COMMAND} -E rm -f scopes.o scopes.lbl
+            THEN $<TARGET_FILE:ca69> -g scopes.s
+            THEN $<TARGET_FILE:ld69> --config scopes.cfg -o scopes.bin -Ln scopes.lbl scopes.o
+            THEN ${CMAKE_COMMAND} -E cat scopes.lbl
     WORKING_DIRECTORY ${LINK_TEST_DIR})
 add_test(NAME ld69_label_file_needs_value COMMAND ld69 --config x.cfg x.o -Ln)
 set_tests_properties(ld69_label_file_needs_value PROPERTIES
