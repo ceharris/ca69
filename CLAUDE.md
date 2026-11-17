@@ -104,6 +104,14 @@ tools/golden.py update tests/golden      # fill in / refresh expectations
 tools/golden.py check tests/golden       # compare all expectations with lwasm
 ```
 
+Images for the tests compared with ca65 (needs cc65 and Python 3; never
+needed by the build):
+
+```
+tools/ca65ref.py update tests/ca65       # write NAME.bin for each NAME.s
+tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
+```
+
 ## Layout
 
 - `src/common/` — shared library (`ca69common`): allocation helpers (`mem`),
@@ -155,7 +163,12 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
 - `tests/golden/` — golden instruction-encoding files; format in its README.
   `test_encoding` compares ca69 with the files listed in
   `CA69_ENCODING_FILES` (`tests/CMakeLists.txt`).
+- `tests/ca65/` — tests compared with ca65: CPU-independent sources whose
+  images ca69 and ld69 must make as ca65 and ld65 do (`ca65_NAME` in
+  ctest); rules for writing them in its README.
 - `tools/golden.py` — developer tool that generates/checks golden files.
+- `tools/ca65ref.py` — developer tool that writes/checks the images in
+  `tests/ca65/` with ca65 and ld65.
 - `tools/mk2emu/` — developer tool: the SB 6809 Mk2 in usim, and
   `check.py`, which runs `ld69`'s Mk2 ROM and a program on it (its
   README says how to build it).
