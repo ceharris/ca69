@@ -1701,7 +1701,7 @@ Decisions for milestones 5 to 8 are under "Milestones 5 to 8".
 
 ## Current status
 
-*Updated 2026-11-17 (milestones 5 to 8 planned in #41). Update this section whenever a PR merges.*
+*Updated 2026-11-17 (milestone 5, task 1 merged in #42). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -1844,8 +1844,8 @@ under "Milestones 5 to 8"):
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | Tests compared with ca65: CPU-independent sources (data directives and symbols only) in `tests/ca65/`, the bytes ca65 and ld65 make from each committed beside it, a generator (`tools/ca65ref.py`, needing cc65, like `tools/golden.py`), and a ctest that assembles and links each with ca69 and ld69 and compares. Seeded with what ca69 has now. | next |
-| 2 | Scopes: `.scope`/`.endscope`, `.proc`/`.endproc` (a label at its start, and a new scope for cheap locals, as ca65), lookup through enclosing scopes, `a::b` and `::name`, `.export`/`.import` inside a scope (by the plain name, as ca65), `.sizeof` of a scope or `.proc` (its size in bytes); scoped names in listings, `-g` labels and the label file (qualified, `pr::inner=0x8005`). | |
+| 1 | Tests compared with ca65: CPU-independent sources (data directives and symbols only) in `tests/ca65/`, the bytes ca65 and ld65 make from each committed beside it, a generator (`tools/ca65ref.py`, needing cc65, like `tools/golden.py`), and a ctest that assembles and links each with ca69 and ld69 and compares. Seeded with what ca69 has now. | merged (#42) |
+| 2 | Scopes: `.scope`/`.endscope`, `.proc`/`.endproc` (a label at its start, and a new scope for cheap locals, as ca65), lookup through enclosing scopes, `a::b` and `::name`, `.export`/`.import` inside a scope (by the plain name, as ca65), `.sizeof` of a scope or `.proc` (its size in bytes); scoped names in listings, `-g` labels and the label file (qualified, `pr::inner=0x8005`). | next |
 | 3 | Data structures: `.struct`/`.union` (nested, anonymous), `.enum` (named or not), `.tag` (reserves the size, uninitialized), `.sizeof` of a structure, member or tagged label. | |
 | 4 | Symbols and shortcuts: `.set` (`name .set value`, redefinable), `.referenced`/`.ifref`/`.ifnref`, `.code`/`.rodata`/`.data`/`.bss`, `.pushseg`/`.popseg`, `.pushcpu`/`.popcpu`. Milestone 5 done. | |
 
@@ -1855,7 +1855,8 @@ members' names (`pt::yy`). Estimates are about 150 (task 1, a developer
 tool and a ctest), 550, 450 and 300 lines of non-test source.
 Milestones 6 to 8 are split into tasks when each is planned.
 
-**Next: milestone 5, task 1** (tests compared with ca65).
+**Next: milestone 5, task 2** (scopes). Task 1 seeded `tests/ca65/` with
+seven sources; later tasks add a source there for each feature.
 
 ## Open questions
 
