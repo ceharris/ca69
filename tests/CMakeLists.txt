@@ -203,7 +203,7 @@ ca69_output_test(od69_two_files od69-two.out
 set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
 foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg reserve.s reserve.cfg
         org.s org.cfg direct-main.s direct-lib.s direct.cfg direct-checks.s direct-checks-abs.s
-        direct-cross.cfg)
+        direct-cross.cfg assert.s assert.cfg assert-moved.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -293,6 +293,26 @@ set_tests_properties(ld69_direct_page_crossing PROPERTIES
     FIXTURES_REQUIRED direct_checks
     PASS_REGULAR_EXPRESSION
     "direct-cross.cfg:7:5: error: direct segment 'DPVARS' \\(\\$00FC-\\$0100\\) crosses a page boundary")
+# Assertions: assert.cfg satisfies them, silently; with assert-moved.cfg,
+# a failed error fails the link, and a failed warning is reported too.
+ld69_link_test(ld69_assert_setup
+    $<TARGET_FILE:ca69> assert.s
+    THEN $<TARGET_FILE:ld69> --config assert.cfg -o assert.bin assert.o
+    THEN FAILS $<TARGET_FILE:ld69> --config assert-moved.cfg -o assert-moved.bin assert.o)
+set_tests_properties(ld69_assert_setup PROPERTIES FIXTURES_SETUP asserts)
+add_test(NAME ld69_assert_silent
+    COMMAND ld69 --config assert.cfg -o assert.bin assert.o
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+set_tests_properties(ld69_assert_silent PROPERTIES
+    FIXTURES_REQUIRED asserts
+    FAIL_REGULAR_EXPRESSION "error|warning")
+add_test(NAME ld69_assert_failures
+    COMMAND ld69 --config assert-moved.cfg -o assert-moved.bin assert.o
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+set_tests_properties(ld69_assert_failures PROPERTIES
+    FIXTURES_REQUIRED asserts
+    PASS_REGULAR_EXPRESSION
+    "assert.s:6:17: error: start must be at \\$E000\r?\nassert.s:11:17: warning: table isn't page aligned\r?\n$")
 # Nothing is written after an error: here, imports nothing exports.
 ld69_link_test(ld69_link_unresolved
     ${CMAKE_COMMAND} -E rm -f unresolved.bin

@@ -350,6 +350,43 @@ static bool apply_fixups(Linker *l)
     return ok;
 }
 
+/*
+ * Check every object's assertions, in order; a failed one is an error or
+ * a warning, with its message or "assertion failed".
+ */
+static bool check_asserts(Linker *l)
+{
+    bool ok = true;
+    for (size_t i = 0; i < l->nobjs; i++) {
+        const ObjFile *obj = &l->objs[i].obj;
+        EvalCtx ctx = { l, i };
+        ExprEnv env = { import_value, NULL, segment_value, &ctx };
+        for (size_t j = 0; j < obj->nasserts; j++) {
+            const ObjAssert *as = &obj->asserts[j];
+            int32_t v;
+            EvalStatus st = expr_eval(as->expr, &env, true, &v);
+            if (st != EVAL_OK) {
+                if (st != EVAL_ERROR)
+                    diag_error(&as->pos, "internal error: the value can't be computed");
+                ok = false;
+                continue;
+            }
+            if (v != 0)
+                continue;
+            const char *msg = strpool_len(&obj->pool, as->message) > 0
+                                  ? strpool_str(&obj->pool, as->message)
+                                  : "assertion failed";
+            if (as->action == OBJ_ASSERT_WARNING) {
+                diag_warning(&as->pos, "%s", msg);
+            } else {
+                diag_error(&as->pos, "%s", msg);
+                ok = false;
+            }
+        }
+    }
+    return ok;
+}
+
 /* ------------------------------------------------------------------ */
 /* Symbols                                                             */
 
@@ -487,7 +524,8 @@ bool link_run(Linker *l)
             }
         }
     }
-    return apply_fixups(l);
+    ok = apply_fixups(l);
+    return check_asserts(l) && ok;
 }
 
 /* ------------------------------------------------------------------ */

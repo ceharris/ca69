@@ -18,6 +18,8 @@
  *   direct segment must lie within one 256-byte page.
  * - Fixups are evaluated with each segment leaf the address of that
  *   object's piece, checked against the range of their kind, and stored.
+ * - Then each object's assertions are evaluated the same way: one whose
+ *   value is 0 is an error or a warning, as it says.
  *
  * Each memory area is then written to its file, as a raw binary image
  * starting at the area's start address and ending at its last

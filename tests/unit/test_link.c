@@ -607,6 +607,74 @@ static void test_direct_imports(void)
     teardown();
 }
 
+static void assertion(ObjFile *o, ObjAssertAction action, Expr *e, const char *message,
+                      uint32_t line)
+{
+    SrcPos pos = at(line);
+    obj_add_assert(o, action, e, message, &pos);
+}
+
+static Expr *equals(Expr *left, int32_t right)
+{
+    return expr_binary(at(0), OP_EQ, left, expr_const(at(0), right));
+}
+
+/*
+ * Assertions are checked after placement, every object's in order; a
+ * failed error fails the link, a failed warning doesn't.
+ */
+static void test_assertions(void)
+{
+    setup("MEMORY { ROM: start = $8000, size = $10; }\n"
+          "SEGMENTS { CODE: load = ROM; DATA: load = ROM; }");
+    ObjFile *a = object();
+    uint32_t code = segment(a, "CODE", 1, "12");
+    uint32_t v = import(a, "v", 1);
+    assertion(a, OBJ_ASSERT_ERROR, equals(expr_segment(at(0), code), 0x8000), "CODE moved", 2);
+    assertion(a, OBJ_ASSERT_WARNING, equals(expr_symbol(at(0), v), 0x8001), "", 3);
+    ObjFile *b = object();
+    uint32_t data = segment(b, "DATA", 1, "00");
+    export(b, "v", seg_plus(data, 0), 1);
+    assertion(b, OBJ_ASSERT_ERROR, expr_const(at(0), 1), "", 2);
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    teardown();
+
+    setup("MEMORY { ROM: start = $8000, size = $10; }\n"
+          "SEGMENTS { CODE: load = ROM; DATA: load = ROM; }");
+    a = object();
+    code = segment(a, "CODE", 1, "1212");
+    v = import(a, "v", 1);
+    assertion(a, OBJ_ASSERT_WARNING, equals(expr_symbol(at(0), v), 0x8000), "v isn't first", 2);
+    assertion(a, OBJ_ASSERT_ERROR, equals(expr_segment(at(0), code), 0x9000), "", 3);
+    b = object();
+    data = segment(b, "DATA", 1, "00");
+    export(b, "v", seg_plus(data, 0), 1);
+    assertion(b, OBJ_ASSERT_ERROR,
+              expr_binary(at(5), OP_DIV, expr_const(at(5), 1),
+                          expr_binary(at(5), OP_SUB, expr_segment(at(5), data),
+                                      expr_const(at(5), 0x8002))), "", 5);
+    assertion(b, OBJ_ASSERT_WARNING, expr_const(at(0), 0), "", 6);
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "2:1: warning: v isn't first\n"
+                 "3:1: assertion failed\n"
+                 "5:1: division by zero\n"
+                 "6:1: warning: assertion failed");
+    teardown();
+
+    /* Warnings alone don't fail the link. */
+    setup("MEMORY { ROM: start = $8000, size = $10; }\n"
+          "SEGMENTS { CODE: load = ROM; }");
+    a = object();
+    segment(a, "CODE", 1, "12");
+    assertion(a, OBJ_ASSERT_WARNING, expr_const(at(0), 0), "only a warning", 1);
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "1:1: warning: only a warning");
+    CHECK_STR_EQ(image(0), "12");
+    teardown();
+}
+
 /* The bytes of a file, in hex; "(none)" if it can't be read. */
 static const char *file_hex(const char *path)
 {
@@ -666,6 +734,7 @@ int main(void)
     RUN_TEST(test_direct_segments);
     RUN_TEST(test_direct_page_rule);
     RUN_TEST(test_direct_imports);
+    RUN_TEST(test_assertions);
     RUN_TEST(test_write);
     sb_free(&messages);
     sb_free(&image_text);
