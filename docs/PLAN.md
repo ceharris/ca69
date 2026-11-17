@@ -1223,15 +1223,18 @@ and "Command lines"):
 | 8 | Address sizes in `ca69`: `.segment "NAME": direct`, `.importdp`, `.exportdp`, `.globaldp`, `.global`, `name: direct` in their lists, `.export name = expr`; direct addressing for direct symbols; address sizes written to objects. | merged (#27) |
 | 9 | Address sizes in `ld69`: the one-page rule for direct segments, consistent address sizes across objects, direct imports of absolute exports. | merged (#28) |
 | 10 | Assertions: an assertions section in object files (`OBJECT.md`, `objfile`, `od69`); `.assert`; `ld69` checks assertions after placement. | merged (#29) |
-| 11 | `.setdp`: both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references. The end-to-end Mk2 ROM test. Milestone 3 done. | next |
+| 11 | `.setdp`: both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references (kind 2 in the assertions section; `ld69` checks them). | next |
+| 12 | The end-to-end Mk2 ROM test: the ROM ported to ca65 syntax in `tests/link/`, its image compared with lwlink's build of the original. Milestone 3 done. | — |
 
 Task 2 needs 1 (they share the data-directive code). Task 6 needs 4
 (an expansion is an input source) and 5 (`.ifblank`, and skipping
 `.macro` bodies in false conditionals). Task 9 needs 8; task 11 needs
-8, 9 and 10. Tasks 1, 3, 4, 7, 8 and 10 depend on nothing else in the
-milestone. Estimates were 250 to 600 lines of non-test source each
-(milestone 2's ran over theirs); a task that grows past about 700 lines
-is split.
+8, 9 and 10; task 12 needs all the others. Tasks 1, 3, 4, 7, 8 and 10
+depend on nothing else in the milestone. Estimates were 250 to 600
+lines of non-test source each (milestone 2's ran over theirs); a task
+that grows past about 700 lines is split. The original task 11 was
+split in two before it started (`.setdp`, then the Mk2 ROM test, whose
+port is about 6,500 lines of source), by the user's decision.
 
 Notes for resuming:
 
@@ -1244,10 +1247,10 @@ Notes for resuming:
   direct page is still `AsmOptions.setdp`/`dp_page`, checked in
   `store_operand` and `in_direct_page` (`src/ca69/asm.c`); `.setdp`
   makes them change from where it appears. ca65 has no `.setdp`, so
-  lwasm's `setdp` is the reference for the page form. The Mk2 ROM
-  sources are in `../mk2/rom` (about 6,500 lines with includes, in
-  lwasm syntax), to be ported and copied into `tests/link/` (see
-  "Testing"); the port is large enough that it may be its own task.
+  lwasm's `setdp` is the reference for the page form. Task 12 (the Mk2
+  ROM test) uses the sources in `../mk2/rom` (about 6,500 lines with
+  includes, in lwasm syntax), ported and copied into `tests/link/` (see
+  "Testing").
 - `ca69 file` assembles relocatable code and writes `file.o` (or `-o
   name`); `od69 file.o` prints it. `--dump-code` shows each statement's
   segment, address (an offset outside `.org`) and bytes instead, with
