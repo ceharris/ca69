@@ -349,10 +349,11 @@ static bool dir_reloc(Asm *a)
 /* ---- Input files and modes ---- */
 
 /*
- * A file name (a string) for .include or .incbin, found on the search
- * path; NULL after reporting an error. Caller frees.
+ * A file name (a string) for .include or .incbin, found next to the files
+ * being read or in one of `ndirs` `dirs`; NULL after reporting an error.
+ * Caller frees.
  */
-static char *file_arg(Asm *a, const char *what)
+static char *file_arg(Asm *a, const char *what, const char *const *dirs, size_t ndirs)
 {
     const Token *t = asm_cur(a);
     if (t->kind != TOK_STRING) {
@@ -360,7 +361,7 @@ static char *file_arg(Asm *a, const char *what)
         return NULL;
     }
     const char *name = strpool_str(&a->pool, t->str);
-    char *path = input_find(&a->input, a->opt.include_dirs, a->opt.ninclude_dirs, name);
+    char *path = input_find(&a->input, dirs, ndirs, name);
     if (!path)
         diag_error(&t->pos, "%s '%s' not found", what, name);
     asm_advance(a);
@@ -371,7 +372,7 @@ static char *file_arg(Asm *a, const char *what)
 static bool dir_include(Asm *a)
 {
     SrcPos pos = asm_cur(a)->pos;
-    char *path = file_arg(a, "include file");
+    char *path = file_arg(a, "include file", a->opt.include_dirs, a->opt.ninclude_dirs);
     if (!path)
         return false;
     /*
@@ -400,7 +401,7 @@ static bool dir_include(Asm *a)
 /* .incbin "file"[, start[, size]]: the file's bytes */
 static bool dir_incbin(Asm *a)
 {
-    char *path = file_arg(a, "file");
+    char *path = file_arg(a, "file", a->opt.bin_include_dirs, a->opt.nbin_include_dirs);
     if (!path)
         return false;
     StrBuf data = STRBUF_INIT;
@@ -628,6 +629,57 @@ static bool dir_out(Asm *a)
     return msg != NULL;
 }
 
+/* ---- The listing ---- */
+
+/* .list [on|off|+|-]: show the lines that follow in the listing, or not */
+static bool dir_list(Asm *a)
+{
+    const Token *t = asm_cur(a);
+    bool on;
+    if (t->kind == TOK_EOL || t->kind == TOK_EOF) {
+        on = true; /* as in ca65 */
+    } else if (t->kind == TOK_PLUS || t->kind == TOK_MINUS) {
+        on = t->kind == TOK_PLUS;
+    } else if (t->kind == TOK_IDENT && (same_name(strpool_str(&a->pool, t->str), "on") ||
+                                        same_name(strpool_str(&a->pool, t->str), "off"))) {
+        on = same_name(strpool_str(&a->pool, t->str), "on");
+    } else {
+        asm_expected(a, "'on', 'off', '+' or '-'");
+        return false;
+    }
+    if (t->kind != TOK_EOL && t->kind != TOK_EOF)
+        asm_advance(a);
+    if (on) {
+        listing_enable(&a->list);
+    } else if (!listing_disable(&a->list)) {
+        diag_error(&a->dir_pos, "'.list off' when the listing is already off");
+        return false;
+    }
+    return true;
+}
+
+/* .listbytes n|unlimited: list at most n bytes (4 to 255) a line from here on */
+static bool dir_listbytes(Asm *a)
+{
+    const Token *t = asm_cur(a);
+    if (t->kind == TOK_IDENT && same_name(strpool_str(&a->pool, t->str), "unlimited")) {
+        asm_advance(a);
+        a->list.limit = 0;
+        return true;
+    }
+    SrcPos pos = t->pos;
+    int32_t n;
+    if (!asm_constant(a, "the byte count", &n))
+        return false;
+    if (n < 4 || n > 255) {
+        diag_error(&pos, "the byte count must be from 4 to 255 (or 'unlimited'), not %ld",
+                   (long)n);
+        return false;
+    }
+    a->list.limit = (uint32_t)n;
+    return true;
+}
+
 /* ---- Macros ---- */
 
 /* .macro name [param, ...] ... .endmacro */
@@ -684,6 +736,8 @@ static const struct {
     { ".importdp", dir_importdp },
     { ".incbin", dir_incbin },
     { ".include", dir_include },
+    { ".list", dir_list },
+    { ".listbytes", dir_listbytes },
     { ".lobytes", dir_lobytes },
     { ".local", dir_local },
     { ".mac", dir_macro },

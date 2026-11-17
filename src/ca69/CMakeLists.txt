@@ -5,6 +5,7 @@ add_library(ca69asm STATIC
     directive.c
     exprparse.c
     input.c
+    listing.c
     insn.c
     macro.c
     objout.c

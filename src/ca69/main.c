@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "ca69/asm.h"
+#include "ca69/listing.h"
 #include "ca69/objout.h"
 #include "ca69/scanner.h"
 #include "common/diag.h"
@@ -27,7 +28,15 @@ static void usage(FILE *out)
           "                   VALUE is decimal, $hex or 0xhex\n"
           "  --feature NAME   Turn on a feature (as .feature): lt_gt_bytes\n"
           "  -I DIR, --include-dir DIR\n"
-          "                   Look for .include and .incbin files in DIR too\n"
+          "                   Look for .include files in DIR too\n"
+          "  --bin-include-dir DIR\n"
+          "                   Look for .incbin files in DIR too\n"
+          "  -l FILE, --listing FILE\n"
+          "                   Write a listing to FILE\n"
+          "  --list-bytes N   List at most N bytes for a line: 4 to 255, or 0 for\n"
+          "                   no limit (default 12)\n"
+          "  --list-expansions\n"
+          "                   List the lines of macro expansions\n"
           "  -h, --help       Show this help and exit\n"
           "  -V, --version    Show the version and exit\n"
           "\n"
@@ -122,6 +131,23 @@ static bool parse_define(const char *arg, AsmDefine *d, char **name)
     return true;
 }
 
+/* --list-bytes' argument: 0, or 4 to 255. */
+static bool parse_list_bytes(const char *arg, uint32_t *n)
+{
+    unsigned long v = 0;
+    if (!*arg)
+        return false;
+    for (const char *p = arg; *p; p++) {
+        if (*p < '0' || *p > '9' || v > 255)
+            return false;
+        v = v * 10 + (unsigned long)(*p - '0');
+    }
+    if (v != 0 && (v < 4 || v > 255))
+        return false;
+    *n = (uint32_t)v;
+    return true;
+}
+
 /*
  * The default object file name: `path` with its extension (if the file
  * name has one) replaced by ".o". Caller frees.
@@ -173,9 +199,11 @@ static void dump_code(Asm *a)
 
 /*
  * Assemble a file, and write its object file to `output` (or the default
- * name), or with `dump`, print its code instead.
+ * name), or with `dump`, print its code instead; and its listing to
+ * `listing`, if not NULL.
  */
-static void assemble(const char *path, const char *output, const AsmOptions *opt, bool dump)
+static void assemble(const char *path, const char *output, const char *listing,
+                     const AsmOptions *opt, bool dump)
 {
     StrBuf src = STRBUF_INIT;
     if (!read_file(path, &src)) {
@@ -197,18 +225,22 @@ static void assemble(const char *path, const char *output, const AsmOptions *opt
             free(name);
             obj_free(&obj);
         }
+        if (listing && diag_error_count() == 0)
+            listing_write(&a, path, listing);
     }
     asm_free(&a);
     sb_free(&src);
 }
 
-static void free_options(const char **dirs, AsmDefine *defines, char **names)
+static void free_options(const char **dirs, const char **bin_dirs, AsmDefine *defines,
+                         char **names)
 {
     for (size_t i = 0; names[i]; i++)
         free(names[i]);
     free(names);
     free(defines);
     free(dirs);
+    free(bin_dirs);
 }
 
 int main(int argc, char **argv)
@@ -217,22 +249,24 @@ int main(int argc, char **argv)
 
     const char *input = NULL;
     const char *output = NULL;
+    const char *listing = NULL;
     bool want_tokens = false;
     bool want_code = false;
     AsmOptions opt;
     asm_default_options(&opt);
     const char **dirs = xcalloc((size_t)argc, sizeof *dirs);
+    const char **bin_dirs = xcalloc((size_t)argc, sizeof *bin_dirs);
     AsmDefine *defines = xcalloc((size_t)argc, sizeof *defines);
     char **names = xcalloc((size_t)argc, sizeof *names);
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             usage(stdout);
-            free_options(dirs, defines, names);
+            free_options(dirs, bin_dirs, defines, names);
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("ca69 %s\n", CA69_VERSION_STRING);
-            free_options(dirs, defines, names);
+            free_options(dirs, bin_dirs, defines, names);
             return 0;
         } else if (strcmp(arg, "-o") == 0) {
             if (i + 1 < argc)
@@ -272,6 +306,22 @@ int main(int argc, char **argv)
                 dirs[opt.ninclude_dirs++] = argv[++i];
             else
                 diag_error(NULL, "%s needs a directory", arg);
+        } else if (strcmp(arg, "--bin-include-dir") == 0) {
+            if (i + 1 < argc)
+                bin_dirs[opt.nbin_include_dirs++] = argv[++i];
+            else
+                diag_error(NULL, "%s needs a directory", arg);
+        } else if (strcmp(arg, "-l") == 0 || strcmp(arg, "--listing") == 0) {
+            if (i + 1 < argc)
+                listing = argv[++i];
+            else
+                diag_error(NULL, "%s needs a file name", arg);
+        } else if (strcmp(arg, "--list-bytes") == 0) {
+            const char *n = i + 1 < argc ? argv[++i] : NULL;
+            if (!n || !parse_list_bytes(n, &opt.list_bytes))
+                diag_error(NULL, "--list-bytes needs a number from 4 to 255, or 0 for no limit");
+        } else if (strcmp(arg, "--list-expansions") == 0) {
+            opt.list_expansions = true;
         } else if (strcmp(arg, "--dump-code") == 0) {
             want_code = true;
         } else if (arg[0] == '-' && arg[1] != '\0') {
@@ -284,6 +334,8 @@ int main(int argc, char **argv)
     }
 
     opt.include_dirs = dirs;
+    opt.bin_include_dirs = bin_dirs;
+    opt.listing = listing != NULL;
     opt.defines = defines;
     if (diag_error_count() == 0) {
         if (!input)
@@ -291,8 +343,8 @@ int main(int argc, char **argv)
         else if (want_tokens)
             dump_tokens(input);
         else
-            assemble(input, output, &opt, want_code);
+            assemble(input, output, listing, &opt, want_code);
     }
-    free_options(dirs, defines, names);
+    free_options(dirs, bin_dirs, defines, names);
     return diag_error_count() ? 1 : 0;
 }

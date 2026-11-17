@@ -103,7 +103,8 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   table), `asm` (statements, segments, fragments and layout, fixups), `insn`
   (instruction operands and encoding), `directive` (directives), `cond`
   (conditional assembly), `macro` (macro definitions and expansions), `objout`
-  (the object file for an assembled source).
+  (the object file for an assembled source), `listing` (the lines read,
+  and the listing written from them with `-l`).
   `ca69 --dump-tokens file` prints the token stream and
   `ca69 --dump-code file` the segment, address (outside `.org`, the offset
   in the segment) and bytes of each statement
@@ -119,6 +120,10 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   Tests that compare output use `ca69_output_test` (`tests/CMakeLists.txt`),
   which runs `tests/run_and_compare.cmake` on copies of the sources in the
   build tree.
+- `tests/data/listing/` — listing tests (`ca69_listing_test`): sources and
+  expected listings, `.lst.in` files configured with the version that the
+  listing's first line shows. To refresh one after a deliberate change,
+  write the listing with `-l` and put `@PROJECT_VERSION@` in its first line.
 - `tests/link/` — sources, configs and expected images for link tests
   (`ld69_link_test` in `tests/CMakeLists.txt`). Pass ld69 `--config`,
   not `-C`, in these tests: cmake takes `-C` as its own option even after

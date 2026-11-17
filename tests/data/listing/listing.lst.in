@@ -1,0 +1,48 @@
+ca69 V@PROJECT_VERSION@
+Main file   : listing.s
+Current file: listing.s
+
+0000r 1                 ; The listing test (listing.lst): ca65's layout, with 4-digit addresses.
+0000r 1                 	.import ext
+0000r 1                 	.export start
+0000r 1    86 01        start:	lda #1		; a comment
+0002r 1    BE rr rr     	ldx ext		; filled in by the linker
+0005r 1    20 FE        loop:	bra loop
+0007r 1    A6 05        	lda off,x	; sized once off is known
+0009r 1                 	.include "listing.inc"
+0009r 2                 ; included
+0009r 2                 INCVAL = 7
+0009r 2    07           	.byte INCVAL
+000Ar 1                 .macro twice v
+000Ar 1                 	nop
+000Ar 1                 	lda #v
+000Ar 1                 .endmacro
+000Ar 1    12 86 05     	twice 5
+000Dr 1                 .if 0
+000Dr 1                 	nop
+000Dr 1                 .endif
+000Dr 1    xx xx xx xx  	.res 6
+0011r 1    xx xx
+0013r 1    FF FF        	.res 2, $ff
+0015r 1    01 02 03 04  	.byte 1,2,3,4,5,6,7,8,9,10,11,12,13,14
+0019r 1    05 06 07 08
+001Dr 1    09 0A 0B 0C
+0023r 1                 	.listbytes 5
+0023r 1    01 02 03 04  	.byte 1,2,3,4,5,6
+0027r 1    05
+0029r 1                 	.listbytes unlimited
+0029r 1    01 02 03 04  	.byte 1,2,3,4,5,6,7,8,9,10,11,12,13,14
+002Dr 1    05 06 07 08
+0031r 1    09 0A 0B 0C
+0035r 1    0D 0E
+0037r 1                 	.list off
+0038r 1                 	.list on
+0038r 1
+0038r 1                 	.segment "DATA"
+0000r 1    68 69 00     msg:	.byte "hi", 0
+0003r 1                 	.segment "CODE"
+0038r 1                 	.org $c000
+C000  1    12           abs:	nop
+C001  1                 	.reloc
+0039r 1                 off = 5
+0039r 1    39           	rts

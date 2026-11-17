@@ -45,6 +45,7 @@
 #include "common/expr.h"
 #include "ca69/exprparse.h"
 #include "ca69/input.h"
+#include "ca69/listing.h"
 #include "ca69/symtab.h"
 #include "ca69/tokreader.h"
 #include "common/opcodes.h"
@@ -67,10 +68,17 @@ typedef struct AsmOptions {
     bool setdp;        /* as if `.setdp dp_page` were in effect */
     uint8_t dp_page;   /* direct page assumed for addresses (default 0) */
     bool lt_gt_bytes;  /* unary < and > mean low byte / high byte */
-    const char *const *include_dirs; /* searched by .include and .incbin
-                                        (-I), after the directories of the
-                                        files being read; not owned */
+    const char *const *include_dirs; /* searched by .include (-I), after
+                                        the directories of the files being
+                                        read; not owned */
     size_t ninclude_dirs;
+    const char *const *bin_include_dirs; /* likewise by .incbin
+                                            (--bin-include-dir); not owned */
+    size_t nbin_include_dirs;
+    bool listing;      /* record lines for a listing (-l) */
+    bool list_expansions; /* list macro expansions' lines (--list-expansions) */
+    uint32_t list_bytes;  /* bytes listed a line at most, 0 for no limit
+                             (--list-bytes) */
     const AsmDefine *defines; /* not owned */
     size_t ndefines;
 } AsmOptions;
@@ -108,6 +116,8 @@ typedef struct AsmStmt {
     size_t offset; /* into the segment's code: its offset in the segment */
     size_t len;
     size_t frag;   /* while assembling: the fragment holding its bytes */
+    size_t line;   /* the listing line it is listed with (Listing.lines),
+                      or LISTING_NONE */
 } AsmStmt;
 
 /* How an operand value is stored, and the values it accepts. */
@@ -325,6 +335,7 @@ typedef struct Asm {
     SrcPos dir_pos;     /* the directive being assembled (directive.c) */
 
     InputStack input; /* while assembling: the files being read */
+    Listing list;
     AsmMacro *macros;
     size_t nmacros;
     size_t macros_cap;

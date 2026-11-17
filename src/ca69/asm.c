@@ -16,6 +16,7 @@ void asm_default_options(AsmOptions *opt)
 {
     memset(opt, 0, sizeof *opt);
     opt->cpu = CPU_6809;
+    opt->list_bytes = LISTING_DEFAULT_BYTES;
 }
 
 /* ---- Segments ---- */
@@ -159,6 +160,7 @@ void asm_init(Asm *a, const AsmOptions *opt)
     a->opt = *opt;
     strpool_init(&a->pool);
     symtab_init(&a->syms, &a->pool);
+    listing_init(&a->list, opt->listing, opt->list_expansions, opt->list_bytes);
     add_segment(a, strpool_intern(&a->pool, "CODE"), false, &SRCPOS_NONE);
     a->dp.kind = opt->setdp ? DP_PAGE : DP_DEFAULT;
     a->dp.page = opt->dp_page;
@@ -209,6 +211,7 @@ void asm_free(Asm *a)
     free(a->conds);
     macro_free_all(a);
     input_free(&a->input);
+    listing_free(&a->list);
     symtab_free(&a->syms);
     strpool_free(&a->pool);
     memset(a, 0, sizeof *a);
@@ -1144,6 +1147,12 @@ static void place_code(Asm *a)
         st->addr = (uint16_t)(f->addr + in_frag);
         st->offset = f->at + in_frag;
     }
+    for (size_t i = 0; i < a->list.nlines; i++) {
+        ListLine *l = &a->list.lines[i];
+        const Frag *f = &a->segs[l->seg].frags[l->frag];
+        l->addr = (uint16_t)(f->addr + (l->offset - f->offset));
+        l->absolute = f->absolute;
+    }
     for (size_t i = 0; i < a->nsegs; i++)
         place_segment(a, i);
 }
@@ -1281,6 +1290,15 @@ static void expansion_notes(void *ctx)
     }
 }
 
+/* The input stack has started reading a line: list it. */
+static void line_read(void *ctx, const InputLine *line)
+{
+    Asm *a = ctx;
+    const AsmSegment *sg = cur_seg(a);
+    listing_line(&a->list, line, (uint32_t)a->input.nfiles, (uint32_t)a->input.nexpansions,
+                 a->cur_seg, sg->cur_frag, sg->ncode);
+}
+
 /* One line; the current token is its first. */
 static void statement(Asm *a)
 {
@@ -1288,6 +1306,7 @@ static void statement(Asm *a)
         skipped_line(a);
         return;
     }
+    size_t line = a->list.target; /* before the next line is read */
     AsmSegment *sg = cur_seg(a);
     asm_mark_pc(a);
     size_t seg = a->cur_seg;
@@ -1344,6 +1363,7 @@ static void statement(Asm *a)
         memset(s, 0, sizeof *s);
         s->pos = first.pos;
         s->seg = seg;
+        s->line = line;
         if (spaced) {
             s->frag = nfrags; /* a sizable instruction, or reserved space */
         } else {
@@ -1359,6 +1379,10 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     unsigned errors_before = diag_error_count();
 
     input_init(&a->input, &a->pool);
+    if (a->list.on) {
+        a->input.on_line = line_read;
+        a->input.line_ctx = a;
+    }
     input_push(&a->input, name, text, len);
     tokreader_init(&a->in, input_token_source, &a->input);
     ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a,

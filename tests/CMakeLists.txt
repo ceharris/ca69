@@ -115,6 +115,22 @@ ca69_include_error(error_inside "inc/bad.inc:2:14: error: value 300 doesn't fit 
 ca69_include_error(trailing "errors.s:6:33: error: expected end of line")
 ca69_include_error(recursive "inc/self.inc:2:18: error: includes are nested more than 32 deep")
 ca69_include_error(incbin_missing "errors.s:8:17: error: file 'missing.bin' not found")
+# -I is for .include, --bin-include-dir for .incbin (as in ca65).
+add_test(NAME ca69_bin_include_dir
+    COMMAND ca69 --dump-code --bin-include-dir ${INCLUDE_DIR}/other ${INCLUDE_DIR}/bin.s)
+set_tests_properties(ca69_bin_include_dir PROPERTIES
+    PASS_REGULAR_EXPRESSION "^2: CODE 0000 5a a5 01\r?\n$")
+add_test(NAME ca69_incbin_not_in_include_dir
+    COMMAND ca69 --dump-code -I ${INCLUDE_DIR}/other ${INCLUDE_DIR}/bin.s)
+set_tests_properties(ca69_incbin_not_in_include_dir PROPERTIES
+    PASS_REGULAR_EXPRESSION "bin.s:2:10: error: file 'other.bin' not found")
+add_test(NAME ca69_include_not_in_bin_include_dir
+    COMMAND ca69 --dump-code --bin-include-dir ${INCLUDE_DIR}/other ${INCLUDE_DIR}/main.s)
+set_tests_properties(ca69_include_not_in_bin_include_dir PROPERTIES
+    PASS_REGULAR_EXPRESSION "inc/nested.inc:4:18: error: include file 'other.inc' not found")
+add_test(NAME ca69_bin_include_dir_needs_value COMMAND ca69 ${INCLUDE_DIR}/bin.s --bin-include-dir)
+set_tests_properties(ca69_bin_include_dir_needs_value PROPERTIES
+    PASS_REGULAR_EXPRESSION "--bin-include-dir needs a directory")
 add_test(NAME ca69_include_dir_needs_value COMMAND ca69 ${INCLUDE_DIR}/main.s -I)
 set_tests_properties(ca69_include_dir_needs_value PROPERTIES
     PASS_REGULAR_EXPRESSION "-I needs a directory")
@@ -197,6 +213,63 @@ ca69_output_test(od69_two_files od69-two.out
     $<TARGET_FILE:ca69> -o two-1.o object.s
     THEN $<TARGET_FILE:ca69> -o two-2.o basic.s
     THEN $<TARGET_FILE:od69> two-1.o two-2.o)
+
+# Listings (-l). The expected files are configured with the version that
+# the listing's first line shows, and the sources copied, so the listing
+# names them as the tests do.
+set(LIST_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/listing)
+foreach(f listing.s listing.inc expand.s bytes.s errors.s off.s)
+    configure_file(data/listing/${f} ${LIST_TEST_DIR}/${f} COPYONLY)
+endforeach()
+foreach(f listing expand expand-lines bytes)
+    configure_file(data/listing/${f}.lst.in ${LIST_TEST_DIR}/expected/${f}.lst @ONLY)
+endforeach()
+# ca69_listing_test(<name> <expected> <option> <ca69 args...>): assemble
+# with `<option> <name>.lst` (-l or --listing) and compare the listing
+# with expected/<expected>.lst.
+function(ca69_listing_test name expected option)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${LIST_TEST_DIR}/expected/${expected}.lst
+                ${CMAKE_COMMAND} -E rm -f ${name}.lst
+                THEN $<TARGET_FILE:ca69> -o ${name}.o ${option} ${name}.lst ${ARGN}
+                THEN ${CMAKE_COMMAND} -E cat ${name}.lst
+        WORKING_DIRECTORY ${LIST_TEST_DIR})
+endfunction()
+ca69_listing_test(ca69_listing listing -l listing.s)
+ca69_listing_test(ca69_listing_long_option listing --listing listing.s)
+ca69_listing_test(ca69_listing_macros expand -l expand.s)
+ca69_listing_test(ca69_listing_expansions expand-lines -l --list-expansions expand.s)
+ca69_listing_test(ca69_listing_bytes_option bytes -l --list-bytes 4 bytes.s)
+# No listing is written after an error.
+add_test(NAME ca69_listing_not_written_after_error
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+            ${CMAKE_COMMAND} -E rm -f errors.lst
+            THEN FAILS $<TARGET_FILE:ca69> -o errors.o -l errors.lst errors.s
+            THEN FAILS ${CMAKE_COMMAND} -E cat errors.lst
+    WORKING_DIRECTORY ${LIST_TEST_DIR})
+# Errors in errors.s, one test per message.
+function(ca69_listing_error name regex)
+    add_test(NAME ca69_listing_${name}
+        COMMAND ca69 -o ${LIST_TEST_DIR}/errors.o -l ${LIST_TEST_DIR}/errors.lst
+                ${LIST_TEST_DIR}/errors.s)
+    set_tests_properties(ca69_listing_${name} PROPERTIES PASS_REGULAR_EXPRESSION "${regex}")
+endfunction()
+ca69_listing_error(underflow "errors.s:3:2: error: '.list off' when the listing is already off")
+ca69_listing_error(bytes_low
+    "errors.s:4:13: error: the byte count must be from 4 to 255 \\(or 'unlimited'\\), not 3")
+ca69_listing_error(bytes_high "errors.s:5:13: error: the byte count must be from 4 to 255")
+ca69_listing_error(list_argument "errors.s:6:8: error: expected 'on', 'off', '\\+' or '-', found")
+# Without -l, .list is checked, but its counter isn't (as in ca65).
+add_test(NAME ca69_list_without_listing
+    COMMAND ca69 -o ${LIST_TEST_DIR}/off.o ${LIST_TEST_DIR}/off.s)
+add_test(NAME ca69_list_bytes_option_range COMMAND ca69 --list-bytes 3 -l x.lst x.s)
+set_tests_properties(ca69_list_bytes_option_range PROPERTIES
+    PASS_REGULAR_EXPRESSION "--list-bytes needs a number from 4 to 255, or 0 for no limit")
+add_test(NAME ca69_listing_needs_value COMMAND ca69 ${LIST_TEST_DIR}/bytes.s -l)
+set_tests_properties(ca69_listing_needs_value PROPERTIES
+    PASS_REGULAR_EXPRESSION "-l needs a file name")
 
 # ld69 links objects into raw binary images (tests/link/*.bin, checked by
 # hand and against lwasm).
@@ -293,6 +366,9 @@ set_tests_properties(ld69_direct_page_crossing PROPERTIES
     FIXTURES_REQUIRED direct_checks
     PASS_REGULAR_EXPRESSION
     "direct-cross.cfg:7:5: error: direct segment 'DPVARS' \\(\\$00FC-\\$0100\\) crosses a page boundary")
+# ld69_link_direct writes direct-lib.o too: keep it from running at the same time.
+set_tests_properties(ld69_link_direct ld69_direct_checks_setup ld69_direct_import_of_absolute
+    ld69_direct_segment_mismatch ld69_direct_page_crossing PROPERTIES RESOURCE_LOCK direct-lib.o)
 # Assertions: assert.cfg satisfies them, silently; with assert-moved.cfg,
 # a failed error fails the link, and a failed warning is reported too.
 ld69_link_test(ld69_assert_setup
