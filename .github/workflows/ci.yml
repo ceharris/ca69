@@ -1,24 +1,27 @@
 name: CI
 
-# Pull requests build on Linux and Windows. macOS runners are often slow
-# to start, so macOS builds only on main (after a PR merges) and when the
-# workflow is run by hand (`gh workflow run CI --ref <branch>`).
+# Pull requests and pushes to main build on Linux, on ARM64 runners, which
+# cost less than x64 ones. macOS and Windows runners cost several times as
+# much (macOS about 10x, Windows about 1.7x), so those builds run only when
+# the workflow is started by hand: `gh workflow run CI --ref <branch>`
+# (which builds on Linux too). Changes to Markdown files alone (the docs
+# and project notes) start no run.
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md']
   pull_request:
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a PR cancels its run in progress. On main, each commit has
-# a group of its own, so every commit gets a complete run with a macOS
-# result. (In one group, a newer run replaces a pending one even without
-# cancel-in-progress.)
+# A new push cancels the run in progress for the same branch: the newest
+# commit's run covers the ones before it.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -29,18 +32,15 @@ jobs:
       matrix:
         include:
           - name: Linux GCC
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             cc: gcc
           - name: Linux Clang
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             cc: clang
           - name: Linux Clang ASan+UBSan
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             cc: clang
             cmake_args: -DCA69_SANITIZE=ON
-          - name: Windows MSVC
-            os: windows-latest
-            cc: cl
     steps:
       - uses: actions/checkout@v5
 
@@ -55,9 +55,12 @@ jobs:
       - name: Test
         run: ctest --test-dir build --build-config Debug --output-on-failure
 
+  # These two run only when started by hand (see the top of this file).
+  # They are separate jobs, not a matrix, so that their names show when
+  # they are skipped.
   macos:
     name: macOS Clang
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -73,9 +76,27 @@ jobs:
       - name: Test
         run: ctest --test-dir build --build-config Debug --output-on-failure
 
+  windows:
+    name: Windows MSVC
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        env:
+          CC: cl
+        run: cmake -S . -B build -DCA69_WERROR=ON
+
+      - name: Build
+        run: cmake --build build --config Debug --parallel
+
+      - name: Test
+        run: ctest --test-dir build --build-config Debug --output-on-failure
+
   tools:
     name: Developer tools
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v5
 
