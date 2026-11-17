@@ -1219,29 +1219,32 @@ to load and run.
 
 ## Milestone 4 plan (draft for review)
 
-*Drafted 2026-11-17. Once reviewed, the decisions move into "Design
-decisions" and the task table into "Current status".*
+*Drafted 2026-11-17; revised after the first review of #32, which
+agreed to Q1, Q2, Q5–Q9 and Q11, made no comment on Q3, and asked for
+changes to Q4, Q10 and Q12 (revised below). Once reviewed, the decisions move into
+"Design decisions" and the task table into "Current status".*
 
 ### Scope
 
 The milestones table's row 4:
 
 - a `ca69` listing (`-l`), with ca65's `.list` and `.listbytes` and
-  `--list-bytes`;
+  `--list-bytes`, and macro expansions listed line by line on request
+  (`--list-expansions`);
 - `ld69` output formats chosen in ld65's `FILES` section: raw binary
   (as now), Motorola S-records and Intel HEX;
 - an `ld69` map file (`-m`, and `-vm` for a verbose one);
 - an `ld69` label file (`-Ln`), with `ca69 -g` writing labels that
   aren't exported into the object, for it;
-- showing that output loads on hardware (Q12).
+- showing that output loads in an emulator of the SB 6809 Mk2 (Q12).
 
 Plus one small change raised in review of #23 (Q2): `.incbin` searches
 its own directories (`--bin-include-dir`), as in ca65.
 
 Still later (milestone 5): ld65's `--dbgfile` debug information, line
 tables in objects, `ld69 -D`, an entry point (`SYMBOLS` and the
-`start` of S9 records; Q7), and label-file formats other than VICE's
-(Q10).
+`start` of S9 records; Q7), and label-file formats other than the
+generic one, such as ld65's VICE format (Q10).
 
 What earlier milestones left to build on:
 
@@ -1270,11 +1273,11 @@ grows past about 700 lines of non-test source is split.
 
 | Task | Work | Size (non-test) |
 |---|---|---|
-| 1 | Listing (Q3, Q4): the input layer records each line it reads (file, depth, text, in a false conditional or a macro body, from an expansion), and each statement its line; `-l`/`--listing`, `--list-bytes`, `.list`, `.listbytes`; the listing writer (`src/ca69/listing.c`). `--bin-include-dir` (Q2). | ~550 |
+| 1 | Listing (Q3, Q4): the input layer records each line it reads (file, depth, text, in a false conditional or a macro body, from an expansion), and each statement its line; `-l`/`--listing`, `--list-bytes`, `--list-expansions`, `.list`, `.listbytes`; the listing writer (`src/ca69/listing.c`). `--bin-include-dir` (Q2). | ~550 |
 | 2 | Output formats (Q5–Q7): `FILES` in the configuration (`format = bin`, `srec`, `ihex`); S-record and Intel HEX writers; the Mk2 ROM written in both, compared with expected files. | ~400 |
 | 3 | Map file (Q8, Q9): `-m`/`--mapfile` and `-vm`; every export computed on every link; a label/constant flag on exports (`OBJECT.md`, `objfile`, `objout`, `od69`). | ~450 |
-| 4 | Labels and the label file (Q10, Q11): `ca69 -g`/`--debug-info` writes a labels section (`OBJECT.md`, `objfile`, `objout`, `od69`); `ld69 -Ln` writes a VICE label file. | ~400 |
-| 5 | Loading on hardware (Q12): a small program for the Mk2's RAM, linked as Intel HEX, loaded with the monitor and run; the ROM image programmed from `ld69`'s output. Milestone 4 done. | ~0 (tests, notes) |
+| 4 | Labels and the label file (Q10, Q11): `ca69 -g`/`--debug-info` writes a labels section (`OBJECT.md`, `objfile`, `objout`, `od69`); `ld69 -Ln` writes a label file of `NAME=VALUE` lines. | ~350 |
+| 5 | Loading in an emulator (Q12): an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, loads the program through the monitor and checks what it prints. Milestone 4 done. | ~150 (a developer tool, not in the build) |
 
 Task 4 needs 3 (both write every export's value, and the label file
 lists exports with the flag task 3 adds). Task 5 needs 2. Tasks 1, 2 and
@@ -1285,12 +1288,12 @@ table's; task 2 could go first if loading on hardware matters soonest.
 
 Checked with ca65 2.19 and ld65 2.19 unless said otherwise.
 
-**Q1. Scope.** As above. Alternative: leave the label file and `-g`
+**Q1. Scope.** *Agreed in review.* As above. Alternative: leave the label file and `-g`
 (task 4) to milestone 5 with the rest of the debug information. Not
 recommended: a label file is what makes a linked program debuggable in
 an emulator or a monitor, and it is the milestone table's.
 
-**Q2. `--bin-include-dir`** (the open question from review of #23).
+**Q2. `--bin-include-dir`** *Agreed in review.* (the open question from review of #23).
 ca65 searches `-I` directories for `.include` only, and
 `--bin-include-dir` directories for `.incbin` only (checked: `.incbin`
 of a file in a `-I` directory fails). Recommend following ca65: `-I`
@@ -1301,7 +1304,7 @@ test or the Mk2 ROM relies on it (`msbasic.bin` is next to
 `monitor.s`). Alternative: keep `-I` for both and add
 `--bin-include-dir` as an extra list for `.incbin`.
 
-**Q3. Listing layout.** Follow ca65's, which looks like this:
+**Q3. Listing layout.** *No comments in review.* Follow ca65's, which looks like this:
 
 ```
 ca65 V2.19 - Git 16258d812
@@ -1344,18 +1347,30 @@ Current file: a.s
 - Unlike ca65, no line is listed for the end of the file (ca65 lists
   an empty one with the final address).
 
-**Q4. Macro expansions in the listing.** ca65 lists only the call, with
-all the expansion's bytes on it (`twice 5` shows `A9 05 A9 05`); the
-lines of the expansion don't appear. lwasm lists the call without bytes,
-then each line of the expansion with its own address and bytes.
-Recommend lwasm's way, which the plan has promised since it was written
-("source, addresses, bytes, macro expansions"): an expansion's lines
-follow the call, each with its address and bytes, the body's text as
-written in the `.macro` (parameters not substituted; the bytes show the
-values), and `+` after the depth for each level of expansion
-(`1+`, `1++`). Alternative: follow ca65.
+**Q4. Macro expansions in the listing.** *Revised: the review asked
+for both styles, the full one chosen on the command line, because
+listing every expansion can make a listing very large.*
 
-**Q5. Choosing the output format.** ld65's `FILES` section, which
+ca65 lists only the call, with all the expansion's bytes on it (`twice
+5` shows `A9 05 A9 05`); the lines of the expansion don't appear.
+lwasm lists the call without bytes, then each line of the expansion
+with its own address and bytes. ca69 does both:
+
+- By default, as ca65: the call line shows the expansion's bytes (up to
+  the `--list-bytes` limit, continued on further lines as for any
+  statement), and the expansion's lines aren't listed.
+- With `--list-expansions` (an option of ca69's own; ca65 has none),
+  as lwasm: the call line has no bytes, and the expansion's lines
+  follow it, each with its address and bytes, the body's text as
+  written in the `.macro` (parameters not substituted; the bytes show
+  the values), and `+` after the depth for each level of expansion
+  (`1+`, `1++`). A nested call is listed the same way inside the
+  expansion it is in.
+- `.list off` in a macro body hides what follows it in either style
+  (in the default one, the call line then shows only the bytes made
+  before it, as ca65 does).
+
+**Q5. Choosing the output format.** *Agreed in review.* ld65's `FILES` section, which
 gives each output file a format:
 
 ```
@@ -1373,7 +1388,7 @@ FILES {
   `FILES` may come before `MEMORY`, as other sections may.
 - No command-line format option (lwlink's `-f`), as in ld65.
 
-**Q6. What an S-record or Intel HEX file holds.** Only initialized
+**Q6. What an S-record or Intel HEX file holds.** *Agreed in review.* Only initialized
 bytes, at their load addresses: each segment's bytes, but not the
 gaps between segments, uninitialized space (`.res` and `.align`
 without a fill value), `fill = yes` padding, or `bss` segments.
@@ -1385,7 +1400,7 @@ yes`) is the file to use, as `tests/link/mk2/mk2.bin` is; no
 address offset for hex files (what the ROM's `Makefile` uses
 `srec_cat` for) is planned.
 
-**Q7. Records.**
+**Q7. Records.** *Agreed in review.*
 
 - At most 16 data bytes a record (as lwlink and lwasm), starting a
   new record where initialized bytes resume after a gap.
@@ -1405,7 +1420,7 @@ address offset for hex files (what the ROM's `Makefile` uses
   belongs with `SYMBOLS` in milestone 5. Alternative: a `start`
   attribute in `FILES` now.
 
-**Q8. Map file.** Follow ld65's layout, as `ld65 -m` writes it:
+**Q8. Map file.** *Agreed in review.* Follow ld65's layout, as `ld65 -m` writes it:
 
 ```
 Modules list:
@@ -1446,28 +1461,44 @@ ext (m.o):
   including the linker's symbols (`__CODE_LOAD__`).
 - `--mapfile` is the long form of `-m`, as in ld65.
 
-**Q9. Every export computed.** ld65 computes exports nothing uses
+**Q9. Every export computed.** *Agreed in review.* ld65 computes exports nothing uses
 only when it writes a map or label file, so `bad = 5 / zero` fails the
 link only with `-m` or `-Ln` (checked). Recommend computing every
 export on every link, so that asking for a map file can't change
 whether a link succeeds. Each error is still reported once, at the
 export.
 
-**Q10. Label file.** `-Ln file` writes ld65's VICE format, one symbol a
-line, `al XXXX .name`, with 4 hex digits (ld65 writes 6):
+**Q10. Label file.** *Revised: the review asked for a generic
+`LABEL=VALUE` format first (preferred for xroar-dev, the XRoar fork),
+with other formats, VICE's included, as options later.*
+
+`-Ln file` writes one symbol a line, `NAME=VALUE`, with no spaces, the
+value as `0x` and 4 uppercase hex digits (`start=0x8000`):
 
 - every export (including constants and the linker's symbols), then
-  every label from objects assembled with `-g` (Q11);
+  every label from objects assembled with `-g` (Q11), each in the order
+  of the objects on the command line and of the symbols in each;
 - labels only, not `=` constants that aren't exported (as ld65), and not
-  unnamed labels; cheap locals as `.@name`, as ld65 writes them (the
-  same name may appear more than once, at different addresses);
+  unnamed labels; cheap locals as `@name` (the same name may appear
+  more than once, at different addresses, as in ld65's file);
 - an exported label once (ld65 lists it twice, from the export and from
   the debug information).
 
-Other formats (the open question "MAME, XRoar, generic") wait until a
-tool that reads one is in use; VICE's is simple enough to convert.
+The value is written `0x1234` rather than `$1234` because tools that
+read numbers (C's `strtoul` and Python's `int` with base 0, and
+xroar-dev, whose numbers are decimal unless they start with `0x`) take
+that form. Unanswered: the exact syntax xroar-dev expects. Its
+`-symbols FILE` option, as published (bluearcus/xroar-dev on GitHub,
+`tools/README.md` and `tools/gensym.py`), reads a record format of its
+own (`S NAME IMAGE LOGICAL PHYSICAL`, `E NAME VALUE`, bare hex) and
+rejects other lines; no `LABEL=VALUE` reader was found in it. To be
+settled in review before task 4.
 
-**Q11. Labels in objects.** `ca69 -g` (`--debug-info`, as in ca65)
+`-Ln` keeps ld65's option name, though ld65's file is VICE's format; a
+later option (such as `--label-format vice`) chooses another format,
+which resolves the open question "MAME, XRoar, generic".
+
+**Q11. Labels in objects.** *Agreed in review.* `ca69 -g` (`--debug-info`, as in ca65)
 writes a new labels section (id 7): each label that isn't exported, with
 its name, expression (segment + offset, or a constant in an `.org`
 region) and position. Without `-g` objects are as now. ld65 needs
@@ -1475,23 +1506,62 @@ region) and position. Without `-g` objects are as now. ld65 needs
 the labels. Line tables (ca65's `-g` writes them too) wait for
 `--dbgfile`.
 
-**Q12. Done when output loads.** Recommend:
+**Q12. Done when output loads.** *Revised: the review asked for an
+emulator, identified now and used for this test.*
 
-- Tested automatically: the Mk2 ROM linked as S-records and as Intel
-  HEX, compared with expected files in `tests/link/mk2/`. Before they
-  are committed, each is checked by converting it back to a binary with
-  `srec_cat` (SRecord, a developer tool like lwasm, never needed by the
-  build or the tests) and comparing that with `mk2.bin`.
-- Shown on hardware: a small program for the Mk2's RAM (printing a
-  message through the ROM's routines, at addresses taken from the ROM's
-  map or label file), linked as Intel HEX, loaded with the monitor's
-  `H` command and run with `J`; and the ROM programmed from
-  `ld69`'s raw image. The user runs these on an SB 6809 Mk2 and the
-  result is recorded here. The program and its expected Intel HEX go
-  in `tests/link/` so they are tested like the others.
-- Alternative or addition: an emulator. None is set up for the Mk2,
-  and the emulators that run 6809 code (MAME, XRoar) emulate other
-  machines.
+The emulator: **usim** (Ray Bellis, github.com/raybellis/usim; C++20,
+MPL-2.0), a library of emulated chips that a short C++ program wires
+into a machine. It has a 6809 and an MC6850 ACIA that raises an
+interrupt on receive when the control register enables it, as the
+Mk2's ROM does (`$95`), and a console on the terminal (stdin and
+stdout, raw mode). Its example machine (`main09.cpp`: RAM at $0000,
+ROM at $E000, the ACIA at $C000 on FIRQ) loads its ROM from an Intel
+HEX file. The Mk2 differs in a few lines: ROM from $8000, the ACIA at
+$80F0 (in the I/O page at the start of the ROM's space, which the
+ACIA takes over), on IRQ.
+
+Others considered:
+
+- XRoar (and xroar-dev): Dragon and CoCo machines only. The Mk2's
+  ROM can't run on them (its ACIA, at $80F0, isn't there), though a
+  program written for a CoCo could.
+- gorsat/6809 (Rust): a 6809 with an ACIA at a chosen address
+  (`--acia-addr`), but its ACIA ignores the control register and never
+  interrupts, so the Mk2's interrupt-driven ROM can't run; its console
+  is a TCP socket.
+- MAME: would need a driver written for the Mk2 and MAME built from
+  source.
+
+The test:
+
+- `tools/mk2emu/`: the Mk2 machine for usim (`mk2.cpp`, built against
+  a usim checkout next to this repository, like lwtools; a README says
+  how), and a script that runs it. Like `tools/golden.py`, a developer
+  tool: the build and the regular tests never need it.
+- A small program for the Mk2's RAM in `tests/link/mk2/`, which prints
+  a message through the ROM's routines (at addresses from the ROM's map
+  file), linked as Intel HEX and compared byte for byte with an
+  expected file like the other link tests.
+- The script starts the emulator with the ROM as `ld69` wrote it in
+  Intel HEX (so the emulator loads `ld69`'s Intel HEX directly), types
+  the monitor's `H` command and the program's Intel HEX, then a `J`
+  command to run it, and checks that the message is printed. The
+  result is recorded here when task 5 merges.
+- Also tested automatically: the Mk2 ROM linked as S-records and as
+  Intel HEX, compared with expected files in `tests/link/mk2/`.
+  Before they are committed, each is converted back to a binary with
+  `srec_cat` (SRecord, another developer tool) and compared with
+  `mk2.bin`.
+- Optionally, the same program and ROM on the user's SB 6809 Mk2.
+
+Not yet checked (task 5 starts with these): that usim builds on macOS
+with clang; which device answers when the ACIA's addresses overlap the
+ROM's (attaching the ACIA last, or giving the ROM a hole); that the
+ACIA can drive the 6809's IRQ line instead of FIRQ; and how a run ends
+(at the end of input, usim's console reads $FF bytes forever, so the
+script ends with usim's `~.` escape, which halts it). If usim doesn't
+work out, the fallback is a machine of our own on its 6809 core, or a
+MAME driver; the user decides.
 
 ## Current status
 
