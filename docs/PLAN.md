@@ -1162,6 +1162,15 @@ How symbols are resolved (milestone 2, task 7; `src/ld69/link.c`):
   them, the lwasm sources force the sizes. MS BASIC, which the ROM
   includes as a binary, isn't copied: the test's `.incbin` reads a small
   stand-in file, and the lwlink build uses the same file.
+- The ROM test (milestone 3, task 12) is in `tests/link/mk2/`, whose
+  README gives the port's conversion rules and how the expected image was
+  built. The 32K image is identical to lwlink's. No forward reference was
+  sized differently; the one difference was `ldb INPUT_BUF_SIZE` (a
+  constant address, $50), which lwasm's object mode assembles as
+  extended because it assumes no direct page there, and ca69 as direct
+  because it assumes page 0. The reference build forces it direct. The
+  port needed nothing ca69 or ld69 lacked: lwasm's `extern` in shared
+  include files became `.global`, as ca65 requires.
 
 ### Validating the golden files
 

@@ -171,4 +171,7 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   linked addresses. Known differences to allow for: `*` in a data list
   is the statement's address in lwasm but each value's own in ca69; code
   assembled with `.org` for another address is assembled separately at
-  that `org` and brought in with `includebin`.
+  that `org` and brought in with `includebin`; with `--obj`, lwasm
+  assumes no direct page, so it assembles an unforced constant address
+  below $100 as extended where ca69 uses direct (force it with `<` in the
+  lwasm source; see `tests/link/mk2/README.md`).

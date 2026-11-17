@@ -329,6 +329,28 @@ set_tests_properties(ld69_setdp_moved PROPERTIES
     FIXTURES_REQUIRED setdp
     PASS_REGULAR_EXPRESSION
     "setdp.s:18:18: error: address \\$2003 is not in the direct page of 'DPVARS' \\(\\$3000-\\$30FF\\)\r?\nsetdp.s:21:17: error: address \\$3000 is not in the direct page \\(\\$2000-\\$20FF\\)\r?\n$")
+# The SB 6809 Mk2 ROM, ported from lwasm syntax (tests/link/mk2/README.md):
+# five modules linked into a 32K EEPROM image, identical to lwlink's.
+set(MK2_TEST_DIR ${LINK_TEST_DIR}/mk2)
+foreach(f monitor.s acia.s stdio.s registers.s vectors.s acia.h.s ansi.h.s ascii.h.s cc.h.s
+        registers.h.s stdio.h.s msbasic.bin mk2.cfg)
+    configure_file(link/mk2/${f} ${MK2_TEST_DIR}/${f} COPYONLY)
+endforeach()
+add_test(NAME ld69_link_mk2
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+            ${CMAKE_COMMAND} -E rm -f mk2.bin
+            THEN $<TARGET_FILE:ca69> monitor.s
+            THEN $<TARGET_FILE:ca69> acia.s
+            THEN $<TARGET_FILE:ca69> stdio.s
+            THEN $<TARGET_FILE:ca69> registers.s
+            THEN $<TARGET_FILE:ca69> vectors.s
+            THEN $<TARGET_FILE:ld69> --config mk2.cfg -o mk2.bin
+                 monitor.o acia.o stdio.o vectors.o registers.o
+            THEN ${CMAKE_COMMAND} -E compare_files mk2.bin
+                 ${CMAKE_CURRENT_SOURCE_DIR}/link/mk2/mk2.bin
+    WORKING_DIRECTORY ${MK2_TEST_DIR})
+
 # Nothing is written after an error: here, imports nothing exports.
 ld69_link_test(ld69_link_unresolved
     ${CMAKE_COMMAND} -E rm -f unresolved.bin
