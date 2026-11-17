@@ -1210,7 +1210,7 @@ to load and run.
 
 ## Current status
 
-*Updated 2026-11-17. Update this section whenever a PR merges.*
+*Updated 2026-11-17 (task 11 merged). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -1257,8 +1257,8 @@ and "Command lines"):
 | 8 | Address sizes in `ca69`: `.segment "NAME": direct`, `.importdp`, `.exportdp`, `.globaldp`, `.global`, `name: direct` in their lists, `.export name = expr`; direct addressing for direct symbols; address sizes written to objects. | merged (#27) |
 | 9 | Address sizes in `ld69`: the one-page rule for direct segments, consistent address sizes across objects, direct imports of absolute exports. | merged (#28) |
 | 10 | Assertions: an assertions section in object files (`OBJECT.md`, `objfile`, `od69`); `.assert`; `ld69` checks assertions after placement. | merged (#29) |
-| 11 | `.setdp`: both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references (kind 2 in the assertions section; `ld69` checks them). | next |
-| 12 | The end-to-end Mk2 ROM test: the ROM ported to ca65 syntax in `tests/link/`, its image compared with lwlink's build of the original. Milestone 3 done. | — |
+| 11 | `.setdp`: both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references (kind 2 in the assertions section; `ld69` checks them). | merged (#30) |
+| 12 | The end-to-end Mk2 ROM test: the ROM ported to ca65 syntax in `tests/link/`, its image compared with lwlink's build of the original. Milestone 3 done. | next |
 
 Task 2 needs 1 (they share the data-directive code). Task 6 needs 4
 (an expansion is an input source) and 5 (`.ifblank`, and skipping
@@ -1272,19 +1272,19 @@ port is about 6,500 lines of source), by the user's decision.
 
 Notes for resuming:
 
-- Task 11 starts from the decisions under "`.setdp`" and "Object file
-  format" (**Assertions**, kind 2: an address expression and a page,
-  a constant or a segment name). The assertions section (task 10) has
-  only kind 1 so far; readers reject other kinds, so kind 2's operands
-  can be laid out as needed (`docs/OBJECT.md`, `objfile.c`,
-  `objprint.c`, and `test_objfile`'s layout and bad-entry tests). The
-  direct page is still `AsmOptions.setdp`/`dp_page`, checked in
-  `store_operand` and `in_direct_page` (`src/ca69/asm.c`); `.setdp`
-  makes them change from where it appears. ca65 has no `.setdp`, so
-  lwasm's `setdp` is the reference for the page form. Task 12 (the Mk2
-  ROM test) uses the sources in `../mk2/rom` (about 6,500 lines with
-  includes, in lwasm syntax), ported and copied into `tests/link/` (see
-  "Testing").
+- Task 12 starts from "Testing" (the Mk2 ROM paragraph). The ROM is in
+  `../mk2/rom`: `monitor.s`, `acia.s`, `stdio.s`, `registers.s` and
+  `vectors.s` with their `*.h.s` includes, about 1,100 lines in lwasm
+  syntax, built by its `Makefile` with `lwasm --obj` and `lwlink -s
+  sbmk2.cfg` (Intel HEX). `msbasic.s` (about 5,400 lines) is the BASIC
+  that `monitor.s` includes as `msbasic.bin`; it isn't ported, and the
+  test uses a small stand-in binary in both builds. The reference image
+  comes from building the original with the stand-in (lwlink's raw
+  output, or the HEX file converted); where lwasm sizes a forward
+  reference differently from ca69's relaxation, force the size in the
+  lwasm sources, as "Testing" says. Anything the port needs that ca69
+  or ld69 lacks is a finding for the user, not a reason to change the
+  ROM's code.
 - `ca69 file` assembles relocatable code and writes `file.o` (or `-o
   name`); `od69 file.o` prints it. `--dump-code` shows each statement's
   segment, address (an offset outside `.org`) and bytes instead, with
@@ -1298,7 +1298,9 @@ Notes for resuming:
   `cond.c`), and macros (task 6; `macro.c`), and `.org`/`.reloc` (task
   7). Direct segments, `.importdp`/`.exportdp`/`.globaldp`/`.global`
   and address sizes in objects work in `ca69` (task 8); `ld69` checks
-  them (task 9). The direct page is still only an `AsmOptions` field; the golden
+  them (task 9). `.assert` (task 10) and `.setdp` (task 11) work, with
+  assertions and page assertions checked by `ld69`. `AsmOptions.setdp`
+  and `dp_page` give the `.setdp` in effect at the start; the golden
   tests and most unit tests use absolute code (an implicit `.org`), set
   from `@cpu`, `@org` and `@setdp`.
 - Every 6809 and 6309 instruction and operand form is assembled, and the
@@ -1317,7 +1319,7 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Next: milestone 3, task 11** (`.setdp`).
+**Next: milestone 3, task 12** (the Mk2 ROM test).
 
 ## Open questions
 
