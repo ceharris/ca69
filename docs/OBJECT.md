@@ -197,11 +197,12 @@ source:
 
 | Type | Contents |
 |---|---|
-| string | name: not empty; a cheap local with its `@` (the same name may appear more than once) |
+| string | name: not empty, with the names of the scopes it is in (`pr::inner`; anonymous scopes left out); a cheap local with its `@` (`pr::@c`). The same name may appear more than once. |
 | position | where it is defined |
 | expression | its address: a segment + an offset, or a constant in an `.org` region |
 
 Unnamed labels aren't written, nor `=` constants that aren't exported.
+(Exports and imports are named without their scopes, as in ca65.)
 The linker uses labels only for its label file (`ld69 -Ln`).
 
 ## Expressions

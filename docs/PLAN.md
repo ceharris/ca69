@@ -1493,6 +1493,59 @@ them (checked):
   uninitialized bytes, and `.sizeof(p1)` is 5.
 - `.set` is written `name .set value`.
 
+**Scopes as built (milestone 5, task 2).** Checked further with ca65
+2.19 and its source (`symtab.c`, `symbol.c`, `expr.c`):
+
+- **Finding a name in the scopes around (decided in task 2).** ca65
+  binds every name used in a scope to that scope, and only at the end
+  of assembly looks in the scopes around for one still undefined. So in
+  ca65, with `outer = 2` at file scope, `.if outer = 2` or `.res outer`
+  inside a `.proc` is "Constant expression expected", and in `shadow =
+  9` / `.proc pr` / `.byte shadow` / `shadow = 4` the `.byte` is 4.
+  ca69 instead looks outwards at once: a name already defined (or
+  imported) in a scope around is that symbol straight away, so `.if
+  outer` works. To keep ca69 from giving other bytes than ca65 where
+  they differ, the name is kept as an alias in each scope from the
+  current one out to that one, and defining it in one of them
+  afterwards is an error ("'shadow' can't be defined in this scope
+  after a use of '::shadow' from a scope around it"). A name not
+  defined anywhere yet is resolved at the end of the input, as in ca65.
+  One difference remains: in ca65, using `outer` in a proc makes a
+  later `.defined(outer)` (or `.ifdef outer`) there 0, since the use
+  made an undefined `pr::outer`; in ca69 it stays 1. That is a side
+  effect of ca65's lookup that isn't worth copying.
+- **`.sizeof` of a scope (decided in task 2).** ca65 evaluates it on
+  the spot, so it is an error before the scope is closed and for a
+  scope that put no bytes in its opening segment. In ca69 it is a value
+  that layout fills in (sizes of relaxed instructions are known only
+  then anyway): allowed inside the scope and after it, 0 for an empty
+  scope. The scope must have been opened (ca65's "No such scope" for a
+  name used before its scope, as for `a::b`). The size is the bytes put
+  into the segment that was current when the scope was opened, from its
+  start to its end, as ca65's. `.sizeof` of a label (in ca65, the size
+  of its line) comes with `.tag` in task 3.
+- As ca65: `.proc pr` defines the label `pr` and opens the scope `pr`
+  (scopes and symbols are named apart: a symbol and a scope can share
+  a name); `.scope` may be anonymous; a scope can't be opened twice
+  ("Duplicate scope"); a cheap-local scope starts at `.proc` (its label)
+  and at the end of any scope (ca65 defines a size symbol there), not
+  at `.scope`; `a::b` names a scope found from the current one
+  outwards, then the scopes inside it, and must come after the scope is
+  opened; `::b` is the file's; names can be defined in another scope
+  (`sc::late = 1`, `::gl = 2`). Unnamed labels don't depend on scopes.
+- Exports and imports: `.export` and `.global` name the current scope's
+  symbol, and an export of a name the scope doesn't define exports the
+  one around it (as ca65). `.import` defines the name in the current
+  scope. Objects name exports and imports without their scopes, so two
+  scopes exporting the same name is an error at assembly (ca65 writes
+  both, and ld65 reports a duplicate), as is importing a name another
+  scope exports; the same name imported in two scopes is one import.
+- Names in messages, and in `-g` labels and the label file, have their
+  scopes (`pr::inner`, `pr::@c`; anonymous scopes left out). Listings
+  show the source as written, so they need nothing for scopes.
+- Fixed along the way: hidden labels (the one `*` makes, and now those
+  at the start and end of a scope) were written to `-g` labels as `*`.
+
 And for milestone 6: `.repeat 3, i` / `.byte i` makes 0, 1, 2, listed
 on the `.repeat` line as a macro call's bytes are. `.define TWICE(v)
 (v*2)` works in expressions. `.charmap 'A', $C1` maps both `"A"` in
