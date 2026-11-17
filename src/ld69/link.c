@@ -618,7 +618,8 @@ static void put_record(StrBuf *out, CfgFormat format, uint32_t addr, const uint8
         sb_printf(out, "%02X", (unsigned)data[i]);
         sum += data[i];
     }
-    unsigned check = format == CFG_FORMAT_SREC ? ~sum & 0xFF : -sum & 0xFF;
+    /* S-records: the ones' complement; Intel HEX: the two's complement. */
+    unsigned check = format == CFG_FORMAT_SREC ? ~sum & 0xFF : (0x100 - (sum & 0xFF)) & 0xFF;
     sb_printf(out, "%02X\r\n", check);
 }
 
