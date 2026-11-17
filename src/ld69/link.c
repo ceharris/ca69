@@ -77,7 +77,15 @@ static const char *cfg_mem_name(const Linker *l, size_t i)
     return strpool_str(&l->cfg->pool, l->cfg->mems[i].name);
 }
 
-/* Give each object segment to its configured segment, as a piece. */
+static const char *addrsize_name(ObjAddrSize size)
+{
+    return size == OBJ_ADDR_DIRECT ? "direct" : "absolute";
+}
+
+/*
+ * Give each object segment to its configured segment, as a piece. The
+ * pieces of a segment must agree about its address size.
+ */
 static bool collect(Linker *l)
 {
     bool ok = true;
@@ -98,6 +106,15 @@ static bool collect(Linker *l)
                 ok = false;
             }
             LinkSegment *ls = &l->segs[s];
+            ObjAddrSize size = o->obj.segs[j].addrsize;
+            if (ls->npieces == 0) {
+                ls->addrsize = size;
+            } else if (size != ls->addrsize) {
+                diag_error(NULL, "%s: segment '%s' is %s, but it's %s in %s", o->name, name,
+                           addrsize_name(size), addrsize_name(ls->addrsize),
+                           l->objs[ls->pieces[0].obj].name);
+                ok = false;
+            }
             ls->pieces = xgrow(ls->pieces, &ls->pieces_cap, ls->npieces + 1, sizeof *ls->pieces);
             ls->pieces[ls->npieces++] = (LinkPiece){ i, j };
         }
@@ -168,6 +185,12 @@ static bool place_area(Linker *l, size_t m)
             return false;
         }
         ls->size = (uint32_t)(pc - ls->start);
+        if (ls->addrsize == OBJ_ADDR_DIRECT && ls->size > 0
+            && ls->start >> 8 != (ls->start + ls->size - 1) >> 8) {
+            diag_error(&cs->pos, "direct segment '%s' ($%04X-$%04X) crosses a page boundary",
+                       name, (unsigned)ls->start, (unsigned)(ls->start + ls->size - 1));
+            ok = false;
+        }
     }
     return ok;
 }
@@ -343,7 +366,7 @@ static const char *definer(const Linker *l, const LinkSymbol *sym)
 
 /* Add a symbol; false after reporting if the name is already defined. */
 static bool add_symbol(Linker *l, const char *name, size_t obj, size_t exp, SrcPos pos,
-                       LinkSymState state, int32_t value)
+                       ObjAddrSize addrsize, LinkSymState state, int32_t value)
 {
     StrId id = strpool_intern(&l->names, name);
     size_t first = symbol_of(l, id);
@@ -359,14 +382,18 @@ static bool add_symbol(Linker *l, const char *name, size_t obj, size_t exp, SrcP
         memset(l->sym_of + old, 0, (l->sym_of_cap - old) * sizeof *l->sym_of);
     }
     l->syms = xgrow(l->syms, &l->syms_cap, l->nsyms + 1, sizeof *l->syms);
-    l->syms[l->nsyms] = (LinkSymbol){ id, obj, exp, pos, state, value };
+    l->syms[l->nsyms] = (LinkSymbol){ id, obj, exp, pos, addrsize, state, value };
     l->sym_of[id] = ++l->nsyms;
     return true;
 }
 
 /*
  * Define the configuration's symbols and the objects' exports, then find
- * the symbol each import names.
+ * the symbol each import names. The configuration's symbols are absolute,
+ * even for a direct segment, as in ld65: its address can be in any page.
+ * A direct import of an absolute symbol is correct only if DP holds the
+ * symbol's page, so it is a warning (assertions from .setdp check the
+ * page).
  */
 static bool define_symbols(Linker *l)
 {
@@ -380,7 +407,8 @@ static bool define_symbols(Linker *l)
             StrBuf name = STRBUF_INIT;
             sb_printf(&name, "__%s_%s__", cfg_seg_name(l, s), suffix[k]);
             int32_t v = (int32_t)(k == 2 ? l->segs[s].size : l->segs[s].start);
-            ok = add_symbol(l, sb_cstr(&name), LINK_CONFIG, 0, cs->pos, LSYM_DONE, v) && ok;
+            ok = add_symbol(l, sb_cstr(&name), LINK_CONFIG, 0, cs->pos, OBJ_ADDR_ABSOLUTE,
+                            LSYM_DONE, v) && ok;
             sb_free(&name);
         }
     }
@@ -388,8 +416,8 @@ static bool define_symbols(Linker *l)
         const ObjFile *obj = &l->objs[i].obj;
         for (size_t j = 0; j < obj->nexports; j++) {
             const ObjExport *exp = &obj->exports[j];
-            ok = add_symbol(l, strpool_str(&obj->pool, exp->name), i, j, exp->pos, LSYM_PENDING,
-                            0) && ok;
+            ok = add_symbol(l, strpool_str(&obj->pool, exp->name), i, j, exp->pos,
+                            exp->addrsize, LSYM_PENDING, 0) && ok;
         }
     }
     for (size_t i = 0; i < l->nobjs; i++) {
@@ -401,8 +429,14 @@ static bool define_symbols(Linker *l)
             if (s == 0) {
                 diag_error(&imp->pos, "'%s' is imported, but nothing exports it", name);
                 ok = false;
-            } else {
-                o->import_sym[j] = s - 1;
+                continue;
+            }
+            o->import_sym[j] = s - 1;
+            const LinkSymbol *sym = &l->syms[s - 1];
+            if (imp->addrsize == OBJ_ADDR_DIRECT && sym->addrsize != OBJ_ADDR_DIRECT) {
+                diag_warning(&imp->pos, "'%s' is imported as direct, but %s defines it as %s",
+                             name, definer(l, sym), addrsize_name(sym->addrsize));
+                diag_note(&sym->pos, "it is defined here");
             }
         }
     }
