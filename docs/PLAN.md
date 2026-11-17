@@ -1528,9 +1528,11 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 
 ## Milestones 5 to 8 plan (draft for review)
 
-*Drafted 2026-11-17. Once reviewed, the decisions move into "Design
-decisions", the milestones into the table above, and milestone 5's
-tasks into "Current status".*
+*Drafted 2026-11-17 and reviewed in #41: Q1 to Q6, Q8, Q10 and Q11
+agreed as recommended; Q9 decided otherwise (below); Q7 revised after
+review. Once settled, the decisions move into "Design decisions", the
+milestones into the table above, and milestone 5's tasks into
+"Current status".*
 
 ### Scope
 
@@ -1662,12 +1664,32 @@ instruction set) has no useful meaning here; recommend leaving it out
 
 **Q7. MS BASIC as an end-to-end test.** The Mk2 ROM's `msbasic.s`
 (5,400 lines, not yet ported; `tests/link/mk2` uses a 16-byte stand-in)
-uses only directives ca69 has (`fcb`, `fdb`, `fcc`, `rmb`, `equ`,
-`org` and their ca65 equivalents). Porting it would test ca69 on a
-large real program, compared byte for byte with lwasm's build as the
-rest of the ROM is. Recommend as an optional task at the end of
-milestone 5 (about 0 lines of source; the work is the port and its
-check), or whenever convenient.
+is in lwasm syntax: its directives are `FCB` (192 lines), `RMB` (116),
+`FCC` (106), `FDB` (83), `EQU` (47) and `ORG` (4), none of which ca69
+has. (Revised in review of #41: the draft said it used only directives
+ca69 has.) The rest of the ROM was ported by rewriting each directive
+as its ca65 equivalent (`tests/link/mk2/README.md`). ca69's macros
+could stand in for some of them instead (checked: `.macro fcb`, `rmb`
+and `fcc` work, with `.ifnblank` for `fcb`'s value lists, up to the
+parameters declared), but not for all of the source's lwasm syntax:
+
+- `EQU`: a label before a macro's name defines a label at the current
+  address, so `CR EQU 13` must become `CR = 13`.
+- Upper case: macro names are case-sensitive, as in ca65, so `FCB`
+  doesn't call a macro `fcb` (mnemonics are not).
+- Labels without colons (`LA147 FCC ...`), whole-line comments starting
+  with `*` (705 lines), comments after the operand without `;` (most
+  lines), and character constants without a closing quote (`#'z+1`,
+  69 lines).
+
+So the port needs a conversion pass over every line either way.
+Recommend a one-off conversion script (run by hand, not part of the
+build) that rewrites the directives as the rest of the ROM's port did,
+so all of the ROM reads the same, checked byte for byte with lwasm's
+build; an optional task at the end of milestone 5 (no new ca69 source),
+or whenever convenient. Alternative: macros for `fcb`, `fdb`, `fcc`,
+`rmb` (and `org`), which change fewer lines but leave the port's
+modules in two styles.
 
 **Q8. Libraries (milestone 7).** `ar69` with ar65's operations (`r`
 add or replace members, `d` delete, `t` list, `x` extract, `v` more
@@ -1686,23 +1708,43 @@ for libraries that import from each other) only if needed.
 **Q9. An entry point (milestone 8; deferred from milestone 4).** ld65
 sets a start address with `-S addr` (`--start-addr`) or the
 configuration's `FEATURES { STARTADDRESS: default = addr; }`, and
-writes it only in the formats that hold one (o65, Atari). Recommend
-both, as in ld65, with the address also allowed to be a symbol
-(`-S start`); written in S-records as the `S9` address, and in Intel
-HEX not by default, since a type 03 or 05 record makes the Mk2
-monitor's loader stop (it takes 00 and 01 only), with a `FILES`
-attribute to ask for one. Alternative: lwlink's way, the address in the
-end record's address field (`:00<addr>01FF`), which loaders ignore but
-the standard doesn't define.
+writes it only in the formats that hold one (o65, Atari). Both ways,
+as in ld65, with the address also allowed to be a symbol
+(`-S start`).
+
+*Decided in review of #41:* when a start address is given, both
+S-records and Intel HEX carry it in the record the format defines for
+it, by default; the Mk2 monitor's loader (which takes Intel HEX types
+00 and 01 only) is not a constraint, since it can be changed to accept
+the extra record. So:
+
+- S-records: the address in the `S9` end record (0 without one, as
+  now).
+- Intel HEX: a type 05 (start linear address) record,
+  `:040000050000<addr><sum>`, before the end record, as SRecord 1.65
+  writes one (`srec_cat x.srec -o - -intel` gives `:0400000500001000E7`
+  for $1000); no record without a start address, as now. Type 03 (start
+  segment address) is the 8086's CS:IP, which doesn't fit 16-bit
+  addresses; lwlink's way, the address in the end record's address
+  field (`:00<addr>01FF`, also what `srec_cat -address-length=2`
+  writes), isn't what the standard defines.
+
+The draft recommended writing no Intel HEX start record by default,
+for the Mk2 loader's sake, with a `FILES` attribute to ask for one.
 
 **Q10. Debug information (milestone 8).** ld65's `--dbgfile` writes
 cc65's debug-info format (files, lines, scopes, symbols, spans), which
 cc65's own tools and some 6502 emulators read; no 6809 tool reads it
-that we know of. Recommend line tables in objects (`ca69 -g`) and
-`--dbgfile` in that format, so tools that read it can be adapted, but
-only after the rest of milestone 8, and dropped if nothing will use it.
-Alternative: leave `--dbgfile` out, and add label-file formats as tools
-need them.
+yet. Line tables in objects (`ca69 -g`) and `--dbgfile` in that format,
+after the rest of milestone 8.
+
+*Agreed in review of #41,* and it has a planned user: a 6809 emulator
+and debugger built like emma65 (github.com/ceharris/emma65, a 65C02
+emulator and debugger) will want the debugging detail. emma65 reads
+VICE label files today; reading cc65's debug file is planned for it
+but not yet implemented. So the debug file is kept (not dropped if
+unused, as the draft allowed), and the VICE label format (`-Ln` with
+`vice`) is among milestone 8's other label-file formats.
 
 **Q11. Constructors and destructors.** ca65's `.constructor` and
 friends, with ld65's `CONDES` feature, let modules register routines
