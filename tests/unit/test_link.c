@@ -13,7 +13,7 @@
 
 /*
  * Diagnostics as "line:col: message" lines (0:0 without a position);
- * notes start with "note: ".
+ * notes start with "note: " and warnings with "warning: ".
  */
 static StrBuf messages;
 
@@ -23,7 +23,10 @@ static void capture_sink(const Diag *d, void *ctx)
     if (messages.len)
         sb_appendc(&messages, '\n');
     sb_printf(&messages, "%u:%u: %s%s", (unsigned)d->pos.line, (unsigned)d->pos.col,
-              d->severity == DIAG_NOTE ? "note: " : "", d->message);
+              d->severity == DIAG_NOTE      ? "note: "
+              : d->severity == DIAG_WARNING ? "warning: "
+                                            : "",
+              d->message);
 }
 
 static Config cfg;
@@ -97,6 +100,22 @@ static void export(ObjFile *o, const char *name, Expr *e, uint32_t line)
 {
     SrcPos pos = at(line);
     obj_add_export(o, name, OBJ_ADDR_ABSOLUTE, e, &pos);
+}
+
+/* Make the last segment, import or export added to `o` direct. */
+static void direct_segment(ObjFile *o)
+{
+    o->segs[o->nsegs - 1].addrsize = OBJ_ADDR_DIRECT;
+}
+
+static void direct_import(ObjFile *o)
+{
+    o->imports[o->nimports - 1].addrsize = OBJ_ADDR_DIRECT;
+}
+
+static void direct_export(ObjFile *o)
+{
+    o->exports[o->nexports - 1].addrsize = OBJ_ADDR_DIRECT;
 }
 
 /* An imported symbol (by its index) plus an offset. */
@@ -470,6 +489,124 @@ static void test_export_value_errors(void)
     teardown();
 }
 
+/* A segment is direct when its objects say so, and they must agree. */
+static void test_direct_segments(void)
+{
+    setup("MEMORY { DP: start = $1080, size = $80; ROM: start = $8000, size = $10; }\n"
+          "SEGMENTS { VARS: load = DP; CODE: load = ROM; }");
+    ObjFile *a = object();
+    uint32_t avars = reserved(a, "VARS", 2, 0, "");
+    direct_segment(a);
+    uint32_t acode = segment(a, "CODE", 1, "960000");
+    ObjFile *b = object();
+    uint32_t bvars = reserved(b, "VARS", 1, 0, "");
+    direct_segment(b);
+    export(b, "flag", seg_plus(bvars, 0), 1);
+    direct_export(b);
+    uint32_t flag = import(a, "flag", 1);
+    direct_import(a);
+    fixup(a, acode, 1, OBJ_FIX_DIRECT, seg_plus(avars, 1), 2);
+    fixup(a, acode, 2, OBJ_FIX_DIRECT, expr_symbol(at(0), flag), 3);
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    CHECK_INT_EQ(lk.segs[0].addrsize, OBJ_ADDR_DIRECT);
+    CHECK_INT_EQ(lk.segs[1].addrsize, OBJ_ADDR_ABSOLUTE);
+    CHECK_STR_EQ(image(1), "968182");
+    teardown();
+
+    /* Disagreement names both objects, once for each that disagrees. */
+    setup("MEMORY { DP: start = 0, size = $100; }\n"
+          "SEGMENTS { VARS: load = DP; }");
+    a = object();
+    reserved(a, "VARS", 1, 0, "");
+    direct_segment(a);
+    b = object();
+    reserved(b, "VARS", 1, 0, "");
+    ObjFile *c = object();
+    reserved(c, "VARS", 1, 0, "");
+    direct_segment(c);
+    ObjFile *d = object();
+    reserved(d, "VARS", 1, 0, "");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "0:0: b.o: segment 'VARS' is absolute, but it's direct in a.o\n"
+                 "0:0: d.o: segment 'VARS' is absolute, but it's direct in a.o");
+    teardown();
+}
+
+/* A direct segment lies within one page; an absolute one needn't. */
+static void test_direct_page_rule(void)
+{
+    setup("MEMORY { DP: start = $10F0, size = $110; RAM: start = $20F0, size = $20; }\n"
+          "SEGMENTS { A: load = DP; B: load = DP; C: load = DP, optional = yes;\n"
+          "           D: load = RAM; }");
+    ObjFile *a = object();
+    reserved(a, "A", 0x10, 0, "");      /* $10F0-$10FF: fits exactly */
+    direct_segment(a);
+    reserved(a, "B", 0x100, 0, "");     /* $1100-$11FF: a whole page */
+    direct_segment(a);
+    reserved(a, "D", 0x20, 0, "");      /* absolute, so it may cross */
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    teardown();
+
+    /* Every crossing is reported; the pieces of B cross together. */
+    setup("MEMORY { DP: start = $10F0, size = $300; }\n"
+          "SEGMENTS { A: load = DP; B: load = DP, align = $100; C: load = DP; }");
+    a = object();
+    reserved(a, "A", 0x11, 0, "");      /* $10F0-$1100 */
+    direct_segment(a);
+    reserved(a, "B", 0x10, 0, "");      /* $1200-$120F */
+    direct_segment(a);
+    ObjFile *b = object();
+    reserved(b, "B", 0xF1, 0, "");      /* $1210-$1300 */
+    direct_segment(b);
+    reserved(b, "C", 1, 0, "");         /* $1301 */
+    direct_segment(b);
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "2:12: direct segment 'A' ($10F0-$1100) crosses a page boundary\n"
+                 "2:26: direct segment 'B' ($1200-$1300) crosses a page boundary");
+    teardown();
+}
+
+/* A direct import of an absolute symbol is a warning, as in ld65. */
+static void test_direct_imports(void)
+{
+    setup("MEMORY { DP: start = $0, size = $100; ROM: start = $8000, size = $10; }\n"
+          "SEGMENTS { VARS: load = DP, define = yes; CODE: load = ROM; }");
+    ObjFile *a = object();
+    uint32_t code = segment(a, "CODE", 1, "96009600960096009600");
+    const char *names[] = { "dvar", "avar", "aconst", "__VARS_LOAD__", "dfrom_abs" };
+    for (uint32_t i = 0; i < 5; i++) {
+        uint32_t sym = import(a, names[i], i + 1);
+        if (i != 4)
+            direct_import(a);
+        fixup(a, code, 2 * i + 1, OBJ_FIX_DIRECT, expr_symbol(at(0), sym), 10 + i);
+    }
+    ObjFile *b = object();
+    uint32_t vars = reserved(b, "VARS", 3, 0, "");
+    direct_segment(b);
+    export(b, "dvar", seg_plus(vars, 0), 1);
+    direct_export(b);
+    export(b, "avar", seg_plus(vars, 1), 2);
+    export(b, "aconst", expr_const(at(0), 0x1234), 3);
+    /* An absolute import of a direct symbol is fine. */
+    export(b, "dfrom_abs", seg_plus(vars, 2), 4);
+    direct_export(b);
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "2:1: warning: 'avar' is imported as direct, but b.o defines it as absolute\n"
+                 "2:1: note: it is defined here\n"
+                 "3:1: warning: 'aconst' is imported as direct, but b.o defines it as absolute\n"
+                 "3:1: note: it is defined here\n"
+                 "4:1: warning: '__VARS_LOAD__' is imported as direct, but the linker "
+                 "configuration defines it as absolute\n"
+                 "2:12: note: it is defined here");
+    CHECK_STR_EQ(image(1), "96009601963496009602");
+    teardown();
+}
+
 /* The bytes of a file, in hex; "(none)" if it can't be read. */
 static const char *file_hex(const char *path)
 {
@@ -526,6 +663,9 @@ int main(void)
     RUN_TEST(test_symbols);
     RUN_TEST(test_symbol_errors);
     RUN_TEST(test_export_value_errors);
+    RUN_TEST(test_direct_segments);
+    RUN_TEST(test_direct_page_rule);
+    RUN_TEST(test_direct_imports);
     RUN_TEST(test_write);
     sb_free(&messages);
     sb_free(&image_text);

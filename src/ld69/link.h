@@ -14,6 +14,8 @@
  *   the segment's `align`. Gaps and uninitialized bytes are filled with
  *   the area's `fillval`. A segment of type bss may have no initialized
  *   bytes.
+ * - A segment is direct when its objects say so, and they must agree. A
+ *   direct segment must lie within one 256-byte page.
  * - Fixups are evaluated with each segment leaf the address of that
  *   object's piece, checked against the range of their kind, and stored.
  *
@@ -24,6 +26,8 @@
  * Symbols: each object's exports, and for each segment with `define =
  * yes` __NAME_LOAD__ and __NAME_RUN__ (its address) and __NAME_SIZE__.
  * Every import must name one of them, and no name may be defined twice.
+ * The configuration's symbols are absolute; an import declared direct
+ * that names an absolute symbol is a warning (as in ld65).
  * An export's value is computed when an expression first needs it, so
  * it may depend on imports (but not on itself).
  */
@@ -54,6 +58,7 @@ typedef struct LinkSegment {
     LinkPiece *pieces;
     size_t npieces;
     size_t pieces_cap;
+    ObjAddrSize addrsize; /* its first piece's */
     uint32_t start;     /* its address */
     uint32_t size;      /* in bytes, including gaps for alignment */
 } LinkSegment;
@@ -81,6 +86,7 @@ typedef struct LinkSymbol {
     size_t obj;         /* the exporting object, or LINK_CONFIG */
     size_t exp;         /* index into that object's exports */
     SrcPos pos;         /* of its definition */
+    ObjAddrSize addrsize;
     LinkSymState state;
     int32_t value;
 } LinkSymbol;
