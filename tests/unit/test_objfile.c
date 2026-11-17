@@ -96,6 +96,9 @@ static void build_sample(ObjFile *obj)
                    "CODE is too high", &a3);
     obj_add_assert(obj, OBJ_ASSERT_WARNING, bin(OP_EQ, expr_segment(b1, (uint32_t)vs), num(0)), "",
                    &b1);
+    obj_add_page_assert(obj, expr_symbol(a5, (uint32_t)dpv), "", 0x20, &a5);
+    obj_add_page_assert(obj, bin(OP_ADD, expr_segment(a5, (uint32_t)ds), num(2)), "DATA", 0x20,
+                        &a5);
 }
 
 static char *print(const Expr *e)
@@ -173,6 +176,8 @@ static void check_same(const ObjFile *x, const ObjFile *y)
         CHECK_POS(&a->pos, &b->pos);
         CHECK_EXPR(a->expr, b->expr);
         CHECK_STR_EQ(strpool_str(&x->pool, a->message), strpool_str(&y->pool, b->message));
+        CHECK_STR_EQ(strpool_str(&x->pool, a->segment), strpool_str(&y->pool, b->segment));
+        CHECK_INT_EQ(a->page, b->page);
     }
 }
 
@@ -282,6 +287,22 @@ static void test_layout(void)
                 "00 00 00 00 00 00 00 00 00 00 00 00 " /* no position */
                 "2a 02 00 00 00 00 01 02 00 00 00 "    /* (= import#0 2) */
                 "00 00 00 00");                        /* no message */
+    sb_clear(&enc);
+    obj_free(&obj);
+
+    /* A page assertion: f in page $20. */
+    obj_init(&obj);
+    f = obj_add_import(&obj, "f", OBJ_ADDR_DIRECT, &SRCPOS_NONE);
+    obj_add_page_assert(&obj, expr_symbol(SRCPOS_NONE, (uint32_t)f), "", 0x20, &SRCPOS_NONE);
+    CHECK(obj_encode(&obj, &enc));
+    asserts = u32_at(&enc, 12 + 5 * 12 + 4);
+    CHECK_BYTES(&enc, asserts,
+                "01 00 00 00 "                         /* one assertion */
+                "02 01 00 00 "                         /* a page, error */
+                "00 00 00 00 00 00 00 00 00 00 00 00 " /* no position */
+                "02 00 00 00 00 "                      /* import#0 */
+                "00 00 00 00 "                         /* no segment */
+                "20 00 00 00");                        /* page $20 */
     sb_free(&enc);
     obj_free(&obj);
 }
@@ -673,10 +694,19 @@ static void test_bad_entries(void)
 
     obj_init(&obj);
     obj_add_assert(&obj, OBJ_ASSERT_ERROR, num(1), "", &SRCPOS_NONE);
-    obj.asserts[0].kind = (ObjAssertKind)2;
+    obj.asserts[0].kind = (ObjAssertKind)3;
     CHECK(obj_encode(&obj, &enc));
     obj_free(&obj);
-    CHECK_REJECTED(&enc, "assertion kind 2 is unknown");
+    CHECK_REJECTED(&enc, "assertion kind 3 is unknown");
+    sb_clear(&enc);
+
+    /* A page with a segment name must be 0. */
+    obj_init(&obj);
+    obj_add_page_assert(&obj, num(1), "DP", 0, &SRCPOS_NONE);
+    obj.asserts[0].page = 2;
+    CHECK(obj_encode(&obj, &enc));
+    obj_free(&obj);
+    CHECK_REJECTED(&enc, "a page assertion has page 2");
     sb_free(&enc);
 }
 
@@ -754,7 +784,9 @@ static void test_print(void)
                  "export count: absolute = 42\n"
                  "export zp: direct = (+ [DATA] 1)  at b.inc:1:2\n"
                  "assert error: (< [CODE] putc) \"CODE is too high\"  at a.s:3:9\n"
-                 "assert warning: (= [VARS] 0)  at b.inc:1:2\n");
+                 "assert warning: (= [VARS] 0)  at b.inc:1:2\n"
+                 "assert error: dp_var in page $20  at a.s:5:13\n"
+                 "assert error: (+ [DATA] 2) in the page of DATA  at a.s:5:13\n");
     sb_free(&out);
     obj_free(&obj);
 }

@@ -91,7 +91,8 @@ typedef struct ObjExport {
 } ObjExport;
 
 typedef enum ObjAssertKind {
-    OBJ_ASSERT_EXPR = 1  /* an expression that must not be 0 */
+    OBJ_ASSERT_EXPR = 1, /* an expression that must not be 0 */
+    OBJ_ASSERT_PAGE = 2  /* an address that must be in a direct page (.setdp) */
 } ObjAssertKind;
 
 /* What a failed assertion is. */
@@ -106,7 +107,9 @@ typedef struct ObjAssert {
     ObjAssertAction action;
     SrcPos pos;        /* of the expression */
     Expr *expr;        /* owned */
-    StrId message;     /* in ObjFile.pool; empty for none */
+    StrId message;     /* EXPR: in ObjFile.pool; empty for none */
+    StrId segment;     /* PAGE: the segment whose page it is, or empty */
+    uint8_t page;      /* PAGE, without a segment: the page */
 } ObjAssert;
 
 typedef struct ObjFile {
@@ -164,6 +167,14 @@ void obj_add_export(ObjFile *obj, const char *name, ObjAddrSize addrsize, Expr *
  */
 void obj_add_assert(ObjFile *obj, ObjAssertAction action, Expr *expr, const char *message,
                     const SrcPos *pos);
+
+/*
+ * Add an assertion of kind OBJ_ASSERT_PAGE, an error if it fails; takes
+ * ownership of `expr`. The page is the one segment `segment` starts in,
+ * or if `segment` is empty, `page`.
+ */
+void obj_add_page_assert(ObjFile *obj, Expr *expr, const char *segment, uint8_t page,
+                         const SrcPos *pos);
 
 /* The number of bytes a fixup's value occupies (OFFSET5: the one byte). */
 unsigned obj_fixup_width(ObjFixupKind kind);

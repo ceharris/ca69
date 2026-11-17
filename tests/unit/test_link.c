@@ -675,6 +675,66 @@ static void test_assertions(void)
     teardown();
 }
 
+static void page_assertion(ObjFile *o, Expr *e, const char *segment, uint8_t page, uint32_t line)
+{
+    SrcPos pos = at(line);
+    obj_add_page_assert(o, e, segment, page, &pos);
+}
+
+/* Page assertions (.setdp): a page, or the page a direct segment starts in. */
+static void test_page_assertions(void)
+{
+    const char *config = "MEMORY { DP: start = $20F0, size = $10;\n"
+                         "         RAM: start = $2100, size = $100;\n"
+                         "         ROM: start = $8000, size = $10; }\n"
+                         "SEGMENTS { DPVARS: load = DP; DATA: load = RAM, optional = yes;\n"
+                         "           CODE: load = ROM; OTHER: load = ROM, optional = yes; }";
+    setup(config);
+    ObjFile *a = object();
+    segment(a, "CODE", 1, "12");
+    uint32_t v = import(a, "v", 1);
+    /* b's piece of DPVARS ends the segment: an empty piece would be at
+       $2100, but the segment's start decides the page. */
+    page_assertion(a, expr_symbol(at(0), v), "", 0x20, 2);
+    page_assertion(a, expr_symbol(at(0), v), "DPVARS", 0, 3);
+    page_assertion(a, expr_const(at(0), 0x20FF), "DPVARS", 0, 4);
+    ObjFile *b = object();
+    uint32_t vars = reserved(b, "DPVARS", 0x10, 0, "");
+    direct_segment(b);
+    export(b, "v", seg_plus(vars, 5), 1);
+    direct_export(b);
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    teardown();
+
+    setup(config);
+    a = object();
+    segment(a, "CODE", 1, "12");
+    uint32_t data = reserved(a, "DATA", 1, 0, "");
+    page_assertion(a, seg_plus(data, 0), "", 0x20, 1);
+    page_assertion(a, seg_plus(data, 0), "DPVARS", 0, 2);
+    page_assertion(a, expr_const(at(0), -1), "", 0x20, 3);
+    page_assertion(a, expr_const(at(0), 0x2000), "NOPE", 0, 4);
+    page_assertion(a, expr_const(at(0), 0x2000), "NOPE", 0, 5);
+    page_assertion(a, expr_const(at(0), 0x2000), "CODE", 0, 6);
+    page_assertion(a, expr_const(at(0), 0x2000), "CODE", 0, 7);
+    page_assertion(a, expr_const(at(0), 0x2000), "OTHER", 0, 8);
+    b = object();
+    reserved(b, "DPVARS", 1, 0, "");
+    direct_segment(b);
+    page_assertion(b, expr_const(at(0), 0x2000), "NOPE", 0, 9);
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "1:1: address $2100 is not in the direct page ($2000-$20FF)\n"
+                 "2:1: address $2100 is not in the direct page of 'DPVARS' ($2000-$20FF)\n"
+                 "3:1: address $FFFF is not in the direct page ($2000-$20FF)\n"
+                 "4:1: '.setdp' names segment 'NOPE', which isn't in the linker configuration\n"
+                 "6:1: '.setdp' names segment 'CODE', which isn't direct\n"
+                 "8:1: '.setdp' names segment 'OTHER', which isn't direct\n"
+                 "9:1: '.setdp' names segment 'NOPE', which isn't in the linker configuration");
+    teardown();
+}
+
 /* The bytes of a file, in hex; "(none)" if it can't be read. */
 static const char *file_hex(const char *path)
 {
@@ -735,6 +795,7 @@ int main(void)
     RUN_TEST(test_direct_page_rule);
     RUN_TEST(test_direct_imports);
     RUN_TEST(test_assertions);
+    RUN_TEST(test_page_assertions);
     RUN_TEST(test_write);
     sb_free(&messages);
     sb_free(&image_text);

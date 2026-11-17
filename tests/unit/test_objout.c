@@ -244,6 +244,47 @@ static void test_asserts(void)
                  "assert error: (< [BSS] 256)  at t.s:2:9\n");
 }
 
+/*
+ * Under an explicit .setdp, direct operands the assembler can't check get
+ * page assertions, in source order.
+ */
+static void test_page_asserts(void)
+{
+    /* Without .setdp, none. */
+    CHECK_OBJECT(".importdp e\nlda e", "segment CODE: absolute, align 1, 2 bytes\n"
+                                       "  0000: 96 00\n"
+                                       "  fixup 0001 DIRECT = e  at t.s:2:5\n"
+                                       "import e: direct  at t.s:1:11\n");
+    /* With a page: link-time direct references, forced or not. */
+    CHECK_OBJECT(".setdp $20\n.importdp e\n.import f\nlda e\nlda <f+1\nlda f\nlda $2012",
+                 "segment CODE: absolute, align 1, 9 bytes\n"
+                 "  0000: 96 00 96 00 b6 00 00 96 12\n"
+                 "  fixup 0001 DIRECT = e  at t.s:4:5\n"
+                 "  fixup 0003 DIRECT = (+ f 1)  at t.s:5:6\n"
+                 "  fixup 0005 WORD = f  at t.s:6:5\n"
+                 "import e: direct  at t.s:2:11\n"
+                 "import f: absolute  at t.s:3:9\n"
+                 "assert error: e in page $20  at t.s:4:5\n"
+                 "assert error: (+ f 1) in page $20  at t.s:5:6\n");
+    /* With a segment: constant addresses too; the forward reference's
+       assertion is made after layout, and still comes first. */
+    CHECK_OBJECT(".setdp \"DP\"\nlda v\nlda <$2012\n.segment \"DP\": direct\nv: .res 1",
+                 "segment CODE: absolute, align 1, 4 bytes\n"
+                 "  0000: 96 00 96 12\n"
+                 "  fixup 0001 DIRECT = [DP]  at t.s:2:5\n"
+                 "segment DP: direct, align 1, 1 bytes\n"
+                 "  0000-0000: uninitialized\n"
+                 "assert error: [DP] in the page of DP  at t.s:2:5\n"
+                 "assert error: 8210 in the page of DP  at t.s:3:6\n");
+    /* Instructions with only direct addressing. */
+    CHECK_OBJECT(".setcpu \"6309\"\n.setdp 0\n.import f\nband a,1,2,f",
+                 "segment CODE: absolute, align 1, 4 bytes\n"
+                 "  0000: 11 30 4a 00\n"
+                 "  fixup 0003 DIRECT = f  at t.s:4:12\n"
+                 "import f: absolute  at t.s:3:9\n"
+                 "assert error: f in page $00  at t.s:4:12\n");
+}
+
 int main(void)
 {
     diag_set_program("test_objout");
@@ -253,6 +294,7 @@ int main(void)
     RUN_TEST(test_org);
     RUN_TEST(test_address_sizes);
     RUN_TEST(test_asserts);
+    RUN_TEST(test_page_asserts);
     free(first_error);
     return test_finish();
 }

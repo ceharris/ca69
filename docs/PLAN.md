@@ -285,6 +285,39 @@ Details decided in review of #19:
   that have only direct addressing (bit operations, `OSIZE_DIRECT_PAGE`),
   which until milestone 3 check constant values against page 0.
 
+How it works (milestone 3, task 11; `directive.c`, `asm.c`, `objout.c`,
+`link.c`):
+
+- `.setdp` holds from where it appears, through included files, and in
+  a macro expansion as it is when the macro is called. There is no way
+  back to the default: `.setdp 0` is an explicit page, with assertions.
+- Each operand that may be direct keeps the `.setdp` in effect where it
+  was written (`AsmDp` in `Sizable` and `Fixup`), so relaxation and
+  fixups resolved after the whole source is read use the right page.
+- `.setdp page` must be a constant from 0 to 255, known when the line
+  is read. lwasm keeps the low byte of any constant, so its `setdp
+  $2000` silently means page 0; ca69 reports it, suggesting `$20`.
+- Under `.setdp "SEG"`, unforced constant addresses use extended
+  addressing (or direct, for instructions that only have it). Every
+  direct operand gets a page assertion for SEG, constant or not: the
+  page isn't known while assembling, so a forced `<$2012` is checked by
+  the linker too.
+- Under `.setdp page`, constant direct operands are checked while
+  assembling, and link-time ones get a page assertion with the page.
+- A segment this file has that a `.setdp "SEG"` names must be direct;
+  this is checked once the source is read, so the segment may come
+  later, and reported at the name in the `.setdp`.
+- Assertions go to the object file in order of source position (file,
+  then line and column), since page assertions for operands known only
+  after layout are made then.
+- `ld69` reports a failed page assertion at the operand: "address
+  $2105 is not in the direct page of 'DPVARS' ($2000-$20FF)", or
+  without a segment, "address $2105 is not in the direct page
+  ($2000-$20FF)", as ca69 says for a constant. A segment named by
+  `.setdp` that isn't in the configuration, or isn't direct (an
+  optional segment no object has is neither), is reported once per
+  object.
+
 ### Instruction sizing and forward references
 
 Three kinds of operand have a size the assembler chooses:
@@ -854,15 +887,16 @@ the kind's operands:
 - kind 1: an expression that must not be 0, and a message (may be
   empty, giving "assertion failed"); task 10, specified in `OBJECT.md`;
 - kind 2, for `.setdp`: an expression for an address, and a page: a
-  constant, or the name of a segment (task 11; readers reject it until
-  then, so its operands can be laid out freely).
+  constant, or the name of a segment (task 11, specified in
+  `OBJECT.md`).
 
 The page check is its own kind because `.setdp "SEG"` may name a
 segment this object has no bytes in, and an object's expressions can
 only refer to where *its own* piece of a segment is placed, which for an
 empty piece can be just past the end of the segment, in the next page.
 Naming the segment lets `ld69` use the segment's start, and say what
-went wrong: "'x' ($2105) is not in the direct page of DPVARS ($20xx)".
+went wrong (the message names the address, not the symbol: see
+"`.setdp`").
 `od69` prints the section.
 
 How it works (milestone 2, task 3; `docs/OBJECT.md` is the

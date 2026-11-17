@@ -284,8 +284,12 @@ bool objout_build(Asm *a, ObjFile *obj)
         }
         renumber(&b, p->expr);
         const AsmAssert *as = &a->asserts[p->sym];
-        obj_add_assert(obj, as->warning ? OBJ_ASSERT_WARNING : OBJ_ASSERT_ERROR, p->expr,
-                       as->has_message ? strpool_str(&a->pool, as->message) : "", &p->pos);
+        if (as->page_check)
+            obj_add_page_assert(obj, p->expr, as->has_seg ? strpool_str(&a->pool, as->seg) : "",
+                                as->page, &p->pos);
+        else
+            obj_add_assert(obj, as->warning ? OBJ_ASSERT_WARNING : OBJ_ASSERT_ERROR, p->expr,
+                           as->has_message ? strpool_str(&a->pool, as->message) : "", &p->pos);
     }
 
     free(b.seg_used);
