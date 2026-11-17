@@ -1267,8 +1267,9 @@ Task 2 needs 1 (they share the data-directive code). Task 6 needs 4
 depend on nothing else in the milestone. Estimates were 250 to 600
 lines of non-test source each (milestone 2's ran over theirs); a task
 that grows past about 700 lines is split. The original task 11 was
-split in two before it started (`.setdp`, then the Mk2 ROM test, whose
-port is about 6,500 lines of source), by the user's decision.
+split in two before it started (`.setdp`, then the Mk2 ROM test), by
+the user's decision. (The split was estimated from about 6,500 lines of
+ROM source; without MS BASIC, which isn't ported, it is about 1,100.)
 
 Notes for resuming:
 
