@@ -1526,6 +1526,190 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator |
 | 5 | Later: `ar69` and library search; `.proc`/`.scope`, `.struct`/`.union`, `.enum`, `.repeat`, `.define`, `.charmap`, string functions; `ld69` `run` and `SYMBOLS`; debug info | — |
 
+## Milestones 5 to 8 plan (draft for review)
+
+*Drafted 2026-11-17. Once reviewed, the decisions move into "Design
+decisions", the milestones into the table above, and milestone 5's
+tasks into "Current status".*
+
+### Scope
+
+The milestone table's "Later" row is too big for one milestone (it
+would be some 15 tasks; milestone 4 was 5). It is split by kind of
+work into four milestones (Q1), with the rest of ca65's directives
+sorted into them or set aside (Q5). An inventory against ca65 2.19's
+167 directive and function names:
+
+- Already in ca69: data directives, segments, imports and exports,
+  `.org`/`.reloc`, `.res`/`.align`, `.include`/`.incbin`,
+  conditionals, macros, `.assert`, `.list`/`.listbytes`, `.setcpu`,
+  `.feature`, the expression functions so far.
+- Scopes and symbols: `.proc`/`.endproc`, `.scope`/`.endscope`, `a::b`
+  and `::name`, `.sizeof`, `.set`, `.referenced` (`.ref`), `.ifref`,
+  `.ifnref`.
+- Data structures: `.struct`/`.endstruct`, `.union`/`.endunion`,
+  `.enum`/`.endenum`, `.tag`.
+- Segment and CPU shortcuts: `.code`, `.rodata`, `.data`, `.bss`,
+  `.pushseg`/`.popseg`, `.pushcpu`/`.popcpu`.
+- Text and tokens: `.repeat`/`.endrepeat`, `.define`/`.undefine`,
+  `.definedmacro`, `.delmacro`, `.concat`, `.left`, `.mid`, `.right`,
+  `.string`, `.ident`, `.sprintf`, `.strat`, `.tcount`, `.match`,
+  `.xmatch`, `.ismnemonic`, `.charmap`, `.pushcharmap`/`.popcharmap`,
+  `.literal`, `.linecont`, `.localchar`, `.case`, `.fatal`, `.end`,
+  `.time`, `.version`.
+- Linking: `.forceimport`, `.autoimport`, `.condes`, `.constructor`,
+  `.destructor`, `.interruptor`, `.fileopt`, `.dbg`.
+- 6502 only (Q5): `.a16`/`.a8`, `.i16`/`.i8`, `.asize`, `.isize`,
+  `.smart`, the `.p02`-style CPU selectors and their `.ifp02`-style
+  conditionals, `.cpu`, `.bank`, `.bankbytes`, `.faraddr`,
+  `.forceword`, `.macpack`, and the `zp` spellings (`.exportzp`,
+  `.importzp`, `.globalzp`, `.zeropage`; decided earlier: 6809 names
+  only, "Direct page segments").
+
+### Milestones
+
+| # | Milestone | Done when |
+|---|-----------|-----------|
+| 5 | Scopes and data structures: `.proc`/`.scope` and qualified names, `.struct`/`.union`/`.enum`/`.tag`/`.sizeof`, `.set`, `.referenced`, segment and CPU shortcuts; tests compared with ca65 (Q3) | Each feature gives the symbol values and bytes ca65 2.19 gives (Q2) |
+| 6 | Text and tokens: `.repeat`, `.define`, token and string functions, `.match`, `.charmap`, and the small directives (`.fatal`, `.end`, `.time`, ...) | Likewise |
+| 7 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects |
+| 8 | Linker features and debug information: `SYMBOLS` and `ld69 -D`, a start address (`-S`; Q9), `run`/`offset`/`align_load`/segment `fillval`, `--dbgfile` with line tables (Q10), other label-file formats | Each as ld65 2.19, where ld65 has it |
+
+### Milestone 5 tasks
+
+| Task | Work | Size (non-test) |
+|---|---|---|
+| 1 | Tests compared with ca65 (Q3): CPU-independent sources (data directives and symbols only) in `tests/ca65/`, the bytes ca65 and ld65 make from each committed beside it, a generator (`tools/ca65ref.py`, needing cc65, like `tools/golden.py`), and a ctest that assembles and links each with ca69 and ld69 and compares. Seeded with what ca69 has now. | ~150 (tool) |
+| 2 | Scopes (Q4): `.scope`/`.endscope`, `.proc`/`.endproc` (a label at its start, and a new scope for cheap locals, as ca65), lookup through enclosing scopes, `a::b` and `::name`, `.export`/`.import` inside a scope (by the plain name, as ca65), `.sizeof` of a scope or `.proc` (its size in bytes); scoped names in listings, `-g` labels and the label file. | ~550 |
+| 3 | Data structures: `.struct`/`.union` (nested, anonymous), `.enum` (named or not), `.tag` (reserves the size, uninitialized), `.sizeof` of a structure, member or tagged label. | ~450 |
+| 4 | Symbols and shortcuts: `.set` (`name .set value`, redefinable), `.referenced`/`.ifref`/`.ifnref`, `.code`/`.rodata`/`.data`/`.bss`, `.pushseg`/`.popseg`, `.pushcpu`/`.popcpu`. Milestone 5 done. | ~300 |
+
+Task 1 comes first so the others add their comparisons as they go;
+tasks 2 to 4 depend only on it (3 uses 2's scopes for its members'
+names, `pt::yy`, so goes after 2). Optionally a fifth task (Q7): MS
+BASIC ported as a larger end-to-end test.
+
+Checked with ca65 2.19 while drafting:
+
+- `.proc pr` starts a new scope for cheap locals: `bne @c` inside it
+  goes to the proc's own `@c`, not one before it. Names not defined in
+  the proc are found in the scopes around it (`jmp start`), and
+  `pr::inner` reaches into it from outside.
+- `.export x` at file scope doesn't see a label `x` inside a `.proc`
+  ("never defined"); inside the proc, it exports the proc's `x` under
+  the plain name `x`.
+- `.sizeof(pr)` is the proc's size in bytes (8 for 8 bytes of code).
+- `.struct pt` with `.word`, `.byte` and a union of `.byte`/`.word`:
+  `.sizeof(pt)` 5, `pt::yy` 2, both union members at 3. `.enum col`
+  with `red`, `green = 5`, `blue`: `col::blue` 6; an anonymous `.enum`
+  defines its names in the current scope. `p1: .tag pt` reserves 5
+  uninitialized bytes, and `.sizeof(p1)` is 5.
+- `.repeat 3, i` / `.byte i` makes 0, 1, 2, listed on the `.repeat`
+  line as a macro call's bytes are. `.define TWICE(v) (v*2)` works in
+  expressions. `.charmap 'A', $C1` maps both `"A"` in strings and the
+  character constant `'A'`. `.set` is written `name .set value`.
+- ld65's label file lists scoped labels by their plain names (`.inner`
+  for `pr::inner`), and two `@c` as two lines.
+
+### Design questions (with recommendations)
+
+**Q1. Splitting and ordering.** The four milestones above, in that
+order: the assembler's language first (milestones 5 and 6, which most
+ca65 programs lean on), then libraries (7), then the linker's rarer
+features and debug information (8). Alternatives: libraries first, if
+building a library of the Mk2 ROM's routines matters soonest; or text
+and tokens (`.repeat`, `.define`) before scopes, which are bigger.
+
+**Q2. When a milestone is done.** ca65 assembles only 6502 code, but
+data directives, symbols, structures, `.repeat`, `.define`, string
+functions and `.charmap` don't depend on the CPU: a source that uses
+only those assembles to the same bytes with ca65 and ca69. Recommend
+"each feature gives the symbol values and bytes ca65 2.19 gives", shown
+by Q3's comparison tests, plus unit tests for the 6809 sides (operands
+using scoped names, `.sizeof` of code).
+
+**Q3. Tests compared with ca65.** As task 1 describes: like the golden
+files for lwasm, committed reference bytes made by a developer tool
+(`tools/ca65ref.py` runs `ca65` and `ld65` on each source), checked by
+ctest without cc65. Alternative: only hand-written expectations, as
+now (more work per feature, and easier to get wrong).
+
+**Q4. Scoped names outside the assembler.** Inside the assembler,
+names follow ca65. In the map, exports are by name only (an export's
+name is global, as in ca65). In the label file (`-Ln`, task 2), ld65
+writes scoped labels by their plain names, so `pr::inner` and
+`sc::inner` both appear as `inner`. Recommend writing the qualified
+name in ca69's generic file (`pr::inner=0x8005`), since it can't be
+mistaken for another and a converter can strip the qualifier; a
+later `vice` format would write plain names, as ld65's. Alternative:
+plain names, as ld65.
+
+**Q5. What isn't implemented.** The 6502-only list above, and
+`.macpack` (its packages are 6502 macros). From the linking group:
+`.fileopt` (comments in the object file; nothing reads them) and
+`.autoimport` (imports every undefined name; error-prone) — recommend
+leaving both out; `.condes`/`.constructor`/`.destructor`/`.interruptor`
+need ld65's `CONDES` feature (tables of routines the linker builds) —
+recommend milestone 8 only if wanted (Q11). `.dbg` comes with
+`--dbgfile` (Q10).
+
+**Q6. `.pushcpu`/`.popcpu`, `.ismnemonic`.** Cheap to add and
+CPU-independent in meaning (`.setcpu "6309"` inside a push/pop pair;
+`.ismnemonic(ldq)` true on the 6309). Recommend including them, in
+milestones 5 and 6. ca65's `.cpu` (a value with one bit per 6502
+instruction set) has no useful meaning here; recommend leaving it out
+(`.ismnemonic` covers the usual need).
+
+**Q7. MS BASIC as an end-to-end test.** The Mk2 ROM's `msbasic.s`
+(5,400 lines, not yet ported; `tests/link/mk2` uses a 16-byte stand-in)
+uses only directives ca69 has (`fcb`, `fdb`, `fcc`, `rmb`, `equ`,
+`org` and their ca65 equivalents). Porting it would test ca69 on a
+large real program, compared byte for byte with lwasm's build as the
+rest of the ROM is. Recommend as an optional task at the end of
+milestone 5 (about 0 lines of source; the work is the port and its
+check), or whenever convenient.
+
+**Q8. Libraries (milestone 7).** `ar69` with ar65's operations (`r`
+add or replace members, `d` delete, `t` list, `x` extract, `v` more
+verbose), and a library format of ca69's own, specified in
+`docs/LIBRARY.md`, holding the objects whole plus an index of each
+member's exports. `ld69` takes libraries on the command line
+(recognized by their magic, as ld65 does), with `--lib` and `-L` /
+`--lib-path`, and links a member only if it exports something an
+object or a member already linked imports, until nothing more is
+needed (checked with ld65 2.19: of a library of two modules, only the
+one a program imports from is linked). The map names members as ld65
+does (`my.lib(m1.o)`). `.forceimport` imports a name without a
+reference, to pull a member in. ld65's library groups (`-(` ... `-)`,
+for libraries that import from each other) only if needed.
+
+**Q9. An entry point (milestone 8; deferred from milestone 4).** ld65
+sets a start address with `-S addr` (`--start-addr`) or the
+configuration's `FEATURES { STARTADDRESS: default = addr; }`, and
+writes it only in the formats that hold one (o65, Atari). Recommend
+both, as in ld65, with the address also allowed to be a symbol
+(`-S start`); written in S-records as the `S9` address, and in Intel
+HEX not by default, since a type 03 or 05 record makes the Mk2
+monitor's loader stop (it takes 00 and 01 only), with a `FILES`
+attribute to ask for one. Alternative: lwlink's way, the address in the
+end record's address field (`:00<addr>01FF`), which loaders ignore but
+the standard doesn't define.
+
+**Q10. Debug information (milestone 8).** ld65's `--dbgfile` writes
+cc65's debug-info format (files, lines, scopes, symbols, spans), which
+cc65's own tools and some 6502 emulators read; no 6809 tool reads it
+that we know of. Recommend line tables in objects (`ca69 -g`) and
+`--dbgfile` in that format, so tools that read it can be adapted, but
+only after the rest of milestone 8, and dropped if nothing will use it.
+Alternative: leave `--dbgfile` out, and add label-file formats as tools
+need them.
+
+**Q11. Constructors and destructors.** ca65's `.constructor` and
+friends, with ld65's `CONDES` feature, let modules register routines
+that the linker gathers into tables (cc65's C runtime uses them).
+Recommend leaving them out unless a use appears.
+
+
 ## Current status
 
 *Updated 2026-11-17 (milestone 4 planned in #32). Update this section whenever a PR merges.*
@@ -1666,7 +1850,8 @@ Notes for resuming:
   `CA69_ENCODING_FILES`; add each new golden file there.
 
 **Next: plan milestone 5** (a PR that splits the "Later" row of the
-milestone table into milestones and tasks, as #32 did for milestone 4).
+milestone table into milestones and tasks, as #32 did for milestone 4;
+the draft is "Milestones 5 to 8 plan" above).
 
 ## Open questions
 
