@@ -193,8 +193,7 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   `tools/mk2emu/` (`make -C tools/mk2emu`, then
   `tools/mk2emu/check.py`) to show linked output loading and running.
   Like lwtools, it is a developer tool: the build and the regular tests
-  must not depend on it. On the main workstation, the Command Line
-  Tools need the workaround in `tools/mk2emu/README.md` to build C++.
+  must not depend on it.
 - cc65 2.19 (`ca65`, `ld65`, `od65`) is installed in `/usr/local/bin` on
   the main workstation; it is the reference for ca65 syntax and behavior.
   Probe it with small files in the session scratchpad: `ca65 -l x.lst x.s`

@@ -1589,8 +1589,8 @@ split in two before it started (`.setdp`, then the Mk2 ROM test), by
 the user's decision. (The split was estimated from about 6,500 lines of
 ROM source; without MS BASIC, which isn't ported, it is about 1,100.)
 
-**Milestone 4 — in progress.** Planned in #32 as these tasks (decisions
-under "Milestone 4 outputs"):
+**Milestone 4 — done.** Planned in #32 as these tasks (decisions under
+"Milestone 4 outputs"); all merged (#33, #36, #38, #39, #40):
 
 | Task | Work | Status |
 |---|---|---|
@@ -1598,33 +1598,35 @@ under "Milestone 4 outputs"):
 | 2 | Output formats: `FILES` in the configuration (`format = bin`, `srec`, `ihex`); S-record and Intel HEX writers; the Mk2 ROM written in both, compared with expected files. | merged (#36) |
 | 3 | Map file: `-m`/`--mapfile` and `-vm`; every export computed on every link; a label/constant flag on exports (`OBJECT.md`, `objfile`, `objout`, `od69`). | merged (#38) |
 | 4 | Labels and the label file: `ca69 -g`/`--debug-info` writes a labels section (`OBJECT.md`, `objfile`, `objout`, `od69`); `ld69 -Ln` writes a label file of `NAME=VALUE` lines. | merged (#39) |
-| 5 | Loading in an emulator: an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, loads the program through the monitor's `H` command (fixed in the ROM; see "Loading in an emulator"), calls it and checks what it prints. Milestone 4 done. | next |
+| 5 | Loading in an emulator: an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, loads the program through the monitor's `H` command (fixed in the ROM; see "Loading in an emulator"), calls it and checks what it prints. Milestone 4 done. | merged (#40) |
 
 Estimates were about 550, 400, 450, 350 and 150 lines of non-test
-source (task 5's a developer tool, not in the build); a task that grows
-past about 700 lines is split. Task 4 needs 3 (both write every
-export's value, and the label file lists exports with the flag task 3
-adds). Task 5 needs 2. Tasks 1, 2 and 3 depend on nothing else in the
-milestone.
+source; the tasks came to about 540, 240, 260, 185 and (task 5, a
+developer tool outside the build) 330 lines of C++ and Python. Along
+the way, CI moved to Linux only on ARM64 runners, with macOS and
+Windows built only when started by hand, and no run for Markdown-only
+changes (#34, #35, #37; see CLAUDE.md).
 
-What milestone 3 left for milestone 4 to build on:
+What milestone 4 leaves for milestone 5:
 
-- Every statement records its position, segment, address, offset and
-  length (`AsmStmt`); the input stack reads each file whole, so a
-  line's text is at hand. Tokens replayed from a macro body carry the
-  body's positions. Nothing records the lines read, or those skipped
-  by a false conditional or stored as a macro body; the listing needs
-  every line.
-- Objects hold exports with their address sizes, but not whether each
-  is a label, and no labels that aren't exported.
-- `ld69` computes an export only when something uses it; the
-  configuration reader rejects `FILES` as not supported yet; the
-  linker knows each object's piece of each segment (offset, size,
-  alignment, the padding before it), which the map's modules list
-  shows.
-- The ca65, ld65 and lwlink probes behind the decisions were run from
-  the session scratchpad; repeat them with small files when in doubt
-  (`ca65 -l`, `ld65 -m`/`-vm`/`-Ln`, `lwlink -f ihex`/`-f srec`).
+- `ca69 -l` lists every line read, with each statement's bytes on the
+  line it is listed with (`src/ca69/listing.c`); the input stack
+  reports each line it starts (`InputStack.on_line`), including the
+  lines of macro expansions.
+- Objects record whether each export is a label or a constant, and
+  with `-g` the other labels (section 7); `ld69` computes every export
+  on every link, and writes maps (`-m`, `-vm`) and label files
+  (`-Ln`, `NAME=0xVALUE` only) from `src/ld69/map.c`.
+- `FILES` gives each output file a format: `bin`, `srec` or `ihex`
+  (no entry point yet: `S9` and the Intel HEX end record carry 0).
+- The Mk2 ROM in `tests/link/mk2` has two fixes to its Intel HEX loader
+  (its README); `tools/mk2emu/check.py` runs `ld69`'s ROM and a
+  program loaded through the monitor on an emulated Mk2 (usim, checked
+  out at `../usim`).
+- Deferred to milestone 5 by the milestone 4 decisions: ld65's
+  `--dbgfile` and line tables in objects, `ld69 -D`, an entry point
+  (`SYMBOLS`, and the address in `S9` records), other label-file
+  formats (such as VICE's), and the rest of the "Later" row above.
 
 Notes for resuming:
 
@@ -1663,12 +1665,8 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Next: milestone 4, task 5** (the SB 6809 Mk2 in usim, and loading a
-program through the monitor; see "Loading in an emulator" under
-"Milestone 4 outputs"). It starts with what wasn't checked yet: that
-usim builds with clang on macOS, which device answers where the ACIA
-overlaps the ROM, the ACIA on IRQ rather than FIRQ, and ending a run
-with `~.`.
+**Next: plan milestone 5** (a PR that splits the "Later" row of the
+milestone table into milestones and tasks, as #32 did for milestone 4).
 
 ## Open questions
 
