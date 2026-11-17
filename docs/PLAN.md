@@ -1576,8 +1576,8 @@ under "Milestone 4 outputs"):
 | 1 | Listing: the input layer records each line it reads (file, depth, text, in a false conditional or a macro body, from an expansion), and each statement its line; `-l`/`--listing`, `--list-bytes`, `--list-expansions`, `.list`, `.listbytes`; the listing writer (`src/ca69/listing.c`). `--bin-include-dir`. | merged (#33) |
 | 2 | Output formats: `FILES` in the configuration (`format = bin`, `srec`, `ihex`); S-record and Intel HEX writers; the Mk2 ROM written in both, compared with expected files. | merged (#36) |
 | 3 | Map file: `-m`/`--mapfile` and `-vm`; every export computed on every link; a label/constant flag on exports (`OBJECT.md`, `objfile`, `objout`, `od69`). | merged (#38) |
-| 4 | Labels and the label file: `ca69 -g`/`--debug-info` writes a labels section (`OBJECT.md`, `objfile`, `objout`, `od69`); `ld69 -Ln` writes a label file of `NAME=VALUE` lines. | next |
-| 5 | Loading in an emulator: an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, loads the program through the monitor and checks what it prints. Milestone 4 done. | |
+| 4 | Labels and the label file: `ca69 -g`/`--debug-info` writes a labels section (`OBJECT.md`, `objfile`, `objout`, `od69`); `ld69 -Ln` writes a label file of `NAME=VALUE` lines. | merged (#39) |
+| 5 | Loading in an emulator: an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, loads the program through the monitor and checks what it prints. Milestone 4 done. | next |
 
 Estimates were about 550, 400, 450, 350 and 150 lines of non-test
 source (task 5's a developer tool, not in the build); a task that grows
@@ -1642,8 +1642,12 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Next: milestone 4, task 4** (`ca69 -g` labels in objects, and the
-`-Ln` label file; see "Milestone 4 outputs").
+**Next: milestone 4, task 5** (the SB 6809 Mk2 in usim, and loading a
+program through the monitor; see "Loading in an emulator" under
+"Milestone 4 outputs"). It starts with what wasn't checked yet: that
+usim builds with clang on macOS, which device answers where the ACIA
+overlaps the ROM, the ACIA on IRQ rather than FIRQ, and ending a run
+with `~.`.
 
 ## Open questions
 
