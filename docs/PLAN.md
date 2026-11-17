@@ -1342,8 +1342,10 @@ enables it, as the Mk2's ROM does (`$95`), with a console on the
 terminal (stdin and stdout, raw mode). Its example machine
 (`main09.cpp`: RAM at $0000, ROM at $E000, the ACIA at $C000 on FIRQ)
 loads its ROM from an Intel HEX file. The Mk2 differs in a few lines:
-ROM from $8000, the ACIA at $80F0 (in the I/O page at the start of the
-ROM's space, which the ACIA takes over), on IRQ.
+ROM from $8000, and the ACIA at $80F0 (in the I/O page at the start of
+the ROM's space, which the ACIA takes over), on FIRQ as in usim's
+example (the ROM's vectors put the ACIA's handler at $FFF6, the FIRQ
+vector; an earlier draft of this plan said IRQ).
 
 Others considered: XRoar and xroar-dev emulate Dragons and CoCos only,
 where the Mk2's ROM can't run; gorsat/6809's ACIA ignores its control
@@ -1356,14 +1358,30 @@ The test (milestone 4, task 5):
   a usim checkout next to this repository, like lwtools; a README says
   how), and a script that runs it. Like `tools/golden.py`, a developer
   tool: the build and the regular tests never need it.
-- A small program for the Mk2's RAM in `tests/link/mk2/`, which prints
-  a message through the ROM's routines (at addresses from the ROM's map
-  file), linked as Intel HEX and compared byte for byte with an
-  expected file like the other link tests.
-- The script starts the emulator with the ROM as `ld69` wrote it in
-  Intel HEX (so the emulator loads `ld69`'s Intel HEX directly), types
-  the monitor's `H` command and the program's Intel HEX, then a `J`
-  command to run it, and checks that the message is printed.
+- A small program for the Mk2's RAM in `tests/link/mk2/` (`hello.s`,
+  at $1000), which prints a message through the ROM's `cputs` (at its
+  address in the ROM's map file) and returns, linked as Intel HEX and
+  compared byte for byte with an expected file like the other link
+  tests (`ld69_link_mk2_hello`).
+- The script (`tools/mk2emu/check.py`) assembles and links the ROM and
+  the program with the `ca69` and `ld69` of a build tree, starts the
+  emulator with the ROM as `ld69` wrote it in Intel HEX (usim's own
+  reader loads it), types the monitor's `H` command and the program's
+  Intel HEX, then the `K` command (call; not `J`, so that the monitor's
+  prompt coming back shows the program returned), and checks that the
+  monitor took every record, the message is printed and the prompt
+  comes back.
+- Settled in task 5: the monitor's `H` command couldn't read standard
+  records (it had never been used: the monitor was ported from a 6502
+  version). `ihex_load`'s `@read_byte` wanted a digit count of exactly
+  2, but `hex2bin` counts the whole run of digits (which `address_arg`
+  relies on), so every record was a syntax error; and `ldb
+  INPUT_BUF_SIZE` loaded the byte at $50 rather than the constant. At
+  the user's request both are fixed, without changing any size, in the
+  port and in the original sources the reference `mk2.bin` is rebuilt
+  from with lwtools (`tests/link/mk2/README.md`, "Fixes to the
+  original"). `mk2emu -l` (load a program into RAM with a strict reader)
+  was the first way in, and stays as an option.
 - The Mk2 ROM is also linked as S-records and as Intel HEX and
   compared with expected files in `tests/link/mk2/` (milestone 4, task
   2). Before they are committed, each is converted back to a binary
@@ -1371,14 +1389,17 @@ The test (milestone 4, task 5):
   `mk2.bin`.
 - Optionally, the same program and ROM on the user's SB 6809 Mk2.
 
-Not yet checked (task 5 starts with these): that usim builds on macOS
-with clang; which device answers where the ACIA's addresses overlap the
-ROM's (attaching the ACIA last, or giving the ROM a hole); that the
-ACIA can drive the 6809's IRQ line instead of FIRQ; and how a run ends
-(at the end of input, usim's console reads $FF bytes forever, so the
-script ends with usim's `~.` escape, which halts it). If usim has a
-blocker, the user decides the fallback: a machine of our own on its
-6809 core, or a MAME driver.
+Checked in task 5: usim builds on macOS with clang 21 (`-Werror`
+clean), given working Command Line Tools (a stale
+`CommandLineTools/usr/include/c++/v1` hides the SDK's libc++ headers;
+`tools/mk2emu/README.md` has the workaround). usim gives each access to
+the first device attached at the address, so the ACIA is attached
+before the ROM. A run doesn't rely on usim's console (which reads $FF
+forever at the end of input, and quits on `~.` only after a newline):
+with `-i`, the machine types a file's bytes into the ACIA, starting at
+the monitor's first prompt (the ROM resets the ACIA as it starts, which
+would lose a character received earlier), and halts a set number of
+cycles after the input is used up.
 
 ## Architecture
 
@@ -1577,7 +1598,7 @@ under "Milestone 4 outputs"):
 | 2 | Output formats: `FILES` in the configuration (`format = bin`, `srec`, `ihex`); S-record and Intel HEX writers; the Mk2 ROM written in both, compared with expected files. | merged (#36) |
 | 3 | Map file: `-m`/`--mapfile` and `-vm`; every export computed on every link; a label/constant flag on exports (`OBJECT.md`, `objfile`, `objout`, `od69`). | merged (#38) |
 | 4 | Labels and the label file: `ca69 -g`/`--debug-info` writes a labels section (`OBJECT.md`, `objfile`, `objout`, `od69`); `ld69 -Ln` writes a label file of `NAME=VALUE` lines. | merged (#39) |
-| 5 | Loading in an emulator: an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, loads the program through the monitor and checks what it prints. Milestone 4 done. | next |
+| 5 | Loading in an emulator: an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, loads the program through the monitor's `H` command (fixed in the ROM; see "Loading in an emulator"), calls it and checks what it prints. Milestone 4 done. | next |
 
 Estimates were about 550, 400, 450, 350 and 150 lines of non-test
 source (task 5's a developer tool, not in the build); a task that grows

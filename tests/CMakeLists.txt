@@ -473,7 +473,7 @@ set_tests_properties(ld69_unused_export_error PROPERTIES
 # five modules linked into a 32K EEPROM image, identical to lwlink's.
 set(MK2_TEST_DIR ${LINK_TEST_DIR}/mk2)
 foreach(f monitor.s acia.s stdio.s registers.s vectors.s acia.h.s ansi.h.s ascii.h.s cc.h.s
-        registers.h.s stdio.h.s msbasic.bin mk2.cfg mk2-srec.cfg mk2-ihex.cfg)
+        registers.h.s stdio.h.s msbasic.bin mk2.cfg mk2-srec.cfg mk2-ihex.cfg hello.s hello.cfg)
     configure_file(link/mk2/${f} ${MK2_TEST_DIR}/${f} COPYONLY)
 endforeach()
 add_test(NAME ld69_link_mk2
@@ -520,6 +520,17 @@ add_test(NAME ld69_link_mk2_map
             THEN ${CMAKE_COMMAND} -E cat mk2.map
     WORKING_DIRECTORY ${MK2_TEST_DIR})
 set_tests_properties(ld69_link_mk2_map PROPERTIES FIXTURES_REQUIRED mk2)
+# A program for the Mk2's RAM, as Intel HEX (tools/mk2emu runs it in an
+# emulator of the Mk2, with the ROM as ld69_link_mk2_ihex writes it).
+add_test(NAME ld69_link_mk2_hello
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+            ${CMAKE_COMMAND} -E rm -f hello.o hello.hex
+            THEN $<TARGET_FILE:ca69> hello.s
+            THEN $<TARGET_FILE:ld69> --config hello.cfg -o hello.hex hello.o
+            THEN ${CMAKE_COMMAND} -E compare_files hello.hex
+                 ${CMAKE_CURRENT_SOURCE_DIR}/link/mk2/hello.hex
+    WORKING_DIRECTORY ${MK2_TEST_DIR})
 
 # Nothing is written after an error: here, imports nothing exports.
 ld69_link_test(ld69_link_unresolved

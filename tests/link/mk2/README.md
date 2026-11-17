@@ -59,14 +59,33 @@ section VECTORS load 0xFFF0
 
 `rom.hex` was then made into the 32K EEPROM image from $8000 to $FFFF,
 with $FF where nothing is loaded (what `mk2.cfg` gives with `fill =
-yes, fillval = $FF`).
+yes, fillval = $FF`):
 
-One line of the original was changed for the reference build:
-`ldb INPUT_BUF_SIZE` in `monitor.s` (`ihex_load`) became
-`ldb <INPUT_BUF_SIZE`. In its object mode lwasm assumes no direct page,
-so it assembles a constant address below $100 as extended; ca69 assumes
-page 0 until a `.setdp`, and uses direct addressing (docs/PLAN.md,
-"`.setdp`"). With the size forced, the images are identical.
+```
+srec_cat rom.hex -intel -crop 0x8000 0x10000 -offset -0x8000 -fill 0xFF 0 0x8000 -o mk2.bin -binary
+```
+
+## Fixes to the original
+
+The monitor's `H` command (`ihex_load`, which loads Intel HEX) had never
+been used, and couldn't read a standard record. Two lines are fixed, in
+this port and in the original sources the reference image is built
+from (milestone 4, task 5); both keep their sizes, so no address moves:
+
+- `ldb INPUT_BUF_SIZE` became `ldb #INPUT_BUF_SIZE`: it loaded the byte
+  at $0050 as the buffer size, not the constant 80.
+- In `@read_byte`, `cmpb #2` / `beq` became `cmpb #2` / `bhs`. `hex2bin`
+  returns the number of hex digits in the whole run (which `address_arg`
+  relies on, to read odd-length addresses), so for a record, a run of
+  digits to its end, it was never exactly 2. A well-formed record's run
+  is always even, so `hex2bin` converts two digits at a time; an odd one
+  fails its checksum.
+
+(Before the first fix, the reference build also had to force the
+original's `ldb INPUT_BUF_SIZE` to `ldb <INPUT_BUF_SIZE`: in its object
+mode lwasm assumes no direct page and assembles a constant address
+below $100 as extended, where ca69 assumes page 0 until a `.setdp` and
+uses direct addressing; docs/PLAN.md, "`.setdp`".)
 
 ## S-records and Intel HEX
 
@@ -85,3 +104,11 @@ cmp back.bin mk2.bin
 
 (`srec_cat` warns that `mk2.srec` has no header record: like lwlink,
 `ld69` writes no `S0` record; see docs/PLAN.md, "Records".)
+
+## A program for the Mk2's RAM
+
+`hello.s` (linked by `hello.cfg` at $1000, as Intel HEX: `hello.hex`,
+checked by `ld69_link_mk2_hello`) prints a message through the ROM's
+`cputs`, at its address in `mk2.map`, and returns. `tools/mk2emu`
+runs the ROM as `ld69` writes it on an emulated Mk2, loads `hello.hex`
+through the monitor's `H` command and calls it; see its README.

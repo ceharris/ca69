@@ -156,6 +156,9 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
   `test_encoding` compares ca69 with the files listed in
   `CA69_ENCODING_FILES` (`tests/CMakeLists.txt`).
 - `tools/golden.py` — developer tool that generates/checks golden files.
+- `tools/mk2emu/` — developer tool: the SB 6809 Mk2 in usim, and
+  `check.py`, which runs `ld69`'s Mk2 ROM and a program on it (its
+  README says how to build it).
 
 ## Conventions
 
@@ -185,11 +188,13 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
 - lwtools 4.23 (`lwasm`/`lwlink`) may be present at `../lwtools-4.23`. Use it
   only as a reference and to regenerate golden test files; the build and the
   regular test suite must not depend on it.
-- usim (github.com/raybellis/usim, a 6809 emulator library) is
-  checked out at `../usim` once milestone 4, task 5 starts. It runs
-  the SB 6809 Mk2 machine in `tools/mk2emu/` to show linked output
-  loading and running. Like lwtools, it is a developer tool: the build
-  and the regular tests must not depend on it.
+- usim (github.com/raybellis/usim, a 6809 emulator library) may be
+  checked out at `../usim`. It runs the SB 6809 Mk2 machine in
+  `tools/mk2emu/` (`make -C tools/mk2emu`, then
+  `tools/mk2emu/check.py`) to show linked output loading and running.
+  Like lwtools, it is a developer tool: the build and the regular tests
+  must not depend on it. On the main workstation, the Command Line
+  Tools need the workaround in `tools/mk2emu/README.md` to build C++.
 - cc65 2.19 (`ca65`, `ld65`, `od65`) is installed in `/usr/local/bin` on
   the main workstation; it is the reference for ca65 syntax and behavior.
   Probe it with small files in the session scratchpad: `ca65 -l x.lst x.s`

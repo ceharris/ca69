@@ -10,3 +10,6 @@ __pycache__/
 
 # Datasheets and other reference documents (kept out of git; copied to each workstation separately)
 /reference/
+
+# tools/mk2emu (built with make -C tools/mk2emu)
+/tools/mk2emu/mk2emu
