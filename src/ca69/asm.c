@@ -160,8 +160,29 @@ void asm_init(Asm *a, const AsmOptions *opt)
     strpool_init(&a->pool);
     symtab_init(&a->syms, &a->pool);
     add_segment(a, strpool_intern(&a->pool, "CODE"), false, &SRCPOS_NONE);
+    a->dp.kind = opt->setdp ? DP_PAGE : DP_DEFAULT;
+    a->dp.page = opt->dp_page;
     if (opt->absolute)
         asm_org(a, opt->org);
+}
+
+void asm_setdp_page(Asm *a, uint8_t page)
+{
+    a->dp.kind = DP_PAGE;
+    a->dp.page = page;
+    a->dp.seg = 0;
+}
+
+void asm_setdp_segment(Asm *a, StrId seg, const SrcPos *pos)
+{
+    a->dp.kind = DP_SEGMENT;
+    a->dp.page = 0;
+    a->dp.seg = seg;
+    a->setdp_segs = xgrow(a->setdp_segs, &a->setdp_segs_cap, a->nsetdp_segs + 1,
+                          sizeof *a->setdp_segs);
+    a->setdp_segs[a->nsetdp_segs].seg = seg;
+    a->setdp_segs[a->nsetdp_segs].pos = *pos;
+    a->nsetdp_segs++;
 }
 
 void asm_free(Asm *a)
@@ -184,6 +205,7 @@ void asm_free(Asm *a)
     for (size_t i = 0; i < a->nasserts; i++)
         expr_free(a->asserts[i].expr);
     free(a->asserts);
+    free(a->setdp_segs);
     free(a->conds);
     macro_free_all(a);
     input_free(&a->input);
@@ -487,18 +509,27 @@ int32_t asm_wrapped_offset(int32_t target, uint32_t base)
     return d > 0x7FFF ? (int32_t)d - 0x10000 : (int32_t)d;
 }
 
-/* Whether a value is an address in the assumed direct page. */
-static bool in_direct_page(const Asm *a, int32_t v)
+/*
+ * Whether a value is an address in the direct page `dp` assumes; never,
+ * under `.setdp "SEG"`, whose page isn't known.
+ */
+static bool in_direct_page(const AsmDp *dp, int32_t v)
 {
-    return v >= -32768 && v <= 0xFFFF && (((uint32_t)v >> 8) & 0xFF) == a->opt.dp_page;
+    return dp->kind != DP_SEGMENT && v >= -32768 && v <= 0xFFFF &&
+           (((uint32_t)v >> 8) & 0xFF) == dp->page;
+}
+
+static bool is_direct(OperandSize size)
+{
+    return size == OSIZE_DIRECT || size == OSIZE_DIRECT_PAGE;
 }
 
 /*
  * Check `value` against an operand size and store it at `offset` in
- * `code`; `base` is the address after the operand. Reports and returns false if it
- * doesn't fit.
+ * `code`; `base` is the address after the operand, and `dp` the direct
+ * page assumed there. Reports and returns false if it doesn't fit.
  */
-static bool store_operand(const Asm *a, uint8_t *code, OperandSize size, int32_t value,
+static bool store_operand(const AsmDp *dp, uint8_t *code, OperandSize size, int32_t value,
                           size_t offset, uint32_t base, const SrcPos *pos)
 {
     switch (size) {
@@ -561,15 +592,50 @@ static bool store_operand(const Asm *a, uint8_t *code, OperandSize size, int32_t
             code[offset + 1] = (uint8_t)(value & 0xFF);
             return true;
         }
-        if ((a->opt.setdp || size == OSIZE_DIRECT_PAGE) && !in_direct_page(a, value)) {
+        /*
+         * Under `.setdp page`, and for instructions that only have direct
+         * addressing, the address must be in the page; under `.setdp
+         * "SEG"` the linker checks it (page_assert).
+         */
+        bool check = dp->kind == DP_PAGE || (dp->kind == DP_DEFAULT && size == OSIZE_DIRECT_PAGE);
+        if (check && !in_direct_page(dp, value)) {
             diag_error(pos, "address $%04lX is not in the direct page ($%02X00-$%02XFF)",
-                       (unsigned long)(value & 0xFFFF), a->opt.dp_page, a->opt.dp_page);
+                       (unsigned long)(value & 0xFFFF), dp->page, dp->page);
             return false;
         }
         code[offset] = (uint8_t)(value & 0xFF);
         return true;
     }
     return false;
+}
+
+/*
+ * Add a page assertion for the linker: the direct operand `e` (given
+ * away) must be in the page `dp` assumes.
+ */
+static void page_assert(Asm *a, const AsmDp *dp, Expr *e, const SrcPos *pos)
+{
+    a->asserts = xgrow(a->asserts, &a->asserts_cap, a->nasserts + 1, sizeof *a->asserts);
+    AsmAssert *as = &a->asserts[a->nasserts++];
+    memset(as, 0, sizeof *as);
+    as->expr = e;
+    as->pos = *pos;
+    as->page_check = true;
+    as->has_seg = dp->kind == DP_SEGMENT;
+    as->seg = dp->seg;
+    as->page = dp->page;
+}
+
+/*
+ * Store a value known while assembling; under `.setdp "SEG"`, a direct
+ * operand's page is left for the linker to check.
+ */
+static void store_known(Asm *a, const AsmDp *dp, uint8_t *code, OperandSize size, int32_t value,
+                        size_t offset, uint32_t base, const SrcPos *pos)
+{
+    if (store_operand(dp, code, size, value, offset, base, pos) && is_direct(size) &&
+        dp->kind == DP_SEGMENT)
+        page_assert(a, dp, expr_const(*pos, value), pos);
 }
 
 void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos)
@@ -599,10 +665,11 @@ void asm_emit_operand(Asm *a, OperandSize size, Expr *e, const SrcPos *pos)
         f->offset = offset;
         f->expr = e;
         f->pos = *pos;
+        f->dp = a->dp;
         return;
     }
     if (st == EVAL_OK)
-        store_operand(a, sg->code, size, value, offset, sg->pc, pos);
+        store_known(a, &a->dp, sg->code, size, value, offset, sg->pc, pos);
     expr_free(e);
 }
 
@@ -620,10 +687,14 @@ static void resolve_fixups(Asm *a, unsigned errors_before)
             EvalStatus st = eval_operand(a, f->absolute ? 0 : sg->base, f->size, f->expr, true,
                                          &value);
             uint32_t base = f->addr + (uint32_t)operand_bytes(f->size);
-            if (st == EVAL_OK)
-                store_operand(a, sg->code, f->size, value, f->offset, base, &f->pos);
-            else if (st == EVAL_LINK)
+            if (st == EVAL_OK) {
+                store_known(a, &f->dp, sg->code, f->size, value, f->offset, base, &f->pos);
+            } else if (st == EVAL_LINK) {
                 f->link = true;
+                /* Under an explicit .setdp, the linker checks the page. */
+                if (is_direct(f->size) && f->dp.kind != DP_DEFAULT)
+                    page_assert(a, &f->dp, expr_copy(f->expr), &f->pos);
+            }
             else if (st == EVAL_UNKNOWN && diag_error_count() == errors_before)
                 diag_error(&f->pos, "operand value can't be determined"); /* shouldn't happen */
         }
@@ -653,6 +724,10 @@ static void check_asserts(Asm *a)
 {
     for (size_t i = 0; i < a->nasserts; i++) {
         AsmAssert *as = &a->asserts[i];
+        if (as->page_check) {
+            as->link = true;
+            continue;
+        }
         int32_t value;
         EvalStatus st = eval(a, as->expr, true, &value);
         if (st == EVAL_ERROR)
@@ -669,6 +744,42 @@ static void check_asserts(Asm *a)
             diag_warning(&as->pos, "%s", msg);
         else
             diag_error(&as->pos, "%s", msg);
+    }
+}
+
+static bool pos_before(const SrcPos *x, const SrcPos *y)
+{
+    if (x->file != y->file)
+        return x->file < y->file;
+    return x->line != y->line ? x->line < y->line : x->col < y->col;
+}
+
+/*
+ * Put the assertions in order of position (file, line, column), since
+ * page assertions for operands known only after layout are added then.
+ * They are nearly in order already, so a stable insertion sort is quick.
+ */
+static void sort_asserts(Asm *a)
+{
+    for (size_t i = 1; i < a->nasserts; i++) {
+        AsmAssert as = a->asserts[i];
+        size_t j = i;
+        for (; j > 0 && pos_before(&as.pos, &a->asserts[j - 1].pos); j--)
+            a->asserts[j] = a->asserts[j - 1];
+        a->asserts[j] = as;
+    }
+}
+
+/* A segment that `.setdp "SEG"` names must be direct, if this source has it. */
+static void check_setdp_segments(Asm *a)
+{
+    for (size_t i = 0; i < a->nsetdp_segs; i++) {
+        const AsmSetdpSeg *d = &a->setdp_segs[i];
+        for (size_t j = 0; j < a->nsegs; j++) {
+            if (a->segs[j].name == d->seg && !a->segs[j].direct)
+                diag_error(&d->pos, "'.setdp' names segment '%s', which isn't direct",
+                           strpool_str(&a->pool, d->seg));
+        }
     }
 }
 
@@ -730,7 +841,7 @@ static EvalStatus eval_sizable(Asm *a, uint32_t base, const Sizable *s, int32_t 
 }
 
 /* Whether form `f` of an instruction at `addr` can hold the value `v`. */
-static bool form_fits(const Asm *a, const Sizable *s, const AsmForm *f, int32_t v, uint32_t addr)
+static bool form_fits(const Sizable *s, const AsmForm *f, int32_t v, uint32_t addr)
 {
     switch (f->size) {
     case OSIZE_NONE:
@@ -740,7 +851,7 @@ static bool form_fits(const Asm *a, const Sizable *s, const AsmForm *f, int32_t 
     case OSIZE_SBYTE:
         return v >= -128 && v <= 127;
     case OSIZE_DIRECT:
-        return in_direct_page(a, v);
+        return in_direct_page(&s->dp, v);
     case OSIZE_REL8: {
         if (v < -32768 || v > 0xFFFF)
             return false;
@@ -756,12 +867,11 @@ static bool form_fits(const Asm *a, const Sizable *s, const AsmForm *f, int32_t 
  * The form to use: the first at least `min_len` bytes long that holds the
  * value `*v` (any such form if the value isn't known), or the largest.
  */
-static int choose_form(const Asm *a, const Sizable *s, const int32_t *v, uint32_t addr,
-                       size_t min_len)
+static int choose_form(const Sizable *s, const int32_t *v, uint32_t addr, size_t min_len)
 {
     for (int i = 0; i < s->nforms; i++) {
         const AsmForm *f = &s->forms[i];
-        if (form_len(s, f) >= min_len && (!v || form_fits(a, s, f, *v, addr)))
+        if (form_len(s, f) >= min_len && (!v || form_fits(s, f, *v, addr)))
             return i;
     }
     return s->nforms - 1;
@@ -794,6 +904,7 @@ void asm_emit_sizable(Asm *a, const AsmForm *forms, int nforms, Expr *imm,
         s.imm_pos = *imm_pos;
     s.expr = e;
     s.pos = *pos;
+    s.dp = a->dp;
 
     /*
      * A value known only at link time needs the largest form, whatever it
@@ -808,7 +919,7 @@ void asm_emit_sizable(Asm *a, const AsmForm *forms, int nforms, Expr *imm,
         return;
     }
     if (st == EVAL_OK && (!relative || addresses_known(a))) {
-        emit_form(a, &s, choose_form(a, &s, &v, sg->pc, 0));
+        emit_form(a, &s, choose_form(&s, &v, sg->pc, 0));
         return;
     }
     size_t i = add_frag(sg, FRAG_SIZABLE, form_len(&s, &s.forms[0]));
@@ -894,7 +1005,7 @@ static bool relax(Asm *a, const AsmSegment *sg, Frag *f)
     if (st != EVAL_OK && st != EVAL_LINK)
         return false; /* reported later */
     int form = st == EVAL_LINK ? link_form(a, &f->sz)
-                               : choose_form(a, &f->sz, &v, f->addr, f->len);
+                               : choose_form(&f->sz, &v, f->addr, f->len);
     size_t len = form_len(&f->sz, &f->sz.forms[form]);
     if (len <= f->len)
         return false;
@@ -981,7 +1092,8 @@ static void place_segment(Asm *a, size_t seg)
         }
         int32_t v;
         bool known = eval_sizable(a, frag_base(sg, f), &f->sz, &v) == EVAL_OK;
-        int form = choose_form(a, &f->sz, known ? &v : NULL, f->addr, f->len);
+        int form = choose_form(&f->sz, known ? &v : NULL, f->addr, f->len);
+        a->dp = f->sz.dp; /* as where it was written */
         emit_form(a, &f->sz, form);
     }
 
@@ -1290,5 +1402,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     place_code(a);
     resolve_fixups(a, errors_before);
     check_asserts(a);
+    check_setdp_segments(a);
+    sort_asserts(a);
     return diag_error_count() == errors_before;
 }

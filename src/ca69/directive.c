@@ -497,6 +497,38 @@ static bool dir_feature(Asm *a)
     }
 }
 
+/* ---- The direct page ---- */
+
+/*
+ * .setdp page (0 to 255, a constant known here) or .setdp "SEG" (a
+ * segment, whose page the linker knows)
+ */
+static bool dir_setdp(Asm *a)
+{
+    const Token *t = asm_cur(a);
+    if (t->kind == TOK_STRING) {
+        const char *seg = strpool_str(&a->pool, t->str);
+        if (!valid_segment_name(seg)) {
+            diag_error(&t->pos, "'%s' is not a valid segment name", seg);
+            return false;
+        }
+        asm_setdp_segment(a, t->str, &t->pos);
+        asm_advance(a);
+        return true;
+    }
+    SrcPos pos = t->pos;
+    int32_t page;
+    if (!asm_constant(a, "the direct page", &page))
+        return false;
+    if (page < 0 || page > 255) {
+        diag_error(&pos, "direct page %ld isn't from 0 to 255 (a page number: $20 for "
+                   "$2000-$20FF)", (long)page);
+        return false;
+    }
+    asm_setdp_page(a, (uint8_t)page);
+    return true;
+}
+
 /* ---- Messages ---- */
 
 /* The message of .error, .warning or .out (a string); NULL after an error. */
@@ -662,6 +694,7 @@ static const struct {
     { ".res", dir_res },
     { ".segment", dir_segment },
     { ".setcpu", dir_setcpu },
+    { ".setdp", dir_setdp },
     { ".warning", dir_warning },
     { ".word", dir_word },
 };

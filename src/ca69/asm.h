@@ -75,6 +75,27 @@ typedef struct AsmOptions {
     size_t ndefines;
 } AsmOptions;
 
+/*
+ * What the assembler assumes DP holds (`.setdp`; see docs/PLAN.md). Each
+ * operand that may use direct addressing keeps the assumption in effect
+ * where it was written.
+ */
+typedef enum DpKind {
+    DP_DEFAULT,  /* no `.setdp`: page `page` (0 unless AsmOptions says
+                    otherwise) decides direct addressing of constant
+                    addresses, and nothing is checked at link time */
+    DP_PAGE,     /* `.setdp page`: constant addresses are checked against
+                    `page`; link-time direct references get page assertions */
+    DP_SEGMENT   /* `.setdp "SEG"`: the page of segment `seg`, known only
+                    when linking; every direct operand gets a page assertion */
+} DpKind;
+
+typedef struct AsmDp {
+    DpKind kind;
+    uint8_t page;  /* DP_DEFAULT, DP_PAGE */
+    StrId seg;     /* DP_SEGMENT */
+} AsmDp;
+
 /* 6809, relocatable CODE, direct page 0 assumed (no .setdp), lwasm-style < and >. */
 void asm_default_options(AsmOptions *opt);
 
@@ -121,6 +142,7 @@ typedef struct Fixup {
     size_t offset; /* into the segment's code */
     Expr *expr;    /* owned */
     SrcPos pos;    /* start of the operand expression */
+    AsmDp dp;      /* where it was written */
     bool absolute; /* after asm_assemble: in an `.org` region */
     uint32_t addr; /* after asm_assemble: the address of its first byte
                       (outside an `.org` region, its offset) */
@@ -147,6 +169,7 @@ typedef struct Sizable {
     SrcPos imm_pos;
     Expr *expr;      /* the operand that decides the form; owned */
     SrcPos pos;
+    AsmDp dp;        /* where it was written */
 } Sizable;
 
 typedef enum FragKind {
@@ -240,6 +263,10 @@ typedef struct AsmCond {
  * An `.assert`. `error` and `warning` are checked when the source has
  * been assembled, if the value is a constant then; the rest (and `lderror`
  * and `ldwarning`, always) are left for the linker (`link`).
+ *
+ * Or, with `page_check`, a page assertion from `.setdp`: the linker
+ * checks that the address `expr` is in the page `page`, or with
+ * `has_seg`, the page segment `seg` starts in. It is an error if not.
  */
 typedef struct AsmAssert {
     Expr *expr;          /* owned */
@@ -249,7 +276,17 @@ typedef struct AsmAssert {
     StrId message;       /* 0 for none */
     bool has_message;
     bool link;           /* after asm_assemble: left for the linker */
+    bool page_check;
+    bool has_seg;
+    StrId seg;
+    uint8_t page;
 } AsmAssert;
+
+/* A `.setdp "SEG"`, whose segment must be direct if this source has it. */
+typedef struct AsmSetdpSeg {
+    StrId seg;
+    SrcPos pos;          /* of the segment name */
+} AsmSetdpSeg;
 
 /* A macro (macro.h). */
 typedef struct AsmMacro {
@@ -295,6 +332,10 @@ typedef struct Asm {
     AsmAssert *asserts;
     size_t nasserts;
     size_t asserts_cap;
+    AsmDp dp;         /* the current `.setdp` assumption */
+    AsmSetdpSeg *setdp_segs;
+    size_t nsetdp_segs;
+    size_t setdp_segs_cap;
     AsmCond *conds;   /* open conditionals, innermost last */
     size_t nconds;
     size_t conds_cap;
@@ -377,6 +418,15 @@ void asm_align(Asm *a, uint32_t align, int fill, const SrcPos *pos);
  */
 void asm_add_assert(Asm *a, Expr *expr, const SrcPos *pos, bool warning, bool link_only,
                     bool has_message, StrId message);
+
+/* `.setdp page`: assume DP holds `page` from here on. */
+void asm_setdp_page(Asm *a, uint8_t page);
+
+/*
+ * `.setdp "SEG"`: assume DP holds the page of segment `seg` from here on;
+ * `pos` is where the name is, for an error if the segment isn't direct.
+ */
+void asm_setdp_segment(Asm *a, StrId seg, const SrcPos *pos);
 
 /* ---- For the instruction encoder (insn.c) ---- */
 

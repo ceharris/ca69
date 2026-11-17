@@ -1545,6 +1545,52 @@ static void test_messages(void)
     CHECK_ASM(".out", "error: expected message (a string)");
 }
 
+/* The .setdp directive. */
+static void test_setdp_directive(void)
+{
+    /* Without .setdp, page 0 is assumed, and forcing keeps the low byte. */
+    CHECK_ASM("lda $12\nlda $2012\nlda <$2012", "96 12 b6 20 12 96 12");
+    CHECK_ASM(".setdp $20\nlda $2012\nlda $12\nlda <$2034\nlda >$2012",
+              "96 12 b6 00 12 96 34 b6 20 12");
+    CHECK_ASM(".setdp $20\nlda <$1234",
+              "error: address $1234 is not in the direct page ($2000-$20FF)");
+    CHECK_ASM("lda $12\n.setdp $20\nlda $12\n.setdp 0\nlda $12", "96 12 b6 00 12 96 12");
+    /* An instruction keeps the page in effect where it is, whenever its
+       operand becomes known. */
+    CHECK_ASM(".setdp $20\nlda v\n.setdp 0\nv = $2005", "96 05");
+    CHECK_ASM("lda v\n.setdp $20\nv = $2005", "b6 20 05");
+    CHECK_ASM(".setdp $20\nlda <v\n.setdp 0\nv = $2005", "96 05");
+    CHECK_ASM("lda <v\n.setdp $20\nv = $2005", "96 05");
+    CHECK_ASM(".setdp $20\nlda <v\n.setdp 0\nv = $0005",
+              "error: address $0005 is not in the direct page ($2000-$20FF)");
+    /* Bit operations have only direct addressing; unforced, the address
+       must be in the page. */
+    AsmOptions opt = cpu6309();
+    CHECK_ASM_OPT(".setdp $20\nband a,1,2,$2010", &opt, "11 30 4a 10");
+    CHECK_ASM_OPT(".setdp $20\nband a,1,2,$10", &opt,
+                  "error: address $0010 is not in the direct page ($2000-$20FF)");
+    CHECK_ASM_OPT("band a,1,2,$2010", &opt,
+                  "error: address $2010 is not in the direct page ($0000-$00FF)");
+    /* With a segment, the page isn't known: absolute addresses are direct
+       only when forced, and the linker checks them. */
+    CHECK_ASM(".setdp \"DPVARS\"\nlda $12\nlda <$2012", "b6 00 12 96 12");
+    CHECK_ASM_OPT(".setdp \"DPVARS\"\nband a,1,2,$2010", &opt, "11 30 4a 10");
+    CHECK_ASM(".setdp \"DPVARS\"\n.segment \"DPVARS\": direct\nv: .res 1", " | DPVARS: --");
+    CHECK_ASM(".segment \"DPVARS\"\n.setdp \"DPVARS\"",
+              "error: '.setdp' names segment 'DPVARS', which isn't direct");
+    CHECK_INT_EQ(first_error_pos.line, 2);
+    CHECK_INT_EQ(first_error_pos.col, 8);
+    CHECK_ASM(".setdp \"DPVARS\"\n.segment \"DPVARS\"",
+              "error: '.setdp' names segment 'DPVARS', which isn't direct");
+    /* Errors. */
+    CHECK_ASM(".setdp $2000", "error: direct page 8192 isn't from 0 to 255 (a page number: $20 "
+                              "for $2000-$20FF)");
+    CHECK_ASM(".setdp -1", "error: direct page -1 isn't from 0 to 255");
+    CHECK_ASM(".setdp p\np = 2", "error: the direct page must be a constant known at this point");
+    CHECK_ASM(".setdp \"1x\"", "error: '1x' is not a valid segment name");
+    CHECK_ASM(".setdp", "error: expected expression");
+}
+
 /*
  * .assert: error and warning are checked once the source is read, if the
  * value is a constant then; the rest go to the linker.
@@ -1680,6 +1726,7 @@ int main(void)
     RUN_TEST(test_direct_and_extended);
     RUN_TEST(test_size_prefixes);
     RUN_TEST(test_setdp);
+    RUN_TEST(test_setdp_directive);
     RUN_TEST(test_byte_mode);
     RUN_TEST(test_labels_and_constants);
     RUN_TEST(test_forward_references);
