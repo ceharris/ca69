@@ -122,7 +122,13 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
 - `tests/link/` — sources, configs and expected images for link tests
   (`ld69_link_test` in `tests/CMakeLists.txt`). Pass ld69 `--config`,
   not `-C`, in these tests: cmake takes `-C` as its own option even after
-  `-P`.
+  `-P`. ca69's `-D` has the same problem and no long form, so a test
+  that needs a symbol defined assembles a small wrapper source that
+  defines it and `.include`s the real one (`direct-checks-abs.s`).
+  Tests that check ld69's messages assemble in a fixture
+  (`FIXTURES_SETUP`) and match stderr with `PASS_REGULAR_EXPRESSION`.
+  `tests/link/mk2/` is the SB 6809 Mk2 ROM, ported from lwasm; its
+  README says how its expected image was built.
 - `tests/golden/` — golden instruction-encoding files; format in its README.
   `test_encoding` compares ca69 with the files listed in
   `CA69_ENCODING_FILES` (`tests/CMakeLists.txt`).

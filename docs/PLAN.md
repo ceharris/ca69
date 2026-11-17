@@ -1213,13 +1213,13 @@ to load and run.
 | 0 | Skeleton: CMake project, common library, diagnostics, test harness, golden-file generator | `ctest` runs a trivial test (**done**) |
 | 1 | Scanner, expressions, full 6809/6309 instruction encoder (split into tasks; see "Current status") | Golden tests pass for every opcode and addressing mode; all ca69/lwasm disagreements resolved against the datasheets; high-risk areas reviewed by hand (**done**) |
 | 2 | Relocatable segments, `.segment`, `.import`/`.export`; object format, `od69`, minimal `ld69` (config parsing, raw binary output) | Two modules assemble, link, and produce a correct image (**done**) |
-| 3 | Core ca65 features: segment attributes and direct segments, `.importdp`/`.exportdp`/`.globaldp`/`.global`, `.org`, data directives, `.include`/`.incbin`, `.setcpu`, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, `.setdp`, `.assert`; `bss` segments in `ld69` | Real programs build |
+| 3 | Core ca65 features: segment attributes and direct segments, `.importdp`/`.exportdp`/`.globaldp`/`.global`, `.org`, data directives, `.include`/`.incbin`, `.setcpu`, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, `.setdp`, `.assert`; `bss` segments in `ld69` | Real programs build (**done**) |
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator |
 | 5 | Later: `ar69` and library search; `.proc`/`.scope`, `.struct`/`.union`, `.enum`, `.repeat`, `.define`, `.charmap`, string functions; `ld69` `run` and `SYMBOLS`; debug info | — |
 
 ## Current status
 
-*Updated 2026-11-17 (task 11 merged). Update this section whenever a PR merges.*
+*Updated 2026-11-17 (milestone 3 done). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -1250,7 +1250,7 @@ and "Command lines"):
 | 6 | Linking without imports: load objects, concatenate same-named segments, place them in memory areas, apply fixups with range checks (errors at the source position recorded in the object), write raw binary files. | merged (#17) |
 | 7 | Imports and exports: symbol resolution, unresolved and duplicate-export errors, `define = yes` symbols (`__NAME_LOAD__`, `__NAME_SIZE__`); end-to-end two-module tests comparing images byte for byte. Milestone 2 done. | merged (#18) |
 
-**Milestone 3 — in progress.** Planned in #19 as these tasks
+**Milestone 3 — done.** Planned in #19 as these tasks
 (decisions under "Milestone 3 directives", "Direct page segments",
 "`.setdp`", "Object file format", "Linker" and "Testing"):
 
@@ -1267,7 +1267,7 @@ and "Command lines"):
 | 9 | Address sizes in `ld69`: the one-page rule for direct segments, consistent address sizes across objects, direct imports of absolute exports. | merged (#28) |
 | 10 | Assertions: an assertions section in object files (`OBJECT.md`, `objfile`, `od69`); `.assert`; `ld69` checks assertions after placement. | merged (#29) |
 | 11 | `.setdp`: both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references (kind 2 in the assertions section; `ld69` checks them). | merged (#30) |
-| 12 | The end-to-end Mk2 ROM test: the ROM ported to ca65 syntax in `tests/link/`, its image compared with lwlink's build of the original. Milestone 3 done. | next |
+| 12 | The end-to-end Mk2 ROM test: the ROM ported to ca65 syntax in `tests/link/`, its image compared with lwlink's build of the original. Milestone 3 done. | merged (#31) |
 
 Task 2 needs 1 (they share the data-directive code). Task 6 needs 4
 (an expansion is an input source) and 5 (`.ifblank`, and skipping
@@ -1282,19 +1282,34 @@ ROM source; without MS BASIC, which isn't ported, it is about 1,100.)
 
 Notes for resuming:
 
-- Task 12 starts from "Testing" (the Mk2 ROM paragraph). The ROM is in
-  `../mk2/rom`: `monitor.s`, `acia.s`, `stdio.s`, `registers.s` and
-  `vectors.s` with their `*.h.s` includes, about 1,100 lines in lwasm
-  syntax, built by its `Makefile` with `lwasm --obj` and `lwlink -s
-  sbmk2.cfg` (Intel HEX). `msbasic.s` (about 5,400 lines) is the BASIC
-  that `monitor.s` includes as `msbasic.bin`; it isn't ported, and the
-  test uses a small stand-in binary in both builds. The reference image
-  comes from building the original with the stand-in (lwlink's raw
-  output, or the HEX file converted); where lwasm sizes a forward
-  reference differently from ca69's relaxation, force the size in the
-  lwasm sources, as "Testing" says. Anything the port needs that ca69
-  or ld69 lacks is a finding for the user, not a reason to change the
-  ROM's code.
+- Milestone 4 starts with its plan, not code: a PR titled "Plan:
+  milestone 4 task breakdown (draft for review)" that changes only
+  `docs/PLAN.md` (and `CLAUDE.md` if conventions change), as #11 and #19
+  did for milestones 2 and 3. It gives the scope, the tasks (each a PR
+  of a few hundred lines of non-test source; split past about 700),
+  their dependencies, and numbered design questions (Q1, Q2, ...), each
+  with a recommendation. The user answers in review; the answers are
+  recorded in the plan before task 1 starts.
+- Milestone 4's scope (the milestones table, "Linker (`ld69`)",
+  "Listings and debug information", "Command lines"): a `ca69` listing
+  (source, addresses, bytes, macro expansions); S-record and Intel HEX
+  output from `ld69`; a map file (`-m`) and a label file (`-Ln`). Done
+  when output loads on hardware or in an emulator, so the plan should
+  say how that is shown (the Mk2 ROM in `tests/link/mk2/` is a
+  candidate).
+- Check ca65 2.19 and ld65 2.19 before drafting: `ca65 -l` (listing
+  layout, macro expansions, `.list`/`.listbytes`), `ld65 -m` (map
+  file sections), `ld65 -Ln` (VICE labels), and ld65's `FILES` section
+  (`format = bin`, ...). ld65 has no S-record or Intel HEX output, so
+  their config syntax and contents are ld69's own (lwlink's `-f srec`
+  and `-f ihex` show one answer, and the Mk2 ROM's `sbmk2.hex` is a
+  real example).
+- Facts already in the plan that bear on it: map and label files need
+  every export's value (now only computed when used; "How symbols are
+  resolved"), and local labels need a new object section ("Symbols and
+  other contents"); S-record and Intel HEX files may leave out
+  uninitialized bytes ("Uninitialized space and `bss`"); the open
+  questions below (label-file formats, `--bin-include-dir`).
 - `ca69 file` assembles relocatable code and writes `file.o` (or `-o
   name`); `od69 file.o` prints it. `--dump-code` shows each statement's
   segment, address (an offset outside `.org`) and bytes instead, with
@@ -1309,7 +1324,8 @@ Notes for resuming:
   7). Direct segments, `.importdp`/`.exportdp`/`.globaldp`/`.global`
   and address sizes in objects work in `ca69` (task 8); `ld69` checks
   them (task 9). `.assert` (task 10) and `.setdp` (task 11) work, with
-  assertions and page assertions checked by `ld69`. `AsmOptions.setdp`
+  assertions and page assertions checked by `ld69`, and the Mk2 ROM
+  builds to an image identical to lwlink's (task 12, `tests/link/mk2/`). `AsmOptions.setdp`
   and `dp_page` give the `.setdp` in effect at the start; the golden
   tests and most unit tests use absolute code (an implicit `.org`), set
   from `@cpu`, `@org` and `@setdp`.
@@ -1329,7 +1345,7 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Next: milestone 3, task 12** (the Mk2 ROM test).
+**Next: plan milestone 4** (a task breakdown for review; see the notes above).
 
 ## Open questions
 
