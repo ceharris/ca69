@@ -51,27 +51,37 @@ jobs:
       - name: Test
         run: ctest --test-dir build --build-config Debug --output-on-failure
 
-  # Only when started by hand (see the top of this file).
-  other:
-    name: ${{ matrix.name }}
+  # These two run only when started by hand (see the top of this file).
+  # They are separate jobs, not a matrix, so that their names show when
+  # they are skipped.
+  macos:
+    name: macOS Clang
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS Clang
-            os: macos-latest
-            cc: clang
-          - name: Windows MSVC
-            os: windows-latest
-            cc: cl
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
 
       - name: Configure
         env:
-          CC: ${{ matrix.cc }}
+          CC: clang
+        run: cmake -S . -B build -DCA69_WERROR=ON
+
+      - name: Build
+        run: cmake --build build --config Debug --parallel
+
+      - name: Test
+        run: ctest --test-dir build --build-config Debug --output-on-failure
+
+  windows:
+    name: Windows MSVC
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        env:
+          CC: cl
         run: cmake -S . -B build -DCA69_WERROR=ON
 
       - name: Build
