@@ -92,14 +92,12 @@ static bool condition(Asm *a, CondKind kind, bool *result)
     }
     case COND_IFDEF:
     case COND_IFNDEF: {
-        const Token *t = asm_cur(a);
-        if (t->kind != TOK_IDENT && t->kind != TOK_LOCAL_IDENT) {
-            asm_expected(a, "symbol name");
+        SrcPos pos = asm_cur(a)->pos;
+        SymRefSyntax ref;
+        if (!expr_parse_name(&a->ep, &ref))
             return false;
-        }
-        bool def = asm_defined(a, t->str, t->kind == TOK_LOCAL_IDENT);
+        bool def = asm_defined(a, &ref, &pos);
         *result = kind == COND_IFDEF ? def : !def;
-        asm_advance(a);
         break;
     }
     case COND_IFCONST:

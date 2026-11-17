@@ -61,32 +61,45 @@ static Expr *symbol_node(ExprParser *p, const SymRefSyntax *ref, SrcPos pos)
     return expr_symbol(pos, sym);
 }
 
-/* name, scope::name, ::name (the current token is TOK_IDENT or TOK_DCOLON) */
-static Expr *parse_name(ExprParser *p)
+bool expr_parse_name(ExprParser *p, SymRefSyntax *ref)
 {
-    SymRefSyntax ref = { 0 };
-    ref.kind = SYMREF_NAME;
-    SrcPos pos = cur(p)->pos;
-
+    memset(ref, 0, sizeof *ref);
+    if (cur(p)->kind == TOK_LOCAL_IDENT) {
+        ref->kind = SYMREF_CHEAP_LOCAL;
+        ref->nparts = 1;
+        ref->parts[0] = cur(p)->str;
+        advance(p);
+        return true;
+    }
+    ref->kind = SYMREF_NAME;
     if (cur(p)->kind == TOK_DCOLON) {
-        ref.rooted = true;
+        ref->rooted = true;
         advance(p);
     }
     for (;;) {
         if (cur(p)->kind != TOK_IDENT) {
-            expected(p, "identifier");
-            return NULL;
+            expected(p, ref->nparts || ref->rooted ? "identifier" : "symbol name");
+            return false;
         }
-        if (ref.nparts == SYMREF_MAX_PARTS) {
+        if (ref->nparts == SYMREF_MAX_PARTS) {
             diag_error(&cur(p)->pos, "too many scope levels in symbol name");
-            return NULL;
+            return false;
         }
-        ref.parts[ref.nparts++] = cur(p)->str;
+        ref->parts[ref->nparts++] = cur(p)->str;
         advance(p);
         if (cur(p)->kind != TOK_DCOLON)
-            break;
+            return true;
         advance(p);
     }
+}
+
+/* name, scope::name, ::name (the current token is TOK_IDENT or TOK_DCOLON) */
+static Expr *parse_name(ExprParser *p)
+{
+    SymRefSyntax ref;
+    SrcPos pos = cur(p)->pos;
+    if (!expr_parse_name(p, &ref))
+        return NULL;
     return symbol_node(p, &ref, pos);
 }
 
@@ -146,23 +159,32 @@ static Expr *parse_defined(ExprParser *p, SrcPos pos)
 {
     if (!expect(p, TOK_LPAREN))
         return NULL;
-    const Token *t = cur(p);
-    if (t->kind != TOK_IDENT && t->kind != TOK_LOCAL_IDENT) {
-        expected(p, "symbol name");
-        return NULL;
-    }
-    SymRefSyntax ref = { 0 };
-    ref.kind = t->kind == TOK_IDENT ? SYMREF_NAME : SYMREF_CHEAP_LOCAL;
-    ref.nparts = 1;
-    ref.parts[0] = t->str;
-    advance(p);
-    if (!expect(p, TOK_RPAREN))
+    SrcPos at = cur(p)->pos;
+    SymRefSyntax ref;
+    if (!expr_parse_name(p, &ref) || !expect(p, TOK_RPAREN))
         return NULL;
     if (!p->is_defined) {
         diag_error(&pos, "symbols are not allowed here");
         return NULL;
     }
-    return expr_const(pos, p->is_defined(p->ctx, &ref) ? 1 : 0);
+    return expr_const(pos, p->is_defined(p->ctx, &ref, &at) ? 1 : 0);
+}
+
+/* .sizeof(scope): the scope's size, a hidden constant. */
+static Expr *parse_sizeof(ExprParser *p, SrcPos pos)
+{
+    if (!expect(p, TOK_LPAREN))
+        return NULL;
+    SrcPos at = cur(p)->pos;
+    SymRefSyntax ref;
+    if (!expr_parse_name(p, &ref) || !expect(p, TOK_RPAREN))
+        return NULL;
+    if (!p->size_of) {
+        diag_error(&pos, "symbols are not allowed here");
+        return NULL;
+    }
+    uint32_t sym = p->size_of(p->ctx, &ref, &at);
+    return sym ? expr_symbol(pos, sym) : NULL;
 }
 
 /* .const(expr): a constant 0 or 1. */
@@ -230,6 +252,10 @@ static Expr *parse_function(ExprParser *p)
     if (ieq(name, ".defined") || ieq(name, ".def")) {
         advance(p);
         return parse_defined(p, pos);
+    }
+    if (ieq(name, ".sizeof")) {
+        advance(p);
+        return parse_sizeof(p, pos);
     }
     if (ieq(name, ".const")) {
         advance(p);

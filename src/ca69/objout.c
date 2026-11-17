@@ -45,6 +45,14 @@ static Expr *base_leaf(Builder *b, uint32_t handle, SrcPos pos)
     Asm *a = b->a;
     if (symtab_get(&a->syms, handle)->kind == SYM_IMPORT) {
         if (b->import_of[handle] == 0) {
+            /* Imports are by name: the same name imported in two scopes is one. */
+            StrId name = symtab_get(&a->syms, handle)->name;
+            for (size_t i = 0; i < b->nimports && b->import_of[handle] == 0; i++) {
+                if (symtab_get(&a->syms, b->imports[i])->name == name)
+                    b->import_of[handle] = (uint32_t)i + 1;
+            }
+        }
+        if (b->import_of[handle] == 0) {
             b->imports = xgrow(b->imports, &b->imports_cap, b->nimports + 1, sizeof *b->imports);
             b->imports[b->nimports++] = handle;
             b->import_of[handle] = (uint32_t)b->nimports;
@@ -102,6 +110,8 @@ static Expr *convert(Builder *b, const Expr *e)
     switch (e->kind) {
     case EXPR_SYMBOL: {
         const Symbol *s = symtab_get(&b->a->syms, e->sym);
+        if (s->kind == SYM_ALIAS)
+            s = symtab_get(&b->a->syms, s->alias);
         if (s->kind == SYM_EQUATE && s->expr)
             return convert(b, s->expr);
         break;
@@ -231,7 +241,8 @@ bool objout_build(Asm *a, ObjFile *obj)
         const Symbol *s = symtab_get(&a->syms, h);
         if (s->exported)
             add_symbol(&b, h, &b.exports, &b.nexports, &b.exports_cap);
-        else if (a->opt.debug_info && s->kind == SYM_LABEL && !s->unnamed)
+        else if (a->opt.debug_info && s->kind == SYM_LABEL && !s->unnamed &&
+                 !s->hidden)
             add_symbol(&b, h, &b.labels, &b.nlabels, &b.labels_cap);
     }
     for (size_t i = 0; i < a->nasserts; i++) {
@@ -309,7 +320,7 @@ bool objout_build(Asm *a, ObjFile *obj)
             continue;
         }
         renumber(&b, p->expr);
-        obj_add_label(obj, symtab_name(&a->syms, p->sym), p->expr, &p->pos);
+        obj_add_label(obj, symtab_qualified_name(&a->syms, p->sym), p->expr, &p->pos);
     }
 
     free(b.seg_used);

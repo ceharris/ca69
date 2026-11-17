@@ -5,11 +5,15 @@
 
 #include "common/diag.h"
 #include "common/mem.h"
+#include "common/strbuf.h"
 
 void symtab_init(SymTab *t, StrPool *pool)
 {
     memset(t, 0, sizeof *t);
     t->pool = pool;
+    t->scopes = xgrow(t->scopes, &t->scopes_cap, 1, sizeof *t->scopes);
+    memset(&t->scopes[0], 0, sizeof t->scopes[0]);
+    t->nscopes = 1;
 }
 
 void symtab_free(SymTab *t)
@@ -20,12 +24,29 @@ void symtab_free(SymTab *t)
     free(t->by_name);
     free(t->local_by_name);
     free(t->unnamed);
+    free(t->scopes);
+    free(t->scope_by_name);
     memset(t, 0, sizeof *t);
+}
+
+/* The symbol `name` in the scope `scope` (not looking further out), or 0. */
+static uint32_t find_in(const SymTab *t, uint32_t scope, StrId name)
+{
+    uint32_t h = name < t->nby_name ? t->by_name[name] : 0;
+    while (h && t->syms[h - 1].owner != scope)
+        h = t->syms[h - 1].name_next;
+    return h;
 }
 
 uint32_t symtab_find(const SymTab *t, StrId name)
 {
-    return name < t->nby_name ? t->by_name[name] : 0;
+    return find_in(t, 0, name);
+}
+
+/* The symbol an alias stands for; any other symbol itself. */
+static uint32_t resolve(const SymTab *t, uint32_t h)
+{
+    return h && t->syms[h - 1].kind == SYM_ALIAS ? t->syms[h - 1].alias : h;
 }
 
 static uint32_t new_symbol(SymTab *t, StrId name)
@@ -51,23 +72,148 @@ static void grow_map(uint32_t **map, size_t *n, StrId name)
     *n = m;
 }
 
-static uint32_t add_symbol(SymTab *t, StrId name)
+/* A new undefined symbol `name` in the scope `scope`, found by name. */
+static uint32_t add_symbol(SymTab *t, uint32_t scope, StrId name)
 {
     grow_map(&t->by_name, &t->nby_name, name);
     uint32_t handle = new_symbol(t, name);
+    Symbol *s = symtab_get(t, handle);
+    s->owner = scope;
+    s->name_next = t->by_name[name];
     t->by_name[name] = handle;
     return handle;
 }
 
-uint32_t symtab_ref(SymTab *t, StrId name, const SrcPos *pos)
+/* The symbol `name` in the scope `scope`, created if need be. */
+static uint32_t symbol_in(SymTab *t, uint32_t scope, StrId name)
 {
-    uint32_t h = symtab_find(t, name);
-    if (h == 0)
-        h = add_symbol(t, name);
+    uint32_t h = find_in(t, scope, name);
+    return h ? h : add_symbol(t, scope, name);
+}
+
+static void note_ref(SymTab *t, uint32_t h, const SrcPos *pos)
+{
     Symbol *s = symtab_get(t, h);
     if (s->ref_pos.line == 0)
         s->ref_pos = *pos;
+}
+
+uint32_t symtab_ref(SymTab *t, StrId name, const SrcPos *pos)
+{
+    uint32_t c = t->cur_scope;
+    uint32_t h = find_in(t, c, name);
+    if (h == 0 && c != 0) {
+        /* The nearest scope around this one that has the name. */
+        uint32_t p = c, g = 0;
+        do {
+            p = t->scopes[p].parent;
+            g = find_in(t, p, name);
+        } while (g == 0 && p != 0);
+        if (g && t->syms[g - 1].kind != SYM_UNDEFINED) {
+            /* Defined there: refer to it now, and keep the name for it in
+               each scope from this one out to that one. */
+            uint32_t target = resolve(t, g);
+            for (uint32_t d = c; d != p; d = t->scopes[d].parent) {
+                uint32_t al = add_symbol(t, d, name);
+                Symbol *s = symtab_get(t, al);
+                s->kind = SYM_ALIAS;
+                s->alias = target;
+                s->ref_pos = *pos;
+            }
+            note_ref(t, target, pos);
+            return target;
+        }
+    }
+    if (h == 0)
+        h = add_symbol(t, c, name);
+    h = resolve(t, h);
+    note_ref(t, h, pos);
     return h;
+}
+
+/* The scope `name` inside `parent`, or 0 (the file's is never inside one). */
+static uint32_t child_scope(const SymTab *t, uint32_t parent, StrId name)
+{
+    uint32_t i = name < t->nscope_by_name ? t->scope_by_name[name] : 0;
+    while (i && t->scopes[i - 1].parent != parent)
+        i = t->scopes[i - 1].name_next;
+    return i ? i - 1 : 0;
+}
+
+/*
+ * The scope holding the symbol `path` names: its scope names (all but the
+ * last part), the first looked for from the current scope outwards unless
+ * the path is rooted. False if there is no such scope, after reporting an
+ * error if `pos` isn't NULL.
+ */
+static bool path_scope(SymTab *t, const SymPath *path, size_t nscopes, const SrcPos *pos,
+                       uint32_t *scope)
+{
+    uint32_t s = path->rooted ? 0 : t->cur_scope;
+    for (size_t i = 0; i < nscopes; i++) {
+        uint32_t found = child_scope(t, s, path->parts[i]);
+        if (i == 0 && !path->rooted) {
+            /* The first scope name: here, or in a scope around this one. */
+            while (found == 0 && s != 0) {
+                s = t->scopes[s].parent;
+                found = child_scope(t, s, path->parts[i]);
+            }
+        }
+        if (found == 0) {
+            if (pos) {
+                StrBuf sb;
+                sb_init(&sb);
+                for (size_t j = 0; j <= i; j++)
+                    sb_printf(&sb, "%s%s", j || path->rooted ? "::" : "",
+                              strpool_str(t->pool, path->parts[j]));
+                diag_error(pos, "there is no scope '%s'", sb_cstr(&sb));
+                sb_free(&sb);
+            }
+            return false;
+        }
+        s = found;
+    }
+    *scope = s;
+    return true;
+}
+
+static bool is_plain(const SymPath *path)
+{
+    return path->nparts == 1 && !path->rooted;
+}
+
+uint32_t symtab_ref_path(SymTab *t, const SymPath *path, const SrcPos *pos)
+{
+    StrId name = path->parts[path->nparts - 1];
+    if (is_plain(path))
+        return symtab_ref(t, name, pos);
+    uint32_t scope;
+    if (!path_scope(t, path, path->nparts - 1, pos, &scope))
+        return 0;
+    uint32_t h = find_in(t, scope, name);
+    if (h == 0) {
+        h = add_symbol(t, scope, name);
+        symtab_get(t, h)->fixed = true;
+    }
+    h = resolve(t, h);
+    note_ref(t, h, pos);
+    return h;
+}
+
+uint32_t symtab_find_path(SymTab *t, const SymPath *path, const SrcPos *pos)
+{
+    StrId name = path->parts[path->nparts - 1];
+    if (is_plain(path)) {
+        for (uint32_t s = t->cur_scope;; s = t->scopes[s].parent) {
+            uint32_t h = find_in(t, s, name);
+            if (h || s == 0)
+                return resolve(t, h);
+        }
+    }
+    uint32_t scope;
+    if (!path_scope(t, path, path->nparts - 1, pos, &scope))
+        return 0;
+    return resolve(t, find_in(t, scope, name));
 }
 
 Symbol *symtab_get(SymTab *t, uint32_t handle)
@@ -82,11 +228,55 @@ const char *symtab_name(const SymTab *t, uint32_t handle)
     return strpool_str(t->pool, t->syms[handle - 1].name);
 }
 
+/* Append the names of scope `scope` and those around it, each with "::". */
+static void append_scope_names(const SymTab *t, uint32_t scope, StrBuf *sb)
+{
+    if (scope == 0)
+        return;
+    const SymScope *sc = &t->scopes[scope];
+    append_scope_names(t, sc->parent, sb);
+    if (sc->name != 0)
+        sb_printf(sb, "%s::", strpool_str(t->pool, sc->name));
+}
+
+const char *symtab_qualified_name(SymTab *t, uint32_t handle)
+{
+    const Symbol *s = symtab_get(t, handle);
+    if (s->owner == 0)
+        return strpool_str(t->pool, s->name);
+    StrBuf sb;
+    sb_init(&sb);
+    append_scope_names(t, s->owner, &sb);
+    sb_append(&sb, strpool_str(t->pool, s->name));
+    const char *q = strpool_str(t->pool, strpool_intern(t->pool, sb_cstr(&sb)));
+    sb_free(&sb);
+    return q;
+}
+
+/*
+ * Report that the alias `h` can't become a symbol of its own: it was used
+ * as the enclosing scope's symbol. `what` says what was to be done.
+ */
+static void alias_error(SymTab *t, uint32_t h, const char *what, const SrcPos *pos)
+{
+    Symbol *s = symtab_get(t, h);
+    const char *n = strpool_str(t->pool, s->name);
+    uint32_t target = s->alias;
+    const char *q = symtab_qualified_name(t, target);
+    diag_error(pos, "'%s' can't be %s in this scope after a use of '%s%s' from a scope around "
+               "it", n, what, symtab_get(t, target)->owner == 0 ? "::" : "", q);
+    diag_note(&s->ref_pos, "'%s' was used here", n);
+}
+
 /* Define the symbol `h` as a label or constant, unless it is already defined. */
 static Symbol *define(SymTab *t, uint32_t h, SymKind kind, const SrcPos *pos)
 {
     Symbol *s = symtab_get(t, h);
-    const char *n = strpool_str(t->pool, s->name);
+    const char *n = symtab_qualified_name(t, h);
+    if (s->kind == SYM_ALIAS) {
+        alias_error(t, h, "defined", pos);
+        return NULL;
+    }
     if (s->kind == SYM_IMPORT) {
         diag_error(pos, "'%s' is imported, so it can't be defined here", n);
         diag_note(&s->def_pos, "'%s' was imported here", n);
@@ -107,26 +297,95 @@ static Symbol *define(SymTab *t, uint32_t h, SymKind kind, const SrcPos *pos)
 
 Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos)
 {
-    t->scope++; /* a new scope for cheap locals, even if this fails */
-    uint32_t h = symtab_find(t, name);
-    if (h == 0)
-        h = add_symbol(t, name);
-    return define(t, h, kind, pos);
+    t->cheap++; /* a new scope for cheap locals, even if this fails */
+    return define(t, symbol_in(t, t->cur_scope, name), kind, pos);
+}
+
+Symbol *symtab_define_path(SymTab *t, const SymPath *path, SymKind kind, const SrcPos *pos)
+{
+    t->cheap++;
+    uint32_t scope;
+    if (!path_scope(t, path, path->nparts - 1, pos, &scope))
+        return NULL;
+    return define(t, symbol_in(t, scope, path->parts[path->nparts - 1]), kind, pos);
+}
+
+uint32_t symtab_open_scope(SymTab *t, StrId name, bool proc, const SrcPos *pos)
+{
+    uint32_t parent = t->cur_scope;
+    if (name != 0) {
+        uint32_t old = child_scope(t, parent, name);
+        if (old != 0) {
+            const char *n = strpool_str(t->pool, name);
+            diag_error(pos, "there is already a scope '%s' here", n);
+            diag_note(&t->scopes[old].pos, "'%s' was opened here", n);
+            name = 0;
+        }
+    }
+    t->scopes = xgrow(t->scopes, &t->scopes_cap, t->nscopes + 1, sizeof *t->scopes);
+    uint32_t i = (uint32_t)t->nscopes++;
+    SymScope *sc = &t->scopes[i];
+    memset(sc, 0, sizeof *sc);
+    sc->name = name;
+    sc->parent = parent;
+    sc->proc = proc;
+    sc->pos = *pos;
+    if (name != 0) {
+        grow_map(&t->scope_by_name, &t->nscope_by_name, name);
+        sc->name_next = t->scope_by_name[name];
+        t->scope_by_name[name] = i + 1;
+    }
+    uint32_t size = new_symbol(t, name != 0 ? name : strpool_intern(t->pool, ".scope"));
+    Symbol *s = symtab_get(t, size);
+    s->kind = SYM_EQUATE;
+    s->def_pos = *pos;
+    s->owner = i;
+    s->hidden = true;
+    t->scopes[i].size = size;
+    t->cur_scope = i;
+    return i;
+}
+
+void symtab_close_scope(SymTab *t, Expr *size)
+{
+    SymScope *sc = &t->scopes[t->cur_scope];
+    Symbol *s = symtab_get(t, sc->size);
+    s->expr = size;
+    sc->closed = true;
+    t->cur_scope = sc->parent;
+    t->cheap++; /* a new scope for cheap locals, as in ca65 */
+}
+
+uint32_t symtab_scope_size(SymTab *t, const SymPath *path, const SrcPos *pos)
+{
+    uint32_t scope;
+    if (!path_scope(t, path, path->nparts, NULL, &scope)) {
+        StrBuf sb;
+        sb_init(&sb);
+        for (size_t j = 0; j < path->nparts; j++)
+            sb_printf(&sb, "%s%s", j || path->rooted ? "::" : "",
+                      strpool_str(t->pool, path->parts[j]));
+        diag_error(pos, "there is no scope '%s' to take the size of", sb_cstr(&sb));
+        sb_free(&sb);
+        return 0;
+    }
+    return t->scopes[scope].size;
 }
 
 /* The cheap local `name` in the current scope, created if need be; 0 if no scope. */
 static uint32_t local_symbol(SymTab *t, StrId name, const SrcPos *pos)
 {
-    if (t->scope == 0) {
+    if (t->cheap == 0) {
         diag_error(pos, "cheap local '%s' must come after a label or constant, which it "
                    "belongs to", strpool_str(t->pool, name));
         return 0;
     }
     grow_map(&t->local_by_name, &t->nlocal_by_name, name);
     uint32_t h = t->local_by_name[name];
-    if (h == 0 || symtab_get(t, h)->scope != t->scope) {
+    if (h == 0 || symtab_get(t, h)->cheap != t->cheap) {
         h = new_symbol(t, name);
-        symtab_get(t, h)->scope = t->scope;
+        symtab_get(t, h)->cheap = t->cheap;
+        symtab_get(t, h)->owner = t->cur_scope;
         t->local_by_name[name] = h;
     }
     return h;
@@ -135,7 +394,7 @@ static uint32_t local_symbol(SymTab *t, StrId name, const SrcPos *pos)
 uint32_t symtab_find_local(const SymTab *t, StrId name)
 {
     uint32_t h = name < t->nlocal_by_name ? t->local_by_name[name] : 0;
-    return h && t->syms[h - 1].scope == t->scope && t->scope != 0 ? h : 0;
+    return h && t->syms[h - 1].cheap == t->cheap && t->cheap != 0 ? h : 0;
 }
 
 uint32_t symtab_ref_local(SymTab *t, StrId name, const SrcPos *pos)
@@ -228,10 +487,12 @@ static bool declare_size(SymTab *t, Symbol *s, SymAddrSize size, const SrcPos *p
 
 void symtab_import(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
 {
-    uint32_t h = symtab_find(t, name);
-    if (h == 0)
-        h = add_symbol(t, name);
+    uint32_t h = symbol_in(t, t->cur_scope, name);
     Symbol *s = symtab_get(t, h);
+    if (s->kind == SYM_ALIAS) {
+        alias_error(t, h, "imported", pos);
+        return;
+    }
     const char *n = strpool_str(t->pool, name);
     if (s->kind == SYM_IMPORT) {
         declare_size(t, s, size, pos);
@@ -251,9 +512,8 @@ void symtab_import(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
 
 void symtab_export(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
 {
-    uint32_t h = symtab_find(t, name);
-    if (h == 0)
-        h = add_symbol(t, name);
+    /* In the current scope, as in ca65 (symtab_end_input looks further). */
+    uint32_t h = resolve(t, symbol_in(t, t->cur_scope, name));
     Symbol *s = symtab_get(t, h);
     const char *n = strpool_str(t->pool, name);
     if (s->kind == SYM_IMPORT) {
@@ -267,14 +527,48 @@ void symtab_export(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
 
 void symtab_global(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
 {
-    uint32_t h = symtab_find(t, name);
-    if (h == 0)
-        h = add_symbol(t, name);
+    uint32_t h = resolve(t, symbol_in(t, t->cur_scope, name));
     Symbol *s = symtab_get(t, h);
     if (declare_size(t, s, size, pos) && !s->global) {
         s->global = true;
         s->global_pos = *pos;
     }
+}
+
+/*
+ * Make the undefined symbol `h`, in a scope other than the file's, an
+ * alias for the symbol of its name in the nearest scope around it that
+ * defines or imports one, if any; an export of it exports that one.
+ */
+static void resolve_outwards(SymTab *t, uint32_t h)
+{
+    Symbol *s = symtab_get(t, h);
+    uint32_t target = 0;
+    for (uint32_t p = t->scopes[s->owner].parent; target == 0; p = t->scopes[p].parent) {
+        uint32_t g = resolve(t, find_in(t, p, s->name));
+        if (g && t->syms[g - 1].kind != SYM_UNDEFINED)
+            target = g;
+        if (p == 0)
+            break;
+    }
+    if (target == 0)
+        return;
+    Symbol *to = symtab_get(t, target);
+    if (s->exported) {
+        const char *n = symtab_qualified_name(t, target);
+        if (to->kind == SYM_IMPORT) {
+            diag_error(&s->export_pos, "'%s' is imported, so it can't be exported", n);
+            diag_note(&to->def_pos, "'%s' was imported here", n);
+        } else if (declare_size(t, to, s->size, &s->size_pos) && !to->exported) {
+            to->exported = true;
+            to->export_pos = s->export_pos;
+        }
+    }
+    if (to->ref_pos.line == 0)
+        to->ref_pos = s->ref_pos;
+    s->kind = SYM_ALIAS;
+    s->alias = target;
+    s->exported = false;
 }
 
 void symtab_end_input(SymTab *t)
@@ -293,6 +587,12 @@ void symtab_end_input(SymTab *t)
         if (s->kind == SYM_IMPORT && s->size == SYM_SIZE_NONE)
             s->size = SYM_SIZE_ABSOLUTE;
     }
+    for (size_t i = 0; i < t->count; i++) {
+        Symbol *s = &t->syms[i];
+        if (s->kind == SYM_UNDEFINED && s->owner != 0 && !s->fixed && s->cheap == 0 &&
+            !s->unnamed)
+            resolve_outwards(t, (uint32_t)i + 1);
+    }
 }
 
 uint32_t symtab_add_hidden(SymTab *t, StrId name, const SrcPos *pos)
@@ -301,6 +601,7 @@ uint32_t symtab_add_hidden(SymTab *t, StrId name, const SrcPos *pos)
     Symbol *s = symtab_get(t, h);
     s->kind = SYM_LABEL;
     s->def_pos = *pos;
+    s->hidden = true;
     return h;
 }
 
@@ -357,6 +658,8 @@ ExprEnv symtab_env(SymTab *t)
  */
 static EvalStatus evaluate(SymTab *t, Symbol *s, bool report, ExprValue *value)
 {
+    if (s->kind == SYM_ALIAS)
+        s = symtab_get(t, s->alias);
     if (s->kind == SYM_SEGMENT || s->kind == SYM_IMPORT) {
         *value = expr_value_base((uint32_t)(s - t->syms) + 1, 0);
         return EVAL_OK;
@@ -414,15 +717,49 @@ static bool depends_on(SymTab *t, const Expr *e, uint32_t target)
     if (!e)
         return false;
     if (e->kind == EXPR_SYMBOL) {
-        if (e->sym == target)
+        uint32_t h = resolve(t, e->sym);
+        if (h == target)
             return true;
-        Symbol *s = symtab_get(t, e->sym);
+        Symbol *s = symtab_get(t, h);
         if (!s->expr || s->mark == t->epoch)
             return false;
         s->mark = t->epoch;
         return depends_on(t, s->expr, target);
     }
     return depends_on(t, e->left, target) || depends_on(t, e->right, target);
+}
+
+/*
+ * Exports and imports are by name alone, so symbols of different scopes
+ * can't share one if any of them is exported.
+ */
+static void check_export_names(SymTab *t)
+{
+    uint32_t *first = xcalloc(t->nby_name + 1, sizeof *first); /* name -> export or import */
+    for (int pass = 0; pass < 2; pass++) {
+        for (size_t i = 0; i < t->count; i++) {
+            Symbol *s = &t->syms[i];
+            bool imported = s->kind == SYM_IMPORT;
+            /* Exports first, so that an import is reported against one. */
+            if (pass == 0 ? !s->exported : !imported)
+                continue;
+            uint32_t prev = first[s->name];
+            if (prev == 0) {
+                first[s->name] = (uint32_t)i + 1;
+                continue;
+            }
+            if (imported && symtab_get(t, prev)->kind == SYM_IMPORT)
+                continue; /* imported in two scopes: one import */
+            const char *n = strpool_str(t->pool, s->name);
+            const Symbol *p = symtab_get(t, prev);
+            diag_error(imported ? &s->def_pos : &s->export_pos,
+                       "'%s' can't be %s: '%s' is exported under the same name, '%s'",
+                       symtab_qualified_name(t, (uint32_t)i + 1),
+                       imported ? "imported" : "exported", symtab_qualified_name(t, prev), n);
+            diag_note(&p->export_pos, "'%s' was exported here", symtab_qualified_name(t, prev));
+        }
+    }
+    free(first);
 }
 
 void symtab_check(SymTab *t)
@@ -433,7 +770,7 @@ void symtab_check(SymTab *t)
             continue;
         if (s->exported) {
             diag_error(&s->export_pos, "exported symbol '%s' is never defined",
-                       strpool_str(t->pool, s->name));
+                       symtab_qualified_name(t, (uint32_t)i + 1));
         } else if (s->unnamed) {
             /* Labels that only fill the gap before one referred to have no reference. */
             if (s->ref_pos.line == 0)
@@ -444,7 +781,8 @@ void symtab_check(SymTab *t)
                 diag_error(&s->ref_pos, "there aren't %d unnamed labels after this reference",
                            s->unnamed_ref);
         } else
-            diag_error(&s->ref_pos, "undefined symbol '%s'", strpool_str(t->pool, s->name));
+            diag_error(&s->ref_pos, "undefined symbol '%s'",
+                       symtab_qualified_name(t, (uint32_t)i + 1));
     }
     for (size_t i = 0; i < t->count; i++) {
         Symbol *s = &t->syms[i];
@@ -454,7 +792,7 @@ void symtab_check(SymTab *t)
         t->epoch++;
         if (depends_on(t, s->expr, (uint32_t)(i + 1)))
             diag_error(&s->def_pos, "circular definition of '%s'",
-                       strpool_str(t->pool, s->name));
+                       symtab_qualified_name(t, (uint32_t)i + 1));
         /* Otherwise it depends on an undefined symbol, reported above. */
     }
     for (size_t i = 0; i < t->count; i++) {
@@ -462,6 +800,7 @@ void symtab_check(SymTab *t)
         if (s->exported && s->size == SYM_SIZE_DIRECT && s->kind != SYM_UNDEFINED &&
             value_size_of(t, (uint32_t)(i + 1)) == SYM_SIZE_ABSOLUTE)
             diag_error(&s->size_pos, "'%s' is exported as direct, but its address is absolute",
-                       strpool_str(t->pool, s->name));
+                       symtab_qualified_name(t, (uint32_t)i + 1));
     }
+    check_export_names(t);
 }

@@ -313,6 +313,12 @@ typedef struct AsmMacro {
     size_t body_cap;
 } AsmMacro;
 
+/* A scope not closed yet: where it started. */
+typedef struct AsmOpenScope {
+    size_t seg;     /* the segment that was current */
+    uint32_t start; /* a hidden label at its start */
+} AsmOpenScope;
+
 typedef struct Asm {
     AsmOptions opt;
     StrPool pool;
@@ -348,6 +354,9 @@ typedef struct Asm {
     AsmSetdpSeg *setdp_segs;
     size_t nsetdp_segs;
     size_t setdp_segs_cap;
+    AsmOpenScope *open_scopes; /* .proc and .scope not closed yet, innermost last */
+    size_t nopen_scopes;
+    size_t open_scopes_cap;
     AsmCond *conds;   /* open conditionals, innermost last */
     size_t nconds;
     size_t conds_cap;
@@ -392,6 +401,21 @@ bool asm_switch_segment(Asm *a, StrId name, SymAddrSize size, const SrcPos *pos)
  * current token is the '='; false after reporting a syntax error.
  */
 bool asm_assignment(Asm *a, const Token *name);
+
+/*
+ * .proc name / .scope [name]: open a scope called `name` (0 for none) at
+ * `pos`. A .proc's name is also a label at this point, defined before the
+ * scope is opened.
+ */
+void asm_open_scope(Asm *a, StrId name, bool proc, const SrcPos *pos);
+
+/*
+ * .endproc / .endscope at `pos`: close the current scope, which must have
+ * been opened by .proc if `proc` and by .scope otherwise; false after
+ * reporting an error. Its size is the number of bytes put into the
+ * segment that was current when it was opened, from then until now.
+ */
+bool asm_close_scope(Asm *a, bool proc, const SrcPos *pos);
 
 /*
  * `.org addr`: assemble the code that follows for the addresses from
@@ -469,11 +493,11 @@ EvalStatus asm_eval(Asm *a, const Expr *e, int32_t *value);
 bool asm_constant(Asm *a, const char *what, int32_t *value);
 
 /*
- * Whether the symbol `name` (an identifier, or a cheap local if `local`) is
- * defined at this point: a label or constant, not an import. Makes no
- * reference to it.
+ * Whether the symbol `ref` (a name, with or without scopes, or a cheap
+ * local), written at `pos`, is defined at this point: a label or constant,
+ * not an import. Makes no reference to it.
  */
-bool asm_defined(Asm *a, StrId name, bool local);
+bool asm_defined(Asm *a, const SymRefSyntax *ref, const SrcPos *pos);
 
 /* Whether the value of `e` is a constant known at this point. */
 bool asm_is_const(Asm *a, Expr *e);

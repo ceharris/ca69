@@ -709,6 +709,51 @@ static bool dir_exitmacro(Asm *a)
     return macro_exit(a, &pos);
 }
 
+/* ---- Scopes ---- */
+
+/* .proc name */
+static bool dir_proc(Asm *a)
+{
+    const Token *t = asm_cur(a);
+    if (t->kind != TOK_IDENT) {
+        asm_expected(a, "name of the .proc");
+        return false;
+    }
+    StrId name = t->str;
+    SrcPos pos = t->pos;
+    asm_advance(a);
+    asm_open_scope(a, name, true, &pos);
+    return true;
+}
+
+/* .scope [name] */
+static bool dir_scope(Asm *a)
+{
+    const Token *t = asm_cur(a);
+    StrId name = 0;
+    SrcPos pos = a->dir_pos;
+    if (t->kind == TOK_IDENT) {
+        name = t->str;
+        pos = t->pos;
+        asm_advance(a);
+    }
+    asm_open_scope(a, name, false, &pos);
+    return true;
+}
+
+/* .endproc, .endscope */
+static bool dir_endproc(Asm *a)
+{
+    SrcPos pos = a->dir_pos;
+    return asm_close_scope(a, true, &pos);
+}
+
+static bool dir_endscope(Asm *a)
+{
+    SrcPos pos = a->dir_pos;
+    return asm_close_scope(a, false, &pos);
+}
+
 static const struct {
     const char *name; /* lower case */
     DirectiveFn fn;
@@ -722,6 +767,8 @@ static const struct {
     { ".dbyt", dir_word },
     { ".dword", dir_dword },
     { ".endmac", dir_endmacro },
+    { ".endproc", dir_endproc },
+    { ".endscope", dir_endscope },
     { ".endmacro", dir_endmacro },
     { ".error", dir_error },
     { ".exitmac", dir_exitmacro },
@@ -744,8 +791,10 @@ static const struct {
     { ".macro", dir_macro },
     { ".org", dir_org },
     { ".out", dir_out },
+    { ".proc", dir_proc },
     { ".reloc", dir_reloc },
     { ".res", dir_res },
+    { ".scope", dir_scope },
     { ".segment", dir_segment },
     { ".setcpu", dir_setcpu },
     { ".setdp", dir_setdp },
