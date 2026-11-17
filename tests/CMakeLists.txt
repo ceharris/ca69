@@ -545,6 +545,31 @@ ld69_link_test(ld69_no_output_after_error
     THEN FAILS $<TARGET_FILE:ld69> --config small.cfg -o small.bin small.o
     THEN FAILS ${CMAKE_COMMAND} -E cat small.bin)
 
+# Tests compared with ca65 (tests/ca65/README.md): each NAME.s there,
+# assembled with ca69 and linked with ld69 (NAME.cfg, or ca65.cfg), must
+# give the image ca65 and ld65 give, NAME.bin (written by
+# tools/ca65ref.py). The sources are read where they are, so .include and
+# .incbin find the files next to them; the outputs go to the build tree.
+set(CA65_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/ca65)
+file(MAKE_DIRECTORY ${CA65_TEST_DIR})
+file(GLOB CA65_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ca65/*.s)
+foreach(src ${CA65_TEST_SOURCES})
+    get_filename_component(name ${src} NAME_WE)
+    set(cfg ${CMAKE_CURRENT_SOURCE_DIR}/ca65/${name}.cfg)
+    if(NOT EXISTS ${cfg})
+        set(cfg ${CMAKE_CURRENT_SOURCE_DIR}/ca65/ca65.cfg)
+    endif()
+    add_test(NAME ca65_${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                ${CMAKE_COMMAND} -E rm -f ${name}.o ${name}.bin
+                THEN $<TARGET_FILE:ca69> -o ${name}.o ${src}
+                THEN $<TARGET_FILE:ld69> --config ${cfg} -o ${name}.bin ${name}.o
+                THEN ${CMAKE_COMMAND} -E compare_files ${name}.bin
+                     ${CMAKE_CURRENT_SOURCE_DIR}/ca65/${name}.bin
+        WORKING_DIRECTORY ${CA65_TEST_DIR})
+endforeach()
+
 add_test(NAME od69_version COMMAND od69 --version)
 set_tests_properties(od69_version PROPERTIES
     PASS_REGULAR_EXPRESSION "^od69 ${PROJECT_VERSION}\r?\n$")

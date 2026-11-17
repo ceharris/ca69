@@ -1463,6 +1463,18 @@ make from each committed beside it by a developer tool
 (`tools/ca65ref.py`, which needs cc65, as `tools/golden.py` needs
 lwasm), checked by ctest without cc65.
 
+Found in milestone 5, task 1: not every data directive gives the same
+bytes. ca65's `.word`, `.addr` and `.dword` are little-endian, as the
+6502 reads them, and ca69's big-endian (decided in milestone 3), so the
+comparison sources write wider values with `.dbyt`, big-endian in both
+(32-bit ones as `.dbyt .hiword(v), .loword(v)`). They also avoid `<`,
+`>` and `^` as byte operators (size forcing in ca69) and negative
+`.byte` and `.dbyt` values (ca65 rejects them; ca69 takes -128 and
+-32768 up). `tests/ca65/README.md` lists the rules. Each test is one
+source, `NAME.s`, linked with `ca65.cfg` or its own `NAME.cfg` (both
+linkers read it), its image `NAME.bin`; anything ca65 or ld65 prints
+fails `tools/ca65ref.py`, so the images come from clean builds.
+
 **Scopes, structures and the rest of milestone 5,** as ca65 2.19 does
 them (checked):
 
