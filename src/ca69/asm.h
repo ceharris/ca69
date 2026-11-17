@@ -236,6 +236,21 @@ typedef struct AsmCond {
     bool seen_else;
 } AsmCond;
 
+/*
+ * An `.assert`. `error` and `warning` are checked when the source has
+ * been assembled, if the value is a constant then; the rest (and `lderror`
+ * and `ldwarning`, always) are left for the linker (`link`).
+ */
+typedef struct AsmAssert {
+    Expr *expr;          /* owned */
+    SrcPos pos;          /* of the expression */
+    bool warning;        /* a warning, not an error */
+    bool link_only;      /* lderror or ldwarning */
+    StrId message;       /* 0 for none */
+    bool has_message;
+    bool link;           /* after asm_assemble: left for the linker */
+} AsmAssert;
+
 /* A macro (macro.h). */
 typedef struct AsmMacro {
     StrId name;
@@ -277,6 +292,9 @@ typedef struct Asm {
     size_t nmacros;
     size_t macros_cap;
     uint32_t nexpanded; /* macro calls so far, to make .local names unique */
+    AsmAssert *asserts;
+    size_t nasserts;
+    size_t asserts_cap;
     AsmCond *conds;   /* open conditionals, innermost last */
     size_t nconds;
     size_t conds_cap;
@@ -352,6 +370,13 @@ void asm_reserve(Asm *a, uint32_t count, int fill, const SrcPos *pos);
  * the address instead; the segment's alignment is left as it is.
  */
 void asm_align(Asm *a, uint32_t align, int fill, const SrcPos *pos);
+
+/*
+ * `.assert`: add an assertion, taking ownership of `expr`. `message` is
+ * the message's string, if `has_message`.
+ */
+void asm_add_assert(Asm *a, Expr *expr, const SrcPos *pos, bool warning, bool link_only,
+                    bool has_message, StrId message);
 
 /* ---- For the instruction encoder (insn.c) ---- */
 

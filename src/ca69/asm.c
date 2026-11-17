@@ -181,6 +181,9 @@ void asm_free(Asm *a)
     }
     free(a->segs);
     free(a->stmts);
+    for (size_t i = 0; i < a->nasserts; i++)
+        expr_free(a->asserts[i].expr);
+    free(a->asserts);
     free(a->conds);
     macro_free_all(a);
     input_free(&a->input);
@@ -624,6 +627,48 @@ static void resolve_fixups(Asm *a, unsigned errors_before)
             else if (st == EVAL_UNKNOWN && diag_error_count() == errors_before)
                 diag_error(&f->pos, "operand value can't be determined"); /* shouldn't happen */
         }
+    }
+}
+
+void asm_add_assert(Asm *a, Expr *expr, const SrcPos *pos, bool warning, bool link_only,
+                    bool has_message, StrId message)
+{
+    a->asserts = xgrow(a->asserts, &a->asserts_cap, a->nasserts + 1, sizeof *a->asserts);
+    AsmAssert *as = &a->asserts[a->nasserts++];
+    memset(as, 0, sizeof *as);
+    as->expr = expr;
+    as->pos = *pos;
+    as->warning = warning;
+    as->link_only = link_only;
+    as->has_message = has_message;
+    as->message = message;
+}
+
+/*
+ * Check the assertions whose values are now constants, as ca65 does once
+ * the source is read (so a constant defined after the `.assert` counts);
+ * mark the others as left for the linker.
+ */
+static void check_asserts(Asm *a)
+{
+    for (size_t i = 0; i < a->nasserts; i++) {
+        AsmAssert *as = &a->asserts[i];
+        int32_t value;
+        EvalStatus st = eval(a, as->expr, true, &value);
+        if (st == EVAL_ERROR)
+            continue;
+        if (st != EVAL_OK || as->link_only) {
+            as->link = true;
+            continue;
+        }
+        if (value != 0)
+            continue;
+        const char *msg = as->has_message ? strpool_str(&a->pool, as->message)
+                                          : "assertion failed";
+        if (as->warning)
+            diag_warning(&as->pos, "%s", msg);
+        else
+            diag_error(&as->pos, "%s", msg);
     }
 }
 
@@ -1244,5 +1289,6 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     symtab_check(&a->syms);
     place_code(a);
     resolve_fixups(a, errors_before);
+    check_asserts(a);
     return diag_error_count() == errors_before;
 }
