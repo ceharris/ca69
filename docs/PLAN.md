@@ -1222,8 +1222,8 @@ and "Command lines"):
 | 7 | `.org` and `.reloc`: absolute regions inside a segment, written to object files; `AsmOptions.absolute` becomes an implicit `.org`. | merged (#26) |
 | 8 | Address sizes in `ca69`: `.segment "NAME": direct`, `.importdp`, `.exportdp`, `.globaldp`, `.global`, `name: direct` in their lists, `.export name = expr`; direct addressing for direct symbols; address sizes written to objects. | merged (#27) |
 | 9 | Address sizes in `ld69`: the one-page rule for direct segments, consistent address sizes across objects, direct imports of absolute exports. | merged (#28) |
-| 10 | Assertions: an assertions section in object files (`OBJECT.md`, `objfile`, `od69`); `.assert`; `ld69` checks assertions after placement. | next |
-| 11 | `.setdp`: both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references. The end-to-end Mk2 ROM test. Milestone 3 done. | — |
+| 10 | Assertions: an assertions section in object files (`OBJECT.md`, `objfile`, `od69`); `.assert`; `ld69` checks assertions after placement. | merged (#29) |
+| 11 | `.setdp`: both forms, direct addressing of absolute addresses in the page, page assertions for link-time direct references. The end-to-end Mk2 ROM test. Milestone 3 done. | next |
 
 Task 2 needs 1 (they share the data-directive code). Task 6 needs 4
 (an expansion is an input source) and 5 (`.ifblank`, and skipping
@@ -1235,16 +1235,19 @@ is split.
 
 Notes for resuming:
 
-- Task 10 starts from the decisions under "Milestone 3 directives"
-  (**Assertions**: ca65's four actions, constants checked by `ca69`)
-  and "Object file format" (**Assertions**: section id 6, kinds 1 and
-  2). Task 10 needs only kind 1; kind 2 (the `.setdp` page check) comes
-  with task 11, but the section's format should have room for it from
-  the start. Check `.assert` against ca65 2.19 first: its messages, and
-  what happens for a constant `lderror` expression. The format goes in
-  `docs/OBJECT.md` and `src/common/objfile.c` together; `od69` prints
-  the new section. `ld69` checks assertions after placement, where it
-  applies fixups (`apply_fixups` in `src/ld69/link.c`).
+- Task 11 starts from the decisions under "`.setdp`" and "Object file
+  format" (**Assertions**, kind 2: an address expression and a page,
+  a constant or a segment name). The assertions section (task 10) has
+  only kind 1 so far; readers reject other kinds, so kind 2's operands
+  can be laid out as needed (`docs/OBJECT.md`, `objfile.c`,
+  `objprint.c`, and `test_objfile`'s layout and bad-entry tests). The
+  direct page is still `AsmOptions.setdp`/`dp_page`, checked in
+  `store_operand` and `in_direct_page` (`src/ca69/asm.c`); `.setdp`
+  makes them change from where it appears. ca65 has no `.setdp`, so
+  lwasm's `setdp` is the reference for the page form. The Mk2 ROM
+  sources are in `../mk2/rom` (about 6,500 lines with includes, in
+  lwasm syntax), to be ported and copied into `tests/link/` (see
+  "Testing"); the port is large enough that it may be its own task.
 - `ca69 file` assembles relocatable code and writes `file.o` (or `-o
   name`); `od69 file.o` prints it. `--dump-code` shows each statement's
   segment, address (an offset outside `.org`) and bytes instead, with
@@ -1277,7 +1280,7 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Next: milestone 3, task 10** (assertions).
+**Next: milestone 3, task 11** (`.setdp`).
 
 ## Open questions
 
