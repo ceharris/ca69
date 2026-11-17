@@ -1754,7 +1754,7 @@ Decisions for milestones 5 to 8 are under "Milestones 5 to 8".
 
 ## Current status
 
-*Updated 2026-11-17 (milestone 5, task 1 merged in #42). Update this section whenever a PR merges.*
+*Updated 2026-11-17 (milestone 5, task 2 merged in #43). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -1898,8 +1898,8 @@ under "Milestones 5 to 8"):
 | Task | Work | Status |
 |---|---|---|
 | 1 | Tests compared with ca65: CPU-independent sources (data directives and symbols only) in `tests/ca65/`, the bytes ca65 and ld65 make from each committed beside it, a generator (`tools/ca65ref.py`, needing cc65, like `tools/golden.py`), and a ctest that assembles and links each with ca69 and ld69 and compares. Seeded with what ca69 has now. | merged (#42) |
-| 2 | Scopes: `.scope`/`.endscope`, `.proc`/`.endproc` (a label at its start, and a new scope for cheap locals, as ca65), lookup through enclosing scopes, `a::b` and `::name`, `.export`/`.import` inside a scope (by the plain name, as ca65), `.sizeof` of a scope or `.proc` (its size in bytes); scoped names in listings, `-g` labels and the label file (qualified, `pr::inner=0x8005`). | next |
-| 3 | Data structures: `.struct`/`.union` (nested, anonymous), `.enum` (named or not), `.tag` (reserves the size, uninitialized), `.sizeof` of a structure, member or tagged label. | |
+| 2 | Scopes: `.scope`/`.endscope`, `.proc`/`.endproc` (a label at its start, and a new scope for cheap locals, as ca65), lookup through enclosing scopes, `a::b` and `::name`, `.export`/`.import` inside a scope (by the plain name, as ca65), `.sizeof` of a scope or `.proc` (its size in bytes); scoped names in listings, `-g` labels and the label file (qualified, `pr::inner=0x8005`). | merged (#43) |
+| 3 | Data structures: `.struct`/`.union` (nested, anonymous), `.enum` (named or not), `.tag` (reserves the size, uninitialized), `.sizeof` of a structure, member or tagged label. | next |
 | 4 | Symbols and shortcuts: `.set` (`name .set value`, redefinable), `.referenced`/`.ifref`/`.ifnref`, `.code`/`.rodata`/`.data`/`.bss`, `.pushseg`/`.popseg`, `.pushcpu`/`.popcpu`. Milestone 5 done. | |
 
 Task 1 comes first so the others add their comparisons as they go;
@@ -1908,8 +1908,37 @@ members' names (`pt::yy`). Estimates are about 150 (task 1, a developer
 tool and a ctest), 550, 450 and 300 lines of non-test source.
 Milestones 6 to 8 are split into tasks when each is planned.
 
-**Next: milestone 5, task 2** (scopes). Task 1 seeded `tests/ca65/` with
-seven sources; later tasks add a source there for each feature.
+Task 2 came to about 710 lines of non-test source (estimate 550), most
+of it in `symtab.c`. Its decisions are under "Scopes as built".
+
+What tasks 1 and 2 leave for task 3:
+
+- `tests/ca65/` holds the sources compared with ca65 (eight, with
+  `scopes.s`); add one for structures, enums and `.tag`, and run
+  `tools/ca65ref.py update tests/ca65` to write its image. Its README
+  gives the rules (`.dbyt`, not `.word`; no `<`/`>`/`^`; nothing
+  negative in `.byte`; avoid 6502 register names `a`, `x`, `y`).
+- Scopes are in `src/ca69/symtab.c`: `symtab_open_scope` and
+  `symtab_close_scope` (each scope a `SymScope`, scope 0 the file's,
+  with a hidden constant for its size), `symtab_ref_path`,
+  `symtab_define_path`, `symtab_find_path`, `symtab_scope_size`;
+  `SymPath` is a name with its scopes. `asm_open_scope` and
+  `asm_close_scope` (`asm.c`) place the hidden labels a size is taken
+  from (`label_at_end`); `dir_proc`/`dir_scope` are in `directive.c`.
+  A named `.struct`, `.union` or `.enum` opens a scope too (anonymous
+  ones put their names in the current scope; ca65.sgml, "Structs,
+  unions and enums"), so task 3 can build on these.
+- `.sizeof(name)` is parsed in `exprparse.c` (`parse_sizeof`) and
+  answered by `size_of_cb` in `asm.c`, which so far knows only scopes
+  ("there is no scope 'v' to take the size of" for anything else).
+  Task 3 adds structures, members, `.tag`ged labels, and labels in
+  general: in ca65 a label's size is the bytes of the statement on its
+  line (`main.c`, `DefSizeOfSymbol`), 0 if that line switches segments.
+- The cc65 source matching the installed ca65 (Git 16258d812) is at
+  `../../6502/cc65` relative to this repository; `src/ca65/struct.c`
+  has `.struct`/`.union`/`.tag`, `enum.c` `.enum`.
+
+**Next: milestone 5, task 3** (data structures).
 
 ## Open questions
 
