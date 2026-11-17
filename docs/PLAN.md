@@ -188,6 +188,30 @@ Details decided in review of #19:
   page is the one DP holds, which `.setdp` assertions check. Importing a
   direct export as absolute is fine.
 
+In `ld69` (milestone 3, task 9; checked with ld65 2.19; `link.c`):
+
+- A segment's address size is its first object's; each object that
+  disagrees is an error naming it and that first object ("b.o: segment
+  'DPVARS' is absolute, but it's direct in a.o"). ld65 says only "Module
+  'b.o': Type mismatch for segment 'ZP'".
+- The page rule: a direct segment's first and last bytes, alignment
+  gaps between its pieces included, are in the same page; otherwise an
+  error at the segment in the config, giving its addresses. ld65 has no
+  such check for zeropage segments (a range error at a fixup is the
+  first sign); on the 6809 a direct segment may be in any page, so the
+  check is ld69's own.
+- The direct import warning is at the import, with a note at the
+  definition ("'x' is imported as direct, but b.o defines it as
+  absolute"); ld65 says "Address size mismatch for 'x': Exported from
+  b.o, b.s:1 as 'absolute', import in a.o, a.s:1 as 'zeropage'". The
+  link still succeeds.
+- The config's symbols (`__NAME_LOAD__`, `__NAME_RUN__`,
+  `__NAME_SIZE__`) are absolute, even for a direct segment, as in ld65:
+  the segment's address can be in any page, and they are mostly used
+  as immediate values (`lda #>__DP_LOAD__`, `tfr a,dp`), where address
+  size doesn't matter. A direct import of one gets the warning (decided
+  by the user, task 9).
+
 In `ca69` (milestone 3, task 8; checked with ca65 2.19; `symtab.c`,
 `directive.c`, `asm.c`):
 
@@ -960,8 +984,10 @@ How linking works (milestone 2, task 6; `src/ld69/link.c`):
   task 7 can define its symbols.
 - Fixup values are checked against the range of their kind, with the
   assembler's messages, at the operand's position in the source.
-  `DIRECT` takes the low byte of any address from 0 to 65535; the
-  direct-page check comes with direct segments in milestone 3.
+  `DIRECT` takes the low byte of any address from 0 to 65535; that the
+  address is in the page DP holds is checked by `.setdp` assertions
+  (milestone 3, task 11), and direct segments must lie within one page
+  (task 9; see "Direct page segments").
 - Errors without a source position (a segment missing from the config)
   name the object file.
 - Each area with a file is written from its start address: to the end

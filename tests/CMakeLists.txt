@@ -202,7 +202,8 @@ ca69_output_test(od69_two_files od69-two.out
 # hand and against lwasm).
 set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
 foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg reserve.s reserve.cfg
-        org.s org.cfg direct-main.s direct-lib.s direct.cfg)
+        org.s org.cfg direct-main.s direct-lib.s direct.cfg direct-checks.s direct-checks-abs.s
+        direct-cross.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -257,6 +258,41 @@ ld69_link_test(ld69_link_direct
     THEN $<TARGET_FILE:ca69> direct-lib.s
     THEN $<TARGET_FILE:ld69> --config direct.cfg -o direct.bin direct-main.o direct-lib.o
     THEN ${CMAKE_COMMAND} -E compare_files direct.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/direct.bin)
+# Address-size checks. The fixture assembles direct-checks.s with its
+# DPVARS segment direct, and again (direct-checks-abs.s) absolute, and
+# links the first, which only warns; the tests that follow check ld69's
+# messages. (cmake would take ca69's -D as its own option, as with -C.)
+ld69_link_test(ld69_direct_checks_setup
+    $<TARGET_FILE:ca69> direct-lib.s
+    THEN $<TARGET_FILE:ca69> direct-checks.s
+    THEN $<TARGET_FILE:ca69> direct-checks-abs.s
+    THEN $<TARGET_FILE:ld69> --config direct.cfg -o direct-checks.bin direct-checks.o
+         direct-lib.o)
+set_tests_properties(ld69_direct_checks_setup PROPERTIES FIXTURES_SETUP direct_checks)
+# A direct import of an absolute export.
+add_test(NAME ld69_direct_import_of_absolute
+    COMMAND ld69 --config direct.cfg -o direct-checks.bin direct-checks.o direct-lib.o
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+set_tests_properties(ld69_direct_import_of_absolute PROPERTIES
+    FIXTURES_REQUIRED direct_checks
+    PASS_REGULAR_EXPRESSION
+    "direct-checks.s:3:19: warning: 'clear' is imported as direct, but direct-lib.o defines it as absolute")
+# Objects that disagree about a segment's address size.
+add_test(NAME ld69_direct_segment_mismatch
+    COMMAND ld69 --config direct.cfg -o direct-checks.bin direct-lib.o direct-checks-abs.o
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+set_tests_properties(ld69_direct_segment_mismatch PROPERTIES
+    FIXTURES_REQUIRED direct_checks
+    PASS_REGULAR_EXPRESSION
+    "direct-checks-abs.o: segment 'DPVARS' is absolute, but it's direct in direct-lib.o")
+# A direct segment that crosses a page.
+add_test(NAME ld69_direct_page_crossing
+    COMMAND ld69 --config direct-cross.cfg -o direct-checks.bin direct-checks.o direct-lib.o
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+set_tests_properties(ld69_direct_page_crossing PROPERTIES
+    FIXTURES_REQUIRED direct_checks
+    PASS_REGULAR_EXPRESSION
+    "direct-cross.cfg:7:5: error: direct segment 'DPVARS' \\(\\$00FC-\\$0100\\) crosses a page boundary")
 # Nothing is written after an error: here, imports nothing exports.
 ld69_link_test(ld69_link_unresolved
     ${CMAKE_COMMAND} -E rm -f unresolved.bin
