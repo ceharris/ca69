@@ -479,13 +479,14 @@ static void test_export_value_errors(void)
     export(b, "p", sym_plus(bq, -1), 9);
     export(b, "d", expr_binary(at(10), OP_DIV, expr_segment(at(10), bcode),
                                expr_const(at(10), 0)), 10);
-    /* never used, so never computed */
+    /* never used, but computed anyway (after the fixups) */
     export(b, "unused", expr_binary(at(11), OP_MOD, expr_const(at(11), 1),
                                     expr_const(at(11), 0)), 11);
     CHECK(!do_link());
     CHECK_STR_EQ(sb_cstr(&messages),
                  "9:1: the value of 'p' depends on itself\n"
-                 "10:1: division by zero");
+                 "10:1: division by zero\n"
+                 "11:1: modulo by zero");
     teardown();
 }
 

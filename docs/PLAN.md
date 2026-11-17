@@ -1273,7 +1273,23 @@ ext (m.o):
   section (format changed in place, still 1.0).
 - As in ld65, `-m` lists only exports that something imports, and
   segments and pieces that aren't empty; `-vm` lists all of them,
-  including the linker's symbols (`__CODE_LOAD__`).
+  including the linker's symbols (`__CODE_LOAD__`, shown as from
+  `[linker generated]`). As in ld65, `-vm` without `-m` does nothing.
+- Details settled in task 3 (checked against ld65 2.19):
+  - The segment list is in address order (segments at one address in
+    the configuration's order), with the columns' headings over the
+    4-digit columns (`Name                 Start   End  Size  Align`).
+    A segment's alignment is its own or its largest piece's, whichever
+    is larger; an empty one's end is its start.
+  - A constant outside $0000-$FFFF is shown with all its digits, as
+    ld65 shows them (`FFFFFFFF` for -1, `12345`), so its line is wider.
+  - The exports lists are sorted by name (byte order, as `strcmp`) and
+    by value (unsigned, then by name).
+  - Blank lines between the lists as ld65's (two after the modules and
+    segments, three after each exports list, one at the end), but no
+    trailing blanks on any line.
+  - The map is written only when the link succeeds, after the output
+    files.
 
 **Every export computed.** ld65 computes exports nothing uses only
 when it writes a map or label file, so `bad = 5 / zero` fails the link

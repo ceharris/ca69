@@ -37,7 +37,12 @@
  * The configuration's symbols are absolute; an import declared direct
  * that names an absolute symbol is a warning (as in ld65).
  * An export's value is computed when an expression first needs it, so
- * it may depend on imports (but not on itself).
+ * it may depend on imports (but not on itself). After the fixups and
+ * assertions, every export that nothing used is computed too, so that an
+ * error in one fails the link whether or not a map is asked for.
+ *
+ * The map file (link_write_map, map.c) lists each object's pieces of
+ * segments, the segments, the exports and the imports, as ld65's does.
  */
 
 #include <stdbool.h>
@@ -51,6 +56,7 @@ typedef struct LinkObject {
     char *name;         /* for messages; owned */
     ObjFile obj;
     uint32_t *seg_addr; /* per object segment: where it is placed */
+    uint32_t *seg_fill; /* per object segment: alignment padding before it */
     size_t *seg_area;   /* per object segment: its memory area */
     size_t *import_sym; /* per import: index into Linker.syms */
 } LinkObject;
@@ -96,6 +102,8 @@ typedef struct LinkSymbol {
     size_t exp;         /* index into that object's exports */
     SrcPos pos;         /* of its definition */
     ObjAddrSize addrsize;
+    bool label;         /* a label, not a constant */
+    bool referenced;    /* an import names it */
     LinkSymState state;
     int32_t value;
 } LinkSymbol;
@@ -143,5 +151,13 @@ bool link_symbol_value(Linker *l, const char *name, int32_t *value);
  * HEX, followed by one end record). False after reporting an error.
  */
 bool link_write(const Linker *l, const char *output);
+
+/*
+ * Write the map file to `path` after a successful link_run (map.c): only
+ * what is used (non-empty pieces and segments, exports that something
+ * imports), or with `verbose` (-vm), everything. False after reporting
+ * an error.
+ */
+bool link_write_map(const Linker *l, const char *path, bool verbose);
 
 #endif
