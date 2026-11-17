@@ -222,7 +222,6 @@ static void test_missing_and_duplicate(void)
 
 static void test_unsupported(void)
 {
-    CHECK_STR_EQ(errors("FILES { %O: format = bin; }"), "1:1: the FILES section is not supported yet");
     CHECK_STR_EQ(errors("\n  symbols {}"), "2:3: the symbols section is not supported yet");
     CHECK_STR_EQ(errors("MEMORY {}\nSTUFF {}"), "2:1: unknown section 'STUFF'");
     /* Attributes are reported, and parsing goes on. */
@@ -259,10 +258,47 @@ static void test_syntax_errors(void)
                  "1:22: expected a memory area name, found a string");
     CHECK_STR_EQ(errors("SEGMENTS { 3: load = M; }"),
                  "1:12: expected a segment name or '}', found '3'");
-    CHECK_STR_EQ(errors("{}"), "1:1: expected MEMORY or SEGMENTS, found '{'");
+    CHECK_STR_EQ(errors("{}"), "1:1: expected MEMORY, FILES or SEGMENTS, found '{'");
     CHECK_STR_EQ(errors("MEMORY { M: colour = ; }"),
                  "1:13: unknown memory area attribute 'colour'\n"
                  "1:22: expected a value, found ';'");
+}
+
+static void test_files(void)
+{
+    /* Before MEMORY or after it; a file named again adds to its entry. */
+    CHECK(parse("FILES { %O: format = ihex; \"a.bin\": ; }\n"
+                "MEMORY { M: start = 0, size = 1; N: start = 1, size = 1, file = \"a.bin\";\n"
+                "         P: start = 2, size = 1, file = \"b.s19\";\n"
+                "         Q: start = 3, size = 1, file = \"\"; }\n"
+                "FILES { \"a.bin\": format = binary; \"b.s19\": FORMAT = SRec; \"\": format = bin; }\n"));
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    CHECK_INT_EQ(cfg.nfiles, 4);
+    CHECK_INT_EQ(config_format(&cfg, 0), CFG_FORMAT_IHEX);
+    CHECK_INT_EQ(config_format(&cfg, 1), CFG_FORMAT_BIN);
+    CHECK_INT_EQ(config_format(&cfg, 2), CFG_FORMAT_SREC);
+    CHECK_INT_EQ(config_format(&cfg, 3), CFG_FORMAT_BIN);
+    /* Without FILES, every file is a binary image. */
+    CHECK(parse("MEMORY { M: start = 0, size = 1; }"));
+    CHECK_INT_EQ(config_format(&cfg, 0), CFG_FORMAT_BIN);
+
+    /* Errors. */
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
+                        "FILES { %O: format = srec, format = ihex; %O: format = bin; }"),
+                 "2:28: the format of %O is given twice\n"
+                 "2:13: note: it was first given here\n"
+                 "2:47: the format of %O is given twice\n"
+                 "2:28: note: it was first given here");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, file = \"\"; }\n"
+                        "FILES { \"x.bin\": format = bin; %O: format = bin; }"),
+                 "2:9: no memory area is written to file 'x.bin'\n"
+                 "2:32: no memory area is written to %O");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\nFILES { %O: fmt = bin; }"),
+                 "2:13: unknown file attribute 'fmt'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\nFILES { %O: format = hex; }"),
+                 "2:22: expected bin, srec or ihex, found 'hex'");
+    CHECK_STR_EQ(errors("FILES { ROM: format = bin; }"),
+                 "1:9: expected a file name, %O or '}', found 'ROM'");
 }
 
 static void test_token_errors(void)
@@ -289,6 +325,7 @@ int main(void)
     RUN_TEST(test_missing_and_duplicate);
     RUN_TEST(test_unsupported);
     RUN_TEST(test_syntax_errors);
+    RUN_TEST(test_files);
     RUN_TEST(test_token_errors);
     config_free(&cfg);
     sb_free(&messages);

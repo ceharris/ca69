@@ -276,7 +276,8 @@ set_tests_properties(ca69_listing_needs_value PROPERTIES
 set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
 foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg reserve.s reserve.cfg
         org.s org.cfg direct-main.s direct-lib.s direct.cfg direct-checks.s direct-checks-abs.s
-        direct-cross.cfg assert.s assert.cfg assert-moved.cfg setdp.s setdp.cfg setdp-moved.cfg)
+        direct-cross.cfg assert.s assert.cfg assert-moved.cfg setdp.s setdp.cfg setdp-moved.cfg
+        hex.s hex-srec.cfg hex-ihex.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -405,11 +406,25 @@ set_tests_properties(ld69_setdp_moved PROPERTIES
     FIXTURES_REQUIRED setdp
     PASS_REGULAR_EXPRESSION
     "setdp.s:18:18: error: address \\$2003 is not in the direct page of 'DPVARS' \\(\\$3000-\\$30FF\\)\r?\nsetdp.s:21:17: error: address \\$3000 is not in the direct page \\(\\$2000-\\$20FF\\)\r?\n$")
+# S-records and Intel HEX: only initialized bytes, in records of up to 16
+# (checked by hand and with srec_info).
+foreach(fmt srec ihex)
+    if(fmt STREQUAL "srec")
+        set(ext srec)
+    else()
+        set(ext hex)
+    endif()
+    ld69_link_test(ld69_link_${fmt}
+        ${CMAKE_COMMAND} -E rm -f hex-${fmt}.o hex.${ext}
+        THEN $<TARGET_FILE:ca69> -o hex-${fmt}.o hex.s
+        THEN $<TARGET_FILE:ld69> --config hex-${fmt}.cfg -o hex.${ext} hex-${fmt}.o
+        THEN ${CMAKE_COMMAND} -E compare_files hex.${ext} ${CMAKE_CURRENT_SOURCE_DIR}/link/hex.${ext})
+endforeach()
 # The SB 6809 Mk2 ROM, ported from lwasm syntax (tests/link/mk2/README.md):
 # five modules linked into a 32K EEPROM image, identical to lwlink's.
 set(MK2_TEST_DIR ${LINK_TEST_DIR}/mk2)
 foreach(f monitor.s acia.s stdio.s registers.s vectors.s acia.h.s ansi.h.s ascii.h.s cc.h.s
-        registers.h.s stdio.h.s msbasic.bin mk2.cfg)
+        registers.h.s stdio.h.s msbasic.bin mk2.cfg mk2-srec.cfg mk2-ihex.cfg)
     configure_file(link/mk2/${f} ${MK2_TEST_DIR}/${f} COPYONLY)
 endforeach()
 add_test(NAME ld69_link_mk2
@@ -426,6 +441,26 @@ add_test(NAME ld69_link_mk2
             THEN ${CMAKE_COMMAND} -E compare_files mk2.bin
                  ${CMAKE_CURRENT_SOURCE_DIR}/link/mk2/mk2.bin
     WORKING_DIRECTORY ${MK2_TEST_DIR})
+set_tests_properties(ld69_link_mk2 PROPERTIES FIXTURES_SETUP mk2)
+# ... and as S-records and Intel HEX (converted back to mk2.bin with
+# srec_cat before they were committed; see the README).
+foreach(fmt srec ihex)
+    if(fmt STREQUAL "srec")
+        set(ext srec)
+    else()
+        set(ext hex)
+    endif()
+    add_test(NAME ld69_link_mk2_${fmt}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                ${CMAKE_COMMAND} -E rm -f mk2.${ext}
+                THEN $<TARGET_FILE:ld69> --config mk2-${fmt}.cfg -o mk2.${ext}
+                     monitor.o acia.o stdio.o vectors.o registers.o
+                THEN ${CMAKE_COMMAND} -E compare_files mk2.${ext}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/link/mk2/mk2.${ext}
+        WORKING_DIRECTORY ${MK2_TEST_DIR})
+    set_tests_properties(ld69_link_mk2_${fmt} PROPERTIES FIXTURES_REQUIRED mk2)
+endforeach()
 
 # Nothing is written after an error: here, imports nothing exports.
 ld69_link_test(ld69_link_unresolved

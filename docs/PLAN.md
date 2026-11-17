@@ -1199,7 +1199,9 @@ FILES {
   `ihex`. ld65 has `o65` and `atari` and no hex formats, so `srec` and
   `ihex` are ld69's own names (lwlink's `-f` values).
 - As in ld65, a file in `FILES` must be one that `MEMORY` names (`%O`
-  or a string), and a file's format may be given once. Unlike ld65,
+  or a string), and a file's format may be given once (in one entry,
+  or in two for the same file). An entry may have no attributes, and
+  may name `""` if a memory area does (a file that isn't written). Unlike ld65,
   `FILES` may come before `MEMORY`, as other sections may.
 - No command-line format option (lwlink's `-f`), as in ld65.
 

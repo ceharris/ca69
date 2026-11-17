@@ -1,2 +1,5 @@
 # Expected images for link tests are binary.
 *.bin binary
+# Expected S-record and Intel HEX files end lines with CR LF on every platform.
+*.srec binary
+*.hex binary
