@@ -1,8 +1,9 @@
 name: CI
 
-# Pull requests build on Linux and Windows. macOS runners are often slow
-# to start, so macOS builds only on main (after a PR merges) and when the
-# workflow is run by hand (`gh workflow run CI --ref <branch>`).
+# Pull requests and pushes to main build on Linux only. macOS and Windows
+# runners cost several times as much (macOS about 10x, Windows about 1.7x),
+# so those builds run only when the workflow is started by hand:
+# `gh workflow run CI --ref <branch>` (which builds on Linux too).
 on:
   push:
     branches: [main]
@@ -12,13 +13,11 @@ on:
 permissions:
   contents: read
 
-# A new push to a PR cancels its run in progress. On main, each commit has
-# a group of its own, so every commit gets a complete run with a macOS
-# result. (In one group, a newer run replaces a pending one even without
-# cancel-in-progress.)
+# A new push cancels the run in progress for the same branch: the newest
+# commit's run covers the ones before it.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -38,9 +37,6 @@ jobs:
             os: ubuntu-latest
             cc: clang
             cmake_args: -DCA69_SANITIZE=ON
-          - name: Windows MSVC
-            os: windows-latest
-            cc: cl
     steps:
       - uses: actions/checkout@v5
 
@@ -55,16 +51,27 @@ jobs:
       - name: Test
         run: ctest --test-dir build --build-config Debug --output-on-failure
 
-  macos:
-    name: macOS Clang
-    if: github.event_name != 'pull_request'
-    runs-on: macos-latest
+  # Only when started by hand (see the top of this file).
+  other:
+    name: ${{ matrix.name }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Clang
+            os: macos-latest
+            cc: clang
+          - name: Windows MSVC
+            os: windows-latest
+            cc: cl
     steps:
       - uses: actions/checkout@v5
 
       - name: Configure
         env:
-          CC: clang
+          CC: ${{ matrix.cc }}
         run: cmake -S . -B build -DCA69_WERROR=ON
 
       - name: Build
