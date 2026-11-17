@@ -17,6 +17,7 @@ endif()
 option(CA69_WERROR "Treat compiler warnings as errors" OFF)
 option(CA69_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(CA69_LWASM_CHECK "Add golden-check/golden-update targets (requires lwasm and Python 3)" OFF)
+option(CA69_CA65_CHECK "Add ca65ref-check/ca65ref-update targets (requires cc65 and Python 3)" OFF)
 
 # Warning flags, applied to our own targets only.
 add_library(ca69_warnings INTERFACE)
@@ -65,5 +66,20 @@ if(CA69_LWASM_CHECK)
     add_custom_target(golden-update
         COMMAND ${_golden_cmd} update --lwasm ${LWASM_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/golden
         COMMENT "Updating golden files from lwasm"
+        USES_TERMINAL)
+endif()
+
+if(CA69_CA65_CHECK)
+    find_program(CA65_EXECUTABLE ca65 REQUIRED)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    get_filename_component(_cc65_bin ${CA65_EXECUTABLE} DIRECTORY)
+    set(_ca65ref_cmd ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ca65ref.py)
+    add_custom_target(ca65ref-check
+        COMMAND ${_ca65ref_cmd} check --cc65-bin ${_cc65_bin} ${PROJECT_SOURCE_DIR}/tests/ca65
+        COMMENT "Checking the tests compared with ca65 against ca65"
+        USES_TERMINAL)
+    add_custom_target(ca65ref-update
+        COMMAND ${_ca65ref_cmd} update --cc65-bin ${_cc65_bin} ${PROJECT_SOURCE_DIR}/tests/ca65
+        COMMENT "Updating the tests compared with ca65 from ca65"
         USES_TERMINAL)
 endif()

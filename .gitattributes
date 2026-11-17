@@ -3,3 +3,5 @@
 # Expected S-record and Intel HEX files end lines with CR LF on every platform.
 *.srec binary
 *.hex binary
+# Files read by .incbin in tests.
+*.dat binary
