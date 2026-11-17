@@ -12,10 +12,12 @@ on:
 permissions:
   contents: read
 
-# A new push to a PR cancels its run in progress; on main, every commit
-# gets a complete run, so each has a macOS result.
+# A new push to a PR cancels its run in progress. On main, each commit has
+# a group of its own, so every commit gets a complete run with a macOS
+# result. (In one group, a newer run replaces a pending one even without
+# cancel-in-progress.)
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
