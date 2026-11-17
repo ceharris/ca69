@@ -99,7 +99,7 @@ static uint32_t import(ObjFile *o, const char *name, uint32_t line)
 static void export(ObjFile *o, const char *name, Expr *e, uint32_t line)
 {
     SrcPos pos = at(line);
-    obj_add_export(o, name, OBJ_ADDR_ABSOLUTE, e, &pos);
+    obj_add_export(o, name, OBJ_ADDR_ABSOLUTE, OBJ_EXPORT_LABEL, e, &pos);
 }
 
 /* Make the last segment, import or export added to `o` direct. */

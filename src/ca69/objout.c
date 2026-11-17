@@ -273,7 +273,10 @@ bool objout_build(Asm *a, ObjFile *obj)
         }
         renumber(&b, p->expr);
         bool direct = symtab_export_size(&a->syms, p->sym) == SYM_SIZE_DIRECT;
-        obj_add_export(obj, symtab_name(&a->syms, p->sym), addr_size(direct), p->expr, &p->pos);
+        ObjExportKind kind = symtab_get(&a->syms, p->sym)->kind == SYM_LABEL
+                                 ? OBJ_EXPORT_LABEL : OBJ_EXPORT_CONSTANT;
+        obj_add_export(obj, symtab_name(&a->syms, p->sym), addr_size(direct), kind, p->expr,
+                       &p->pos);
     }
 
     for (size_t i = 0; i < b.nasserts; i++) {

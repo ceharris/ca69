@@ -74,7 +74,7 @@ static void test_segments(void)
     /* An empty segment is written when something refers to it. */
     CHECK_OBJECT(".export e\n.segment \"BSS\"\ne:",
                  "segment BSS: absolute, align 1, 0 bytes\n"
-                 "export e: absolute = [BSS]  at t.s:3:1\n");
+                 "export e: absolute label = [BSS]  at t.s:3:1\n");
     /* Code known when assembling has no fixups. */
     CHECK_OBJECT("l: bra l\nldb #e-l\ne:",
                  "segment CODE: absolute, align 1, 4 bytes\n"
@@ -145,11 +145,11 @@ static void test_imports_and_exports(void)
     CHECK_OBJECT(".export s, e, k\ns: nop\ne:\nk = e - s",
                  "segment CODE: absolute, align 1, 1 bytes\n"
                  "  0000: 12\n"
-                 "export s: absolute = [CODE]  at t.s:2:1\n"
-                 "export e: absolute = (+ [CODE] 1)  at t.s:3:1\n"
-                 "export k: direct = 1  at t.s:4:1\n");
+                 "export s: absolute label = [CODE]  at t.s:2:1\n"
+                 "export e: absolute label = (+ [CODE] 1)  at t.s:3:1\n"
+                 "export k: direct constant = 1  at t.s:4:1\n");
     CHECK_OBJECT(".import f\n.export g\ng = f + 1", "import f: absolute  at t.s:1:9\n"
-                                                    "export g: absolute = (+ f 1)  at t.s:3:1\n");
+                                                    "export g: absolute constant = (+ f 1)  at t.s:3:1\n");
 }
 
 static void test_org(void)
@@ -158,7 +158,7 @@ static void test_org(void)
     CHECK_OBJECT(".export l\nnop\n.org $8000\nl: bra l\njmp l",
                  "segment CODE: absolute, align 1, 6 bytes\n"
                  "  0000: 12 20 fe 7e 80 00\n"
-                 "export l: absolute = 32768  at t.s:4:1\n");
+                 "export l: absolute label = 32768  at t.s:4:1\n");
     /* Branches between an .org region and relocatable code are left for the linker. */
     CHECK_OBJECT("nop\n.org $8000\nlbra r\n.reloc\nr: lbra l\n.org $9000\nl:",
                  "segment CODE: absolute, align 1, 7 bytes\n"
@@ -180,7 +180,7 @@ static void test_org(void)
     char *got = object_of(".export l\nl: jmp l", &opt);
     CHECK_STR_EQ(got, "segment CODE: absolute, align 1, 3 bytes\n"
                       "  0000: 7e 10 00\n"
-                      "export l: absolute = 4096  at t.s:2:1\n");
+                      "export l: absolute label = 4096  at t.s:2:1\n");
     free(got);
     got = object_of("", &opt); /* nothing to write */
     CHECK_STR_EQ(got, "");
@@ -214,13 +214,13 @@ static void test_address_sizes(void)
                  "import i: direct  at t.s:4:11\n"
                  "import j: absolute  at t.s:5:9\n"
                  "import g: direct  at t.s:6:11\n"
-                 "export v: direct = [DP]  at t.s:2:1\n"
-                 "export w: direct = (+ [DP] 1)  at t.s:9:1\n"
-                 "export k: direct = 3  at t.s:10:1\n"
-                 "export big: absolute = 4660  at t.s:11:1\n"
-                 "export c: absolute = [CODE]  at t.s:13:1\n"
-                 "export a: absolute = 2  at t.s:12:1\n"
-                 "export d: direct = 1  at t.s:8:9\n");
+                 "export v: direct label = [DP]  at t.s:2:1\n"
+                 "export w: direct constant = (+ [DP] 1)  at t.s:9:1\n"
+                 "export k: direct constant = 3  at t.s:10:1\n"
+                 "export big: absolute constant = 4660  at t.s:11:1\n"
+                 "export c: absolute label = [CODE]  at t.s:13:1\n"
+                 "export a: absolute constant = 2  at t.s:12:1\n"
+                 "export d: direct constant = 1  at t.s:8:9\n");
 }
 
 /* Assertions the assembler doesn't check are written for the linker. */

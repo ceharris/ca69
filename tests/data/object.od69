@@ -11,6 +11,6 @@ segment DATA: absolute, align 1, 3 bytes
   0000: 3f 10 3f
 import putc: absolute  at object.s:2:17
 import table: absolute  at object.s:2:23
-export start: absolute = [CODE]  at object.s:7:1
-export count: direct = 3  at object.s:5:1
-export msg: absolute = [DATA]  at object.s:16:1
+export start: absolute label = [CODE]  at object.s:7:1
+export count: direct constant = 3  at object.s:5:1
+export msg: absolute label = [DATA]  at object.s:16:1

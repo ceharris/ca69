@@ -150,6 +150,7 @@ A count, then for each exported symbol:
 |---|---|
 | string | name: not empty, unique among the exports |
 | address size | |
+| `u8` | kind: 1 for a label (`name:`), 2 for a constant (`name = value`); others reserved |
 | position | where it is defined |
 | expression | its value |
 
