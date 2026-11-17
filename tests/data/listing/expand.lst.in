@@ -1,0 +1,26 @@
+ca69 V@PROJECT_VERSION@
+Main file   : expand.s
+Current file: expand.s
+
+0000r 1                 ; Macro expansions in the listing (expand.lst, expand-lines.lst).
+0000r 1                 .macro inner
+0000r 1                 	nop
+0000r 1                 .endmacro
+0000r 1                 .macro outer n
+0000r 1                 	inner
+0000r 1                 	lda #n
+0000r 1                 .if n > 2
+0000r 1                 	.exitmacro
+0000r 1                 .endif
+0000r 1                 	clra
+0000r 1                 .endmacro
+0000r 1                 .macro quiet
+0000r 1                 	nop
+0000r 1                 	.list off
+0000r 1                 	clra
+0000r 1                 .endmacro
+0000r 1    12 86 03     	outer 3
+0003r 1    12 86 01 4F  	outer 1
+0007r 1    12 4F        	quiet
+000Ar 1                 	.list on
+000Ar 1    12           	nop

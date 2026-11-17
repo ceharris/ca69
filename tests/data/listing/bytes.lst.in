@@ -1,0 +1,5 @@
+ca69 V@PROJECT_VERSION@
+Main file   : bytes.s
+Current file: bytes.s
+
+0000r 1    01 02 03 04  	.byte 1,2,3,4,5,6,7,8

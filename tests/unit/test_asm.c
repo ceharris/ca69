@@ -1718,6 +1718,66 @@ static void test_macros(void)
     CHECK_ASM(".macro m p\n.byte p\n.endmacro\nm 1}", "error: '}' without '{'");
 }
 
+/*
+ * Assemble `text` for a listing (listing expansions if `expansions`) and
+ * describe the lines recorded: "line[+...]=text@addr" for each, then
+ * "| " and the line of each statement.
+ */
+static char *listed_lines(const char *text, bool expansions)
+{
+    AsmOptions opt;
+    asm_default_options(&opt);
+    opt.listing = true;
+    opt.list_expansions = expansions;
+    Asm a;
+    asm_init(&a, &opt);
+    diag_set_sink(capture_sink, NULL);
+    bool ok = asm_assemble(&a, "<test>", text, strlen(text));
+    diag_set_sink(NULL, NULL);
+    StrBuf sb = STRBUF_INIT;
+    if (!ok)
+        sb_append(&sb, "error ");
+    for (size_t i = 0; i < a.list.nlines; i++) {
+        const ListLine *l = &a.list.lines[i];
+        sb_printf(&sb, "%lu", (unsigned long)l->pos.line);
+        for (uint32_t j = 0; j < l->level; j++)
+            sb_appendc(&sb, '+');
+        sb_appendc(&sb, '=');
+        sb_appendn(&sb, sb_cstr(&a.list.text) + l->text, l->len);
+        sb_printf(&sb, "@%X%s ", (unsigned)l->addr, l->shown ? "" : "(off)");
+    }
+    sb_append(&sb, "|");
+    for (size_t i = 0; i < a.nstmts; i++)
+        sb_printf(&sb, " %lu", (unsigned long)a.stmts[i].line);
+    asm_free(&a);
+    return sb_detach(&sb);
+}
+
+static void test_listing_lines(void)
+{
+    /* Every line, with its text as written, whatever ends it. */
+    char *s = listed_lines("\tnop\r\n\r\nlbl:\rfoo = 1\n\tclra", false);
+    CHECK_STR_EQ(s, "1=\tnop@0 2=@1 3=lbl:@1 4=foo = 1@1 5=\tclra@1 | 0 4");
+    free(s);
+    /* An expansion's lines: in the call's line, or each listed with its own bytes. */
+    const char *m = ".macro m\n\tnop\n\tclra\n.endmacro\n\tm\n\tnop\n";
+    s = listed_lines(m, false);
+    CHECK_STR_EQ(s, "1=.macro m@0 2=\tnop@0 3=\tclra@0 4=.endmacro@0 5=\tm@0 6=\tnop@2 | 4 4 5");
+    free(s);
+    s = listed_lines(m, true);
+    CHECK_STR_EQ(s, "1=.macro m@0 2=\tnop@0 3=\tclra@0 4=.endmacro@0 5=\tm@0 2+=\tnop@0 "
+                    "3+=\tclra@1 6=\tnop@2 | 5 6 7");
+    free(s);
+    /* .list: the line that turns the listing off is shown, and so is the one that turns it on. */
+    s = listed_lines("\t.list off\n\tnop\n\t.list on\n\tnop\n", false);
+    CHECK_STR_EQ(s, "1=\t.list off@0 2=\tnop@0(off) 3=\t.list on@1 4=\tnop@1 | 1 3");
+    free(s);
+    /* ... and in a macro body, the call's line (as in ca65). */
+    s = listed_lines(".macro m\n.list on\n.endmacro\n.list off\n\tm\n", false);
+    CHECK_STR_EQ(s, "1=.macro m@0 2=.list on@0 3=.endmacro@0 4=.list off@0 5=\tm@0 |");
+    free(s);
+}
+
 int main(void)
 {
     diag_set_program("test_asm");
@@ -1762,6 +1822,7 @@ int main(void)
     RUN_TEST(test_assert);
     RUN_TEST(test_defines);
     RUN_TEST(test_macros);
+    RUN_TEST(test_listing_lines);
     free(first_error);
     free(first_warning);
     return test_finish();

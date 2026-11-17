@@ -301,8 +301,17 @@ bool macro_call(Asm *a, AsmMacro *m, const SrcPos *call)
         locals[i] = local_name(a, m->locals[i], n);
 
     TokenList out = { NULL, 0, 0 };
+    InputLineStart *starts = NULL;
+    size_t nstarts = 0, starts_cap = 0;
     for (size_t i = 0; i < m->nbody; i++) {
         const Token *t = &m->body[i];
+        if (i == 0 || m->body[i - 1].kind == TOK_EOL) {
+            /* A line starts: with this token, or what replaces it. */
+            starts = xgrow(starts, &starts_cap, nstarts + 1, sizeof *starts);
+            starts[nstarts].tok = out.n;
+            starts[nstarts].pos = t->pos;
+            starts[nstarts++].pos.col = 0;
+        }
         if (t->kind == TOK_IDENT) {
             size_t p = 0;
             while (p < m->nparams && m->params[p] != t->str)
@@ -336,7 +345,7 @@ bool macro_call(Asm *a, AsmMacro *m, const SrcPos *call)
     free(locals);
     free(args);
     free(line.toks);
-    input_push_tokens(&a->input, m->name, call, out.toks, out.n);
+    input_push_tokens(&a->input, m->name, call, out.toks, out.n, starts, nstarts);
     return true;
 }
 

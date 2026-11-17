@@ -23,6 +23,7 @@ void input_pop(InputStack *in)
     } else {
         in->nexpansions--;
         free(s->toks);
+        free(s->starts);
     }
 }
 
@@ -81,7 +82,7 @@ void input_push(InputStack *in, const char *name, const char *text, size_t len)
 }
 
 void input_push_tokens(InputStack *in, StrId macro, const SrcPos *call, Token *toks,
-                       size_t ntoks)
+                       size_t ntoks, InputLineStart *starts, size_t nstarts)
 {
     in->srcs = xgrow(in->srcs, &in->cap, in->depth + 1, sizeof *in->srcs);
     InputSource *s = &in->srcs[in->depth++];
@@ -90,7 +91,26 @@ void input_push_tokens(InputStack *in, StrId macro, const SrcPos *call, Token *t
     s->ntoks = ntoks;
     s->macro = macro;
     s->call = *call;
+    s->starts = starts;
+    s->nstarts = nstarts;
     in->nexpansions++;
+}
+
+/* Report the line of file `f` that starts with `tok`, and step past its text. */
+static void file_line(InputStack *in, InputSource *f, const Token *tok)
+{
+    const char *text = sb_cstr(&f->text);
+    size_t start = f->line_off, end = start;
+    while (end < f->text.len && text[end] != '\n' && text[end] != '\r')
+        end++;
+    f->line_off = end;
+    if (end < f->text.len && text[end] == '\r')
+        f->line_off++;
+    if (f->line_off < f->text.len && text[f->line_off] == '\n')
+        f->line_off++;
+    f->nlines++;
+    InputLine line = { { tok->pos.file, tok->pos.line, 0 }, text + start, end - start };
+    in->on_line(in->line_ctx, &line);
 }
 
 void input_token_source(void *stack, Token *tok)
@@ -99,7 +119,14 @@ void input_token_source(void *stack, Token *tok)
     InputSource *s = &in->srcs[in->depth - 1];
     if (s->is_file) {
         scanner_next(&s->scanner, tok);
+        if (in->on_line && tok->kind != TOK_EOF && tok->pos.line > s->nlines)
+            file_line(in, s, tok);
     } else if (s->next < s->ntoks) {
+        if (in->on_line && s->next_start < s->nstarts &&
+            s->starts[s->next_start].tok == s->next) {
+            InputLine line = { s->starts[s->next_start++].pos, NULL, 0 };
+            in->on_line(in->line_ctx, &line);
+        }
         *tok = s->toks[s->next++];
     } else {
         memset(tok, 0, sizeof *tok);
