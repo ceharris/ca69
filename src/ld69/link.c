@@ -30,8 +30,10 @@ void link_free(Linker *l)
         free(l->segs[i].pieces);
     free(l->segs);
     if (l->areas) {
-        for (size_t i = 0; i < l->cfg->nmems; i++)
+        for (size_t i = 0; i < l->cfg->nmems; i++) {
             free(l->areas[i].data);
+            free(l->areas[i].init);
+        }
         free(l->areas);
     }
     strpool_free(&l->names);
@@ -565,6 +567,7 @@ bool link_run(Linker *l)
         LinkArea *a = &l->areas[m];
         a->data = xmalloc(mem->size ? mem->size : 1);
         memset(a->data, mem->fillval, mem->size);
+        a->init = xcalloc(mem->size ? mem->size : 1, sizeof *a->init);
         a->len = mem->fill ? mem->size : 0;
     }
     for (size_t i = 0; i < l->nobjs; i++) {
@@ -576,6 +579,7 @@ bool link_run(Linker *l)
             for (size_t k = 0; k < sg->nruns; k++) {
                 const ObjRun *r = &sg->runs[k];
                 memcpy(a->data + base + r->offset, sg->data + r->offset, r->len);
+                memset(a->init + base + r->offset, true, r->len);
                 if (base + r->offset + r->len > a->len)
                     a->len = base + r->offset + r->len;
             }
@@ -600,6 +604,45 @@ static const char *area_file(const Linker *l, size_t m, const char *output)
     return NULL;
 }
 
+/* Append one record of a hex format: `n` bytes of `data` at `addr`. */
+static void put_record(StrBuf *out, CfgFormat format, uint32_t addr, const uint8_t *data, size_t n)
+{
+    unsigned sum = (unsigned)n + (addr >> 8) + (addr & 0xFF);
+    if (format == CFG_FORMAT_SREC) {
+        sum += 3; /* the count includes the address and the checksum */
+        sb_printf(out, "S1%02X%04X", (unsigned)n + 3, (unsigned)addr);
+    } else {
+        sb_printf(out, ":%02X%04X00", (unsigned)n, (unsigned)addr);
+    }
+    for (size_t i = 0; i < n; i++) {
+        sb_printf(out, "%02X", (unsigned)data[i]);
+        sum += data[i];
+    }
+    /* S-records: the ones' complement; Intel HEX: the two's complement. */
+    unsigned check = format == CFG_FORMAT_SREC ? ~sum & 0xFF : (0x100 - (sum & 0xFF)) & 0xFF;
+    sb_printf(out, "%02X\r\n", check);
+}
+
+/* Append memory area `m`'s initialized bytes as records. */
+static void put_records(StrBuf *out, const Linker *l, size_t m, CfgFormat format)
+{
+    const LinkArea *a = &l->areas[m];
+    uint32_t start = l->cfg->mems[m].start;
+    uint32_t size = l->cfg->mems[m].size;
+    uint32_t i = 0;
+    while (i < size) {
+        if (!a->init[i]) {
+            i++;
+            continue;
+        }
+        uint32_t n = 0;
+        while (n < 16 && i + n < size && a->init[i + n])
+            n++;
+        put_record(out, format, start + i, a->data + i, n);
+        i += n;
+    }
+}
+
 bool link_write(const Linker *l, const char *output)
 {
     const Config *cfg = l->cfg;
@@ -609,14 +652,22 @@ bool link_write(const Linker *l, const char *output)
         const char *path = area_file(l, m, output);
         if (written[m] || !path)
             continue;
+        CfgFormat format = config_format(cfg, m);
         StrBuf data = STRBUF_INIT;
         for (size_t k = m; k < cfg->nmems; k++) {
             const char *other = area_file(l, k, output);
             if (other && strcmp(other, path) == 0) {
-                sb_appendn(&data, (const char *)l->areas[k].data, l->areas[k].len);
+                if (format == CFG_FORMAT_BIN)
+                    sb_appendn(&data, (const char *)l->areas[k].data, l->areas[k].len);
+                else
+                    put_records(&data, l, k, format);
                 written[k] = true;
             }
         }
+        if (format == CFG_FORMAT_SREC)
+            sb_append(&data, "S9030000FC\r\n");
+        else if (format == CFG_FORMAT_IHEX)
+            sb_append(&data, ":00000001FF\r\n");
         ok = write_file(path, sb_cstr(&data), data.len) && ok;
         sb_free(&data);
     }

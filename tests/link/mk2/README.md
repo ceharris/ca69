@@ -67,3 +67,21 @@ One line of the original was changed for the reference build:
 so it assembles a constant address below $100 as extended; ca69 assumes
 page 0 until a `.setdp`, and uses direct addressing (docs/PLAN.md,
 "`.setdp`"). With the size forced, the images are identical.
+
+## S-records and Intel HEX
+
+The tests `ld69_link_mk2_srec` and `ld69_link_mk2_ihex` link the same
+objects with `mk2-srec.cfg` and `mk2-ihex.cfg` (`mk2.cfg` with a
+`FILES` section) and compare the output with `mk2.srec` and `mk2.hex`.
+Those were made by `ld69` and checked before they were committed by
+converting each back to the EEPROM image with SRecord 1.65 and
+comparing it with `mk2.bin`:
+
+```
+srec_cat mk2.srec -offset -0x8000 -fill 0xFF 0 0x8000 -o back.bin -binary
+srec_cat mk2.hex -intel -offset -0x8000 -fill 0xFF 0 0x8000 -o back.bin -binary
+cmp back.bin mk2.bin
+```
+
+(`srec_cat` warns that `mk2.srec` has no header record: like lwlink,
+`ld69` writes no `S0` record; see docs/PLAN.md, "Records".)

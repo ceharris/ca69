@@ -1,5 +1,6 @@
 #include "ld69/config.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -555,20 +556,112 @@ static bool parse_item(Parser *p, ItemKind kind)
     return true;
 }
 
+/* Whether entry `f` of FILES is the file memory area `m` is written to. */
+static bool same_file(const Config *cfg, const CfgFileFormat *f, const CfgMemory *m)
+{
+    if (f->file != m->file)
+        return false;
+    return f->file != CFG_FILE_NAMED ||
+           strcmp(strpool_str(&cfg->pool, f->name), strpool_str(&cfg->pool, m->file_name)) == 0;
+}
+
+/* A file in messages: %O or 'name'. */
+static void describe_file(const Config *cfg, const CfgFileFormat *f, char *buf, size_t size)
+{
+    if (f->file == CFG_FILE_OUTPUT)
+        snprintf(buf, size, "%%O");
+    else
+        snprintf(buf, size, "'%s'", strpool_str(&cfg->pool, f->name));
+}
+
+/* `%O: format = ihex;` or `"name": format = bin;` in FILES. */
+static bool parse_file(Parser *p)
+{
+    Config *cfg = p->cfg;
+    CfgFileFormat f;
+    memset(&f, 0, sizeof f);
+    f.pos = p->tok.pos;
+    if (p->tok.kind == T_OUTPUT) {
+        f.file = CFG_FILE_OUTPUT;
+    } else if (p->tok.kind == T_STRING) {
+        f.file = p->tok.len ? CFG_FILE_NAMED : CFG_FILE_NONE;
+        f.name = strpool_intern_n(&cfg->pool, p->tok.text, p->tok.len);
+    } else {
+        return expected(p, "a file name, %O or '}'");
+    }
+    next(p);
+    if (!expect(p, T_COLON, "':'"))
+        return false;
+
+    /* A file named again adds to its entry. */
+    size_t index = 0;
+    while (index < cfg->nfiles && !(cfg->files[index].file == f.file &&
+                                     cfg->files[index].name == f.name))
+        index++;
+    if (index == cfg->nfiles) {
+        cfg->files = xgrow(cfg->files, &cfg->files_cap, cfg->nfiles + 1, sizeof *cfg->files);
+        cfg->files[cfg->nfiles++] = f;
+    }
+
+    while (p->tok.kind != T_SEMI) {
+        if (p->tok.kind != T_IDENT)
+            return expected(p, "an attribute or ';'");
+        Tok attr = p->tok;
+        next(p);
+        if (!tok_is(&attr, "format")) {
+            diag_error(&attr.pos, "unknown file attribute '%.*s'", (int)attr.len, attr.text);
+            p->failed = true;
+            if (!skip_value(p))
+                return false;
+        } else {
+            if (!expect(p, T_EQUALS, "'='"))
+                return false;
+            CfgFormat format;
+            if (tok_is(&p->tok, "bin") || tok_is(&p->tok, "binary"))
+                format = CFG_FORMAT_BIN;
+            else if (tok_is(&p->tok, "srec"))
+                format = CFG_FORMAT_SREC;
+            else if (tok_is(&p->tok, "ihex"))
+                format = CFG_FORMAT_IHEX;
+            else
+                return expected(p, "bin, srec or ihex");
+            next(p);
+            CfgFileFormat *e = &cfg->files[index];
+            if (e->has_format) {
+                char name[256];
+                describe_file(cfg, e, name, sizeof name);
+                diag_error(&attr.pos, "the format of %s is given twice", name);
+                diag_note(&e->format_pos, "it was first given here");
+                p->failed = true;
+            }
+            e->has_format = true;
+            e->format = format;
+            e->format_pos = attr.pos;
+        }
+        if (p->tok.kind == T_COMMA)
+            next(p);
+    }
+    next(p);
+    return true;
+}
+
 static bool parse_sections(Parser *p)
 {
     next(p);
     while (p->tok.kind != T_EOF) {
         if (p->tok.kind != T_IDENT)
-            return expected(p, "MEMORY or SEGMENTS");
+            return expected(p, "MEMORY, FILES or SEGMENTS");
         Tok section = p->tok;
-        ItemKind kind;
+        ItemKind kind = ITEM_MEMORY;
+        bool files = false;
         if (tok_is(&section, "memory")) {
             kind = ITEM_MEMORY;
         } else if (tok_is(&section, "segments")) {
             kind = ITEM_SEGMENT;
+        } else if (tok_is(&section, "files")) {
+            files = true;
         } else {
-            static const char *const later[] = { "files", "symbols", "features", "formats" };
+            static const char *const later[] = { "symbols", "features", "formats" };
             if (in_list(&section, later, sizeof later / sizeof later[0]))
                 diag_error(&section.pos, "the %.*s section is not supported yet", (int)section.len,
                            section.text);
@@ -580,7 +673,7 @@ static bool parse_sections(Parser *p)
         if (!expect(p, T_LBRACE, "'{'"))
             return false;
         while (p->tok.kind != T_RBRACE) {
-            if (!parse_item(p, kind))
+            if (!(files ? parse_file(p) : parse_item(p, kind)))
                 return false;
         }
         next(p);
@@ -606,6 +699,25 @@ static void resolve_loads(Parser *p)
     }
 }
 
+/* Check that each file in FILES is one that MEMORY writes. */
+static void resolve_files(Parser *p)
+{
+    const Config *cfg = p->cfg;
+    for (size_t i = 0; i < cfg->nfiles; i++) {
+        const CfgFileFormat *f = &cfg->files[i];
+        size_t m = 0;
+        while (m < cfg->nmems && !same_file(cfg, f, &cfg->mems[m]))
+            m++;
+        if (m == cfg->nmems) {
+            char name[256];
+            describe_file(cfg, f, name, sizeof name);
+            diag_error(&f->pos, "no memory area is written to %s%s",
+                       f->file == CFG_FILE_OUTPUT ? "" : "file ", name);
+            p->failed = true;
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ */
 
 void config_init(Config *cfg)
@@ -619,6 +731,7 @@ void config_free(Config *cfg)
     strpool_free(&cfg->pool);
     free(cfg->mems);
     free(cfg->segs);
+    free(cfg->files);
     memset(cfg, 0, sizeof *cfg);
 }
 
@@ -633,8 +746,10 @@ bool config_parse(Config *cfg, const char *name, const char *text, size_t len)
     p.line = 1;
 
     bool ok = parse_sections(&p);
-    if (ok)
+    if (ok) {
         resolve_loads(&p);
+        resolve_files(&p);
+    }
     free(p.load_name);
     free(p.load_pos);
     return ok && !p.failed;
@@ -664,4 +779,14 @@ long config_find_segment(const Config *cfg, const char *name)
             return (long)i;
     }
     return -1;
+}
+
+CfgFormat config_format(const Config *cfg, size_t m)
+{
+    for (size_t i = 0; i < cfg->nfiles; i++) {
+        const CfgFileFormat *f = &cfg->files[i];
+        if (f->has_format && same_file(cfg, f, &cfg->mems[m]))
+            return f->format;
+    }
+    return CFG_FORMAT_BIN;
 }

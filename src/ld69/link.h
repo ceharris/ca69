@@ -22,9 +22,14 @@
  *   value is 0 is an error or a warning, as it says, and a page assertion
  *   (.setdp) whose address isn't in its page is an error.
  *
- * Each memory area is then written to its file, as a raw binary image
- * starting at the area's start address and ending at its last
- * initialized byte (or at its end, with `fill = yes`).
+ * Each memory area is then written to its file, in the file's format
+ * (FILES). As a raw binary image (bin), it starts at the area's start
+ * address and ends at its last initialized byte (or at its end, with
+ * `fill = yes`). As S-records (srec) or Intel HEX (ihex), only its
+ * initialized bytes are written, at their addresses: not the gaps
+ * between segments, uninitialized bytes or `fill = yes` padding. Records
+ * hold at most 16 bytes, and a new one starts where initialized bytes
+ * resume after a gap; lines end with CR LF on every platform.
  *
  * Symbols: each object's exports, and for each segment with `define =
  * yes` __NAME_LOAD__ and __NAME_RUN__ (its address) and __NAME_SIZE__.
@@ -69,6 +74,7 @@ typedef struct LinkSegment {
 /* A memory area's contents. */
 typedef struct LinkArea {
     uint8_t *data;      /* the area's `size` bytes */
+    bool *init;         /* per byte: initialized by an object */
     uint32_t len;       /* how many to write: `size` with `fill = yes`,
                            otherwise up to its last initialized byte */
 } LinkArea;
@@ -133,8 +139,8 @@ bool link_symbol_value(Linker *l, const char *name, int32_t *value);
 /*
  * Write each memory area that has a file to it, after link_run: `output`
  * for the output file (%O). Areas with the same file are written one
- * after another, in the order MEMORY lists them. False after reporting
- * an error.
+ * after another, in the order MEMORY lists them (in S-records or Intel
+ * HEX, followed by one end record). False after reporting an error.
  */
 bool link_write(const Linker *l, const char *output);
 
