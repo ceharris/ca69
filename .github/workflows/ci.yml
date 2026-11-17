@@ -1,13 +1,17 @@
 name: CI
 
-# Pull requests and pushes to main build on Linux only. macOS and Windows
-# runners cost several times as much (macOS about 10x, Windows about 1.7x),
-# so those builds run only when the workflow is started by hand:
-# `gh workflow run CI --ref <branch>` (which builds on Linux too).
+# Pull requests and pushes to main build on Linux, on ARM64 runners, which
+# cost less than x64 ones. macOS and Windows runners cost several times as
+# much (macOS about 10x, Windows about 1.7x), so those builds run only when
+# the workflow is started by hand: `gh workflow run CI --ref <branch>`
+# (which builds on Linux too). Changes to Markdown files alone (the docs
+# and project notes) start no run.
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md']
   pull_request:
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
@@ -28,13 +32,13 @@ jobs:
       matrix:
         include:
           - name: Linux GCC
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             cc: gcc
           - name: Linux Clang
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             cc: clang
           - name: Linux Clang ASan+UBSan
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             cc: clang
             cmake_args: -DCA69_SANITIZE=ON
     steps:
@@ -92,7 +96,7 @@ jobs:
 
   tools:
     name: Developer tools
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v5
 

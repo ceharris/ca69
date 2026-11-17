@@ -50,8 +50,11 @@ Claude's per-machine memory directory:
 - Branch names describe the unit of work, e.g. `milestone-0`,
   `m1-expressions`.
 - CI (`.github/workflows/ci.yml`) builds with `-DCA69_WERROR=ON` and runs
-  ctest on Linux (GCC, Clang, Clang with ASan/UBSan) for every PR and push
-  to `main`; it must pass before a PR is merged. CI minutes are budgeted:
+  ctest on Linux (GCC, Clang, Clang with ASan/UBSan; ARM64 runners, which
+  cost less than x64) for every PR and push to `main`; it must pass before
+  a PR is merged. A PR or push that changes only Markdown files (docs and
+  project notes) starts no run, so such a PR has no checks to wait for.
+  CI minutes are budgeted:
   macOS runners cost about 10x Linux and Windows about 1.7x, and they used
   most of a month's budget in a few days. So macOS (Clang) and Windows
   (MSVC) build only when the workflow is started by hand (`gh workflow run
