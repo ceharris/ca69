@@ -215,7 +215,10 @@ tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
   --dump-exports x.o` shows address sizes. ca65 assembles 6502 code, so
   use 6502 instructions (`lda`, `nop`), and don't name symbols or macro
   parameters `a`, `x` or `y`: they are 6502 register names, and the probe
-  fails with misleading errors.
+  fails with misleading errors. The cc65 source of that build (Git
+  16258d812) may be checked out at `../../6502/cc65`; when a probe
+  leaves a question open, `src/ca65/` there (`symtab.c`, `symbol.c`,
+  `expr.c`, `pseudo.c`) and `doc/ca65.sgml` settle what ca65 does.
 - Link-test images in `tests/link/*.bin` are checked byte for byte
   against lwasm (`lwasm --format=raw`), with the same program written at
   fixed addresses: imported or placed symbols become `equ`s at their
