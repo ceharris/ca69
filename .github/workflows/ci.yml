@@ -1,16 +1,22 @@
 name: CI
 
+# Pull requests build on Linux and Windows. macOS runners are often slow
+# to start, so macOS builds only on main (after a PR merges) and when the
+# workflow is run by hand (`gh workflow run CI --ref <branch>`).
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a PR cancels its run in progress; on main, every commit
+# gets a complete run, so each has a macOS result.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -30,9 +36,6 @@ jobs:
             os: ubuntu-latest
             cc: clang
             cmake_args: -DCA69_SANITIZE=ON
-          - name: macOS Clang
-            os: macos-latest
-            cc: clang
           - name: Windows MSVC
             os: windows-latest
             cc: cl
@@ -43,6 +46,24 @@ jobs:
         env:
           CC: ${{ matrix.cc }}
         run: cmake -S . -B build -DCA69_WERROR=ON ${{ matrix.cmake_args }}
+
+      - name: Build
+        run: cmake --build build --config Debug --parallel
+
+      - name: Test
+        run: ctest --test-dir build --build-config Debug --output-on-failure
+
+  macos:
+    name: macOS Clang
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        env:
+          CC: clang
+        run: cmake -S . -B build -DCA69_WERROR=ON
 
       - name: Build
         run: cmake --build build --config Debug --parallel
