@@ -743,7 +743,7 @@ How it works (milestone 3, task 10; checked with ca65 and ld65 2.19;
 - Messages are at the start of the expression, "file:line:col: error:
   message" (ca65 and ld65 give only the line), with "assertion failed"
   when there is no message. An empty message (`""`) counts as none;
-  ca65 prints an empty message.
+  ca65 prints an empty message (decided by the user in review of #29).
 - `ld69` checks every object's assertions in order, after the fixups,
   and reports every failure (ld65 stops at the first failed error). A
   failed warning doesn't fail the link.
