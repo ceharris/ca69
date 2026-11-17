@@ -22,6 +22,7 @@ void link_free(Linker *l)
         free(l->objs[i].name);
         obj_free(&l->objs[i].obj);
         free(l->objs[i].seg_addr);
+        free(l->objs[i].seg_fill);
         free(l->objs[i].seg_area);
         free(l->objs[i].import_sym);
     }
@@ -52,6 +53,7 @@ void link_add_object(Linker *l, ObjFile *obj, const char *name)
     obj_init(obj);
     size_t n = o->obj.nsegs ? o->obj.nsegs : 1;
     o->seg_addr = xcalloc(n, sizeof *o->seg_addr);
+    o->seg_fill = xcalloc(n, sizeof *o->seg_fill);
     o->seg_area = xcalloc(n, sizeof *o->seg_area);
     o->import_sym = xcalloc(o->obj.nimports ? o->obj.nimports : 1, sizeof *o->import_sym);
 }
@@ -175,7 +177,9 @@ static bool place_area(Linker *l, size_t m)
         for (size_t i = 0; i < ls->npieces; i++) {
             LinkObject *o = &l->objs[ls->pieces[i].obj];
             size_t j = ls->pieces[i].seg;
+            uint64_t before = pc;
             pc = align_up(pc, o->obj.segs[j].align);
+            o->seg_fill[j] = (uint32_t)(pc - before);
             o->seg_addr[j] = (uint32_t)(pc < limit ? pc : limit);
             o->seg_area[j] = m;
             pc += o->obj.segs[j].size;
@@ -462,7 +466,7 @@ static const char *definer(const Linker *l, const LinkSymbol *sym)
 
 /* Add a symbol; false after reporting if the name is already defined. */
 static bool add_symbol(Linker *l, const char *name, size_t obj, size_t exp, SrcPos pos,
-                       ObjAddrSize addrsize, LinkSymState state, int32_t value)
+                       ObjAddrSize addrsize, bool label, LinkSymState state, int32_t value)
 {
     StrId id = strpool_intern(&l->names, name);
     size_t first = symbol_of(l, id);
@@ -478,7 +482,7 @@ static bool add_symbol(Linker *l, const char *name, size_t obj, size_t exp, SrcP
         memset(l->sym_of + old, 0, (l->sym_of_cap - old) * sizeof *l->sym_of);
     }
     l->syms = xgrow(l->syms, &l->syms_cap, l->nsyms + 1, sizeof *l->syms);
-    l->syms[l->nsyms] = (LinkSymbol){ id, obj, exp, pos, addrsize, state, value };
+    l->syms[l->nsyms] = (LinkSymbol){ id, obj, exp, pos, addrsize, label, false, state, value };
     l->sym_of[id] = ++l->nsyms;
     return true;
 }
@@ -504,7 +508,7 @@ static bool define_symbols(Linker *l)
             sb_printf(&name, "__%s_%s__", cfg_seg_name(l, s), suffix[k]);
             int32_t v = (int32_t)(k == 2 ? l->segs[s].size : l->segs[s].start);
             ok = add_symbol(l, sb_cstr(&name), LINK_CONFIG, 0, cs->pos, OBJ_ADDR_ABSOLUTE,
-                            LSYM_DONE, v) && ok;
+                            k != 2, LSYM_DONE, v) && ok;
             sb_free(&name);
         }
     }
@@ -513,7 +517,7 @@ static bool define_symbols(Linker *l)
         for (size_t j = 0; j < obj->nexports; j++) {
             const ObjExport *exp = &obj->exports[j];
             ok = add_symbol(l, strpool_str(&obj->pool, exp->name), i, j, exp->pos,
-                            exp->addrsize, LSYM_PENDING, 0) && ok;
+                            exp->addrsize, exp->kind == OBJ_EXPORT_LABEL, LSYM_PENDING, 0) && ok;
         }
     }
     for (size_t i = 0; i < l->nobjs; i++) {
@@ -528,6 +532,7 @@ static bool define_symbols(Linker *l)
                 continue;
             }
             o->import_sym[j] = s - 1;
+            l->syms[s - 1].referenced = true;
             const LinkSymbol *sym = &l->syms[s - 1];
             if (imp->addrsize == OBJ_ADDR_DIRECT && sym->addrsize != OBJ_ADDR_DIRECT) {
                 diag_warning(&imp->pos, "'%s' is imported as direct, but %s defines it as %s",
@@ -586,7 +591,14 @@ bool link_run(Linker *l)
         }
     }
     ok = apply_fixups(l);
-    return check_asserts(l) && ok;
+    ok = check_asserts(l) && ok;
+    /* Every export, used or not (each error is reported once, by eval_symbol). */
+    for (size_t s = 0; s < l->nsyms; s++) {
+        int32_t v;
+        if (eval_symbol(l, s, &v) != EVAL_OK)
+            ok = false;
+    }
+    return ok;
 }
 
 /* ------------------------------------------------------------------ */

@@ -83,9 +83,16 @@ typedef struct ObjImport {
     SrcPos pos;        /* of the .import */
 } ObjImport;
 
+/* What an exported symbol is (for the linker's map). */
+typedef enum ObjExportKind {
+    OBJ_EXPORT_LABEL = 1,    /* name: */
+    OBJ_EXPORT_CONSTANT = 2  /* name = value */
+} ObjExportKind;
+
 typedef struct ObjExport {
     StrId name;
     ObjAddrSize addrsize;
+    ObjExportKind kind;
     SrcPos pos;        /* of its definition */
     Expr *expr;        /* its value; owned */
 } ObjExport;
@@ -158,8 +165,8 @@ void obj_add_fixup(ObjFile *obj, size_t seg, uint32_t offset, ObjFixupKind kind,
 size_t obj_add_import(ObjFile *obj, const char *name, ObjAddrSize addrsize, const SrcPos *pos);
 
 /* Add an export; takes ownership of `expr`. */
-void obj_add_export(ObjFile *obj, const char *name, ObjAddrSize addrsize, Expr *expr,
-                    const SrcPos *pos);
+void obj_add_export(ObjFile *obj, const char *name, ObjAddrSize addrsize, ObjExportKind kind,
+                    Expr *expr, const SrcPos *pos);
 
 /*
  * Add an assertion of kind OBJ_ASSERT_EXPR; takes ownership of `expr`.

@@ -277,7 +277,8 @@ set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
 foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg reserve.s reserve.cfg
         org.s org.cfg direct-main.s direct-lib.s direct.cfg direct-checks.s direct-checks-abs.s
         direct-cross.cfg assert.s assert.cfg assert-moved.cfg setdp.s setdp.cfg setdp-moved.cfg
-        hex.s hex-srec.cfg hex-ihex.cfg)
+        hex.s hex-srec.cfg hex-ihex.cfg map-a.s map-b.s map.cfg unused-export.s unused-zero.s
+        unused-export.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -420,6 +421,39 @@ foreach(fmt srec ihex)
         THEN $<TARGET_FILE:ld69> --config hex-${fmt}.cfg -o hex.${ext} hex-${fmt}.o
         THEN ${CMAKE_COMMAND} -E compare_files hex.${ext} ${CMAKE_CURRENT_SOURCE_DIR}/link/hex.${ext})
 endforeach()
+# Map files (-m, -vm), compared as text (cmake -E cat; see
+# run_and_compare.cmake).
+foreach(kind map map-verbose)
+    if(kind STREQUAL "map")
+        set(opts "")
+    else()
+        set(opts "-vm")
+    endif()
+    add_test(NAME ld69_${kind}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/link/${kind}.map
+                ${CMAKE_COMMAND} -E rm -f ${kind}-a.o ${kind}-b.o ${kind}.map
+                THEN $<TARGET_FILE:ca69> map-a.s
+                THEN $<TARGET_FILE:ca69> map-b.s
+                THEN $<TARGET_FILE:ld69> --config map.cfg -o ${kind}.bin --mapfile ${kind}.map
+                     ${opts} map-a.o map-b.o
+                THEN ${CMAKE_COMMAND} -E cat ${kind}.map
+        WORKING_DIRECTORY ${LINK_TEST_DIR})
+    # Both assemble map-a.o and map-b.o.
+    set_tests_properties(ld69_${kind} PROPERTIES RESOURCE_LOCK map-objects)
+endforeach()
+# Every export is computed, so one that nothing uses fails the link if its
+# value has an error, with a map file or without one.
+ld69_link_test(ld69_unused_export_setup
+    $<TARGET_FILE:ca69> unused-export.s
+    THEN $<TARGET_FILE:ca69> unused-zero.s)
+set_tests_properties(ld69_unused_export_setup PROPERTIES FIXTURES_SETUP unused_export)
+add_test(NAME ld69_unused_export_error
+    COMMAND ld69 --config unused-export.cfg -o unused.bin unused-export.o unused-zero.o
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+set_tests_properties(ld69_unused_export_error PROPERTIES
+    FIXTURES_REQUIRED unused_export
+    PASS_REGULAR_EXPRESSION "^unused-export.s:5:1: error: division by zero\r?\n$")
 # The SB 6809 Mk2 ROM, ported from lwasm syntax (tests/link/mk2/README.md):
 # five modules linked into a 32K EEPROM image, identical to lwlink's.
 set(MK2_TEST_DIR ${LINK_TEST_DIR}/mk2)
@@ -461,6 +495,16 @@ foreach(fmt srec ihex)
         WORKING_DIRECTORY ${MK2_TEST_DIR})
     set_tests_properties(ld69_link_mk2_${fmt} PROPERTIES FIXTURES_REQUIRED mk2)
 endforeach()
+# ... and its map, which gives the addresses of the ROM's routines.
+add_test(NAME ld69_link_mk2_map
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/link/mk2/mk2.map
+            ${CMAKE_COMMAND} -E rm -f mk2-map.bin mk2.map
+            THEN $<TARGET_FILE:ld69> --config mk2.cfg -o mk2-map.bin -m mk2.map
+                 monitor.o acia.o stdio.o vectors.o registers.o
+            THEN ${CMAKE_COMMAND} -E cat mk2.map
+    WORKING_DIRECTORY ${MK2_TEST_DIR})
+set_tests_properties(ld69_link_mk2_map PROPERTIES FIXTURES_REQUIRED mk2)
 
 # Nothing is written after an error: here, imports nothing exports.
 ld69_link_test(ld69_link_unresolved

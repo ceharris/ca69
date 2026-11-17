@@ -86,9 +86,11 @@ static void build_sample(ObjFile *obj)
     obj_add_fixup(obj, cs, 12, OBJ_FIX_WRAP16, bin(OP_MAX, num(-70000), num(INT32_MIN)), &a5);
     obj_add_fixup(obj, cs, 14, OBJ_FIX_LONG, bin(OP_MUL, num(0x12345), num(-1)), &a5);
 
-    obj_add_export(obj, "start", OBJ_ADDR_ABSOLUTE, expr_segment(a1, (uint32_t)cs), &a1);
-    obj_add_export(obj, "count", OBJ_ADDR_ABSOLUTE, num(42), &SRCPOS_NONE);
-    obj_add_export(obj, "zp", OBJ_ADDR_DIRECT, bin(OP_ADD, expr_segment(b1, (uint32_t)ds), num(1)),
+    obj_add_export(obj, "start", OBJ_ADDR_ABSOLUTE, OBJ_EXPORT_LABEL,
+                   expr_segment(a1, (uint32_t)cs), &a1);
+    obj_add_export(obj, "count", OBJ_ADDR_ABSOLUTE, OBJ_EXPORT_CONSTANT, num(42), &SRCPOS_NONE);
+    obj_add_export(obj, "zp", OBJ_ADDR_DIRECT, OBJ_EXPORT_LABEL,
+                   bin(OP_ADD, expr_segment(b1, (uint32_t)ds), num(1)),
                    &b1);
 
     obj_add_assert(obj, OBJ_ASSERT_ERROR,
@@ -663,8 +665,8 @@ static void test_bad_entries(void)
     sb_clear(&enc);
 
     obj_init(&obj);
-    obj_add_export(&obj, "x", OBJ_ADDR_ABSOLUTE, num(1), &SRCPOS_NONE);
-    obj_add_export(&obj, "x", OBJ_ADDR_ABSOLUTE, num(2), &SRCPOS_NONE);
+    obj_add_export(&obj, "x", OBJ_ADDR_ABSOLUTE, OBJ_EXPORT_CONSTANT, num(1), &SRCPOS_NONE);
+    obj_add_export(&obj, "x", OBJ_ADDR_ABSOLUTE, OBJ_EXPORT_CONSTANT, num(2), &SRCPOS_NONE);
     CHECK(obj_encode(&obj, &enc));
     obj_free(&obj);
     CHECK_REJECTED(&enc, "'x' is exported twice");
@@ -675,6 +677,13 @@ static void test_bad_entries(void)
     CHECK(obj_encode(&obj, &enc));
     obj_free(&obj);
     CHECK_REJECTED(&enc, "address size 2 is unknown");
+    sb_clear(&enc);
+
+    obj_init(&obj);
+    obj_add_export(&obj, "x", OBJ_ADDR_ABSOLUTE, (ObjExportKind)3, num(1), &SRCPOS_NONE);
+    CHECK(obj_encode(&obj, &enc));
+    obj_free(&obj);
+    CHECK_REJECTED(&enc, "export kind 3 is unknown");
     sb_clear(&enc);
 
     obj_init(&obj);
@@ -780,9 +789,9 @@ static void test_print(void)
                  "  fixup 0021 WORD = [VARS]  at a.s:1:1\n"
                  "import putc: absolute  at a.s:3:9\n"
                  "import dp_var: direct  at b.inc:1:2\n"
-                 "export start: absolute = [CODE]  at a.s:1:1\n"
-                 "export count: absolute = 42\n"
-                 "export zp: direct = (+ [DATA] 1)  at b.inc:1:2\n"
+                 "export start: absolute label = [CODE]  at a.s:1:1\n"
+                 "export count: absolute constant = 42\n"
+                 "export zp: direct label = (+ [DATA] 1)  at b.inc:1:2\n"
                  "assert error: (< [CODE] putc) \"CODE is too high\"  at a.s:3:9\n"
                  "assert warning: (= [VARS] 0)  at b.inc:1:2\n"
                  "assert error: dp_var in page $20  at a.s:5:13\n"

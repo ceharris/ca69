@@ -76,8 +76,9 @@ void obj_print(StrBuf *out, const ObjFile *obj)
     }
     for (size_t i = 0; i < obj->nexports; i++) {
         const ObjExport *ex = &obj->exports[i];
-        sb_printf(out, "export %s: %s = ", strpool_str(&obj->pool, ex->name),
-                  addrsize_name(ex->addrsize));
+        sb_printf(out, "export %s: %s %s = ", strpool_str(&obj->pool, ex->name),
+                  addrsize_name(ex->addrsize),
+                  ex->kind == OBJ_EXPORT_LABEL ? "label" : "constant");
         expr_print(out, ex->expr, leaf_name, &n);
         print_pos(out, &ex->pos);
         sb_appendc(out, '\n');

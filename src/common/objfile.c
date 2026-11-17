@@ -154,21 +154,22 @@ size_t obj_add_import(ObjFile *obj, const char *name, ObjAddrSize addrsize, cons
     return add_import(obj, strpool_intern(&obj->pool, name), addrsize, pos);
 }
 
-static void add_export(ObjFile *obj, StrId name, ObjAddrSize addrsize, Expr *expr,
-                       const SrcPos *pos)
+static void add_export(ObjFile *obj, StrId name, ObjAddrSize addrsize, ObjExportKind kind,
+                       Expr *expr, const SrcPos *pos)
 {
     obj->exports = xgrow(obj->exports, &obj->exports_cap, obj->nexports + 1, sizeof *obj->exports);
     ObjExport *ex = &obj->exports[obj->nexports++];
     ex->name = name;
     ex->addrsize = addrsize;
+    ex->kind = kind;
     ex->pos = *pos;
     ex->expr = expr;
 }
 
-void obj_add_export(ObjFile *obj, const char *name, ObjAddrSize addrsize, Expr *expr,
-                    const SrcPos *pos)
+void obj_add_export(ObjFile *obj, const char *name, ObjAddrSize addrsize, ObjExportKind kind,
+                    Expr *expr, const SrcPos *pos)
 {
-    add_export(obj, strpool_intern(&obj->pool, name), addrsize, expr, pos);
+    add_export(obj, strpool_intern(&obj->pool, name), addrsize, kind, expr, pos);
 }
 
 static ObjAssert *add_assert(ObjFile *obj, ObjAssertKind kind, ObjAssertAction action,
@@ -374,6 +375,7 @@ static void encode_exports(Encoder *e, StrBuf *out)
         const ObjExport *ex = &e->obj->exports[i];
         put_string(e, out, ex->name);
         put_u8(out, (uint8_t)ex->addrsize);
+        put_u8(out, (uint8_t)ex->kind);
         put_pos(e, out, &ex->pos);
         put_expr(e, out, ex->expr, 1);
     }
@@ -803,10 +805,15 @@ static void decode_segments(Decoder *d)
 static void decode_exports(Decoder *d)
 {
     ObjFile *obj = d->obj;
-    uint32_t n = get_count(d, 18);
+    uint32_t n = get_count(d, 19);
     for (uint32_t i = 0; i < n && !d->failed; i++) {
         StrId name = get_name(d, "an export");
         ObjAddrSize size = get_addrsize(d);
+        uint8_t kind = get_u8(d);
+        if (!d->failed && kind != OBJ_EXPORT_LABEL && kind != OBJ_EXPORT_CONSTANT) {
+            bad(d, "export kind %u is unknown", kind);
+            return;
+        }
         SrcPos pos = get_pos(d);
         if (d->failed)
             return;
@@ -819,7 +826,7 @@ static void decode_exports(Decoder *d)
         Expr *e = get_expr(d, &pos, 1);
         if (!e)
             return;
-        add_export(obj, name, size, e, &pos);
+        add_export(obj, name, size, (ObjExportKind)kind, e, &pos);
     }
 }
 

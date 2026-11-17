@@ -1,0 +1,41 @@
+Modules list:
+-------------
+map-a.o:
+    CODE              Offs=0000  Size=000B  Align=00001  Fill=0000
+    ZEROPAGE          Offs=0000  Size=0002  Align=00001  Fill=0000
+    DATA              Offs=0001  Size=000A  Align=00004  Fill=0001
+map-b.o:
+    CODE              Offs=000B  Size=0004  Align=00001  Fill=0000
+    DATA              Offs=000D  Size=0001  Align=00004  Fill=0002
+    BSS               Offs=0000  Size=0010  Align=00001  Fill=0000
+
+
+Segment list:
+-------------
+Name                 Start   End  Size  Align
+---------------------------------------------
+ZEROPAGE              0000  0001  0002  00001
+BSS                   0200  020F  0010  00001
+CODE                  8000  800E  000F  00001
+DATA                  800F  801C  000E  00004
+
+
+Exports list by name:
+---------------------
+ext                       800B RLA    start                     8000 RLA
+
+
+
+Exports list by value:
+----------------------
+start                     8000 RLA    ext                       800B RLA
+
+
+
+Imports list:
+-------------
+ext (map-b.o):
+    map-a.o                   map-a.s:2
+start (map-a.o):
+    map-b.o                   map-b.s:3
+
