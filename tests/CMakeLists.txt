@@ -203,7 +203,7 @@ ca69_output_test(od69_two_files od69-two.out
 set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
 foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg reserve.s reserve.cfg
         org.s org.cfg direct-main.s direct-lib.s direct.cfg direct-checks.s direct-checks-abs.s
-        direct-cross.cfg assert.s assert.cfg assert-moved.cfg)
+        direct-cross.cfg assert.s assert.cfg assert-moved.cfg setdp.s setdp.cfg setdp-moved.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -313,6 +313,22 @@ set_tests_properties(ld69_assert_failures PROPERTIES
     FIXTURES_REQUIRED asserts
     PASS_REGULAR_EXPRESSION
     "assert.s:6:17: error: start must be at \\$E000\r?\nassert.s:11:17: warning: table isn't page aligned\r?\n$")
+# .setdp: a direct segment at $2000, with DP set to match (the image
+# checked against lwasm); moved to $3000, page assertions fail.
+ld69_link_test(ld69_link_setdp
+    ${CMAKE_COMMAND} -E rm -f setdp.o setdp.bin
+    THEN $<TARGET_FILE:ca69> setdp.s
+    THEN $<TARGET_FILE:ld69> --config setdp.cfg -o setdp.bin setdp.o
+    THEN ${CMAKE_COMMAND} -E compare_files setdp.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/setdp.bin
+    THEN FAILS $<TARGET_FILE:ld69> --config setdp-moved.cfg -o setdp-moved.bin setdp.o)
+set_tests_properties(ld69_link_setdp PROPERTIES FIXTURES_SETUP setdp)
+add_test(NAME ld69_setdp_moved
+    COMMAND ld69 --config setdp-moved.cfg -o setdp-moved.bin setdp.o
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+set_tests_properties(ld69_setdp_moved PROPERTIES
+    FIXTURES_REQUIRED setdp
+    PASS_REGULAR_EXPRESSION
+    "setdp.s:18:18: error: address \\$2003 is not in the direct page of 'DPVARS' \\(\\$3000-\\$30FF\\)\r?\nsetdp.s:21:17: error: address \\$3000 is not in the direct page \\(\\$2000-\\$20FF\\)\r?\n$")
 # Nothing is written after an error: here, imports nothing exports.
 ld69_link_test(ld69_link_unresolved
     ${CMAKE_COMMAND} -E rm -f unresolved.bin

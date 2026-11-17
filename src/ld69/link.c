@@ -351,8 +351,61 @@ static bool apply_fixups(Linker *l)
 }
 
 /*
- * Check every object's assertions, in order; a failed one is an error or
- * a warning, with its message or "assertion failed".
+ * The page a page assertion names: its own, or the page segment
+ * `as->segment` starts in, which must be direct. False after reporting a
+ * problem with the segment (once for each object and segment).
+ */
+static bool assert_page(Linker *l, size_t obj, const ObjAssert *as, uint8_t *page)
+{
+    const ObjFile *o = &l->objs[obj].obj;
+    if (strpool_len(&o->pool, as->segment) == 0) {
+        *page = as->page;
+        return true;
+    }
+    const char *name = strpool_str(&o->pool, as->segment);
+    long s = config_find_segment(l->cfg, name);
+    bool first = true;
+    for (size_t j = 0; j < (size_t)(as - o->asserts); j++)
+        first = first && !(o->asserts[j].kind == OBJ_ASSERT_PAGE &&
+                           o->asserts[j].segment == as->segment);
+    if (s < 0) {
+        if (first)
+            diag_error(&as->pos, "'.setdp' names segment '%s', which isn't in the linker "
+                       "configuration", name);
+        return false;
+    }
+    const LinkSegment *ls = &l->segs[s];
+    if (ls->npieces == 0 || ls->addrsize != OBJ_ADDR_DIRECT) {
+        if (first)
+            diag_error(&as->pos, "'.setdp' names segment '%s', which isn't direct", name);
+        return false;
+    }
+    *page = (uint8_t)(ls->start >> 8);
+    return true;
+}
+
+/* Check a page assertion whose address is `v`; false after reporting. */
+static bool check_page(Linker *l, size_t obj, const ObjAssert *as, int32_t v)
+{
+    uint8_t page;
+    if (!assert_page(l, obj, as, &page))
+        return false;
+    if (v >= 0 && v <= 0xFFFF && (uint32_t)v >> 8 == page)
+        return true;
+    const ObjFile *o = &l->objs[obj].obj;
+    StrBuf where = STRBUF_INIT;
+    if (strpool_len(&o->pool, as->segment) > 0)
+        sb_printf(&where, "of '%s' ", strpool_str(&o->pool, as->segment));
+    diag_error(&as->pos, "address $%04lX is not in the direct page %s($%02X00-$%02XFF)",
+               (unsigned long)((uint32_t)v & 0xFFFF), sb_cstr(&where), page, page);
+    sb_free(&where);
+    return false;
+}
+
+/*
+ * Check every object's assertions, in order. A failed expression
+ * assertion is an error or a warning, with its message or "assertion
+ * failed"; a failed page assertion is an error.
  */
 static bool check_asserts(Linker *l)
 {
@@ -369,6 +422,10 @@ static bool check_asserts(Linker *l)
                 if (st != EVAL_ERROR)
                     diag_error(&as->pos, "internal error: the value can't be computed");
                 ok = false;
+                continue;
+            }
+            if (as->kind == OBJ_ASSERT_PAGE) {
+                ok = check_page(l, i, as, v) && ok;
                 continue;
             }
             if (v != 0)
