@@ -562,8 +562,8 @@ in `ld69`, `.export name = expr`, and `.error`/`.warning`/`.out` with
   each file being read, innermost first, then in each `-I` directory
   (`--include-dir`) in order, as ca65 does. The working directory isn't
   searched unless it is one of those. ca65 has a separate
-  `--bin-include-dir` for `.incbin`; `-I` serves both here (to be
-  revisited: see "Open questions").
+  `--bin-include-dir` for `.incbin`; `-I` served both here until
+  milestone 4, which follows ca65 (see "Milestone 4 outputs").
 - Names starting with `./` or `../` get no special treatment: they are
   searched like any other relative name, so `./x.inc` isn't tied to the
   including file's directory (if it isn't there, the search goes on) and
@@ -1065,8 +1065,9 @@ How symbols are resolved (milestone 2, task 7; `src/ld69/link.c`):
   needs it, so it may depend on imports: `back = start + 3` in one
   module, with `start` exported by another. An export that depends on
   itself is an error at its definition; an error in an export's value
-  is reported once, there. Exports nothing uses are never computed
-  (the map and label files of milestone 4 will compute them all).
+  is reported once, there. Exports nothing uses were never computed
+  until milestone 4, which computes every export on every link (see
+  "Milestone 4 outputs").
 
 ### Command lines
 
@@ -1074,16 +1075,20 @@ How symbols are resolved (milestone 2, task 7; `src/ld69/link.c`):
   name[=value]]... file.s`:
   the default output is the input name with its extension replaced by
   `.o`, as in ca65. `-I` has the long form `--include-dir`, as in ca65.
-  Command-line tests write into the build tree.
+  Command-line tests write into the build tree. Milestone 4 adds
+  `--bin-include-dir dir`, `-l file` (`--listing`), `--list-bytes n`,
+  `--list-expansions` and `-g` (`--debug-info`); see "Milestone 4
+  outputs".
 - `ld69 -C config [-o file] file.o...`: `-o` names `%O` (default
-  `a.out`, as in ld65). `-m` (map file) and `-Ln` come in milestone 4.
+  `a.out`, as in ld65). Milestone 4 adds `-m file` (`--mapfile`),
+  `-vm` and `-Ln file`.
 - `od69 file.o...`.
 - No built-in targets (ld65's `-t`) for now.
 
 ### Listings and debug information
 
 - `ca69` produces an **assembler listing** (source, addresses, bytes, macro
-  expansions).
+  expansions on request; see "Milestone 4 outputs").
 - ld65-style full debug info (`--dbgfile`) is **deferred**, but the
   architecture must allow it:
   - every token, expression, fragment, and symbol carries a source position
@@ -1091,6 +1096,248 @@ How symbols are resolved (milestone 2, task 7; `src/ld69/link.c`):
   - symbols are tracked with scopes from the start, even before
     `.proc`/`.scope` are implemented;
   - the object format is extensible (see above).
+
+### Milestone 4 outputs
+
+Decided in review of #32 (checked with ca65 2.19, ld65 2.19 and lwlink
+4.23). Milestone 4 adds a `ca69` listing, `ld69` output formats in
+ld65's `FILES` section (raw binary, S-records, Intel HEX), a map file,
+a label file with the labels `ca69 -g` writes into objects, and
+`--bin-include-dir`. It is done when output runs in an emulator of the
+SB 6809 Mk2. Still later (milestone 5): ld65's `--dbgfile`, line tables
+in objects, `ld69 -D`, an entry point (`SYMBOLS`, and the address in
+`S9` records), and label-file formats other than the generic one.
+
+**`--bin-include-dir`.** As in ca65: `-I` directories are searched for
+`.include` only, and `--bin-include-dir dir` (no short form) for
+`.incbin` only (ca65 2.19 fails to `.incbin` a file in a `-I`
+directory). The directories of the files being read are searched first
+for both, as before.
+
+**Listing** (`ca69 -l file`, `--listing`). ca65's layout:
+
+```
+ca65 V2.19 - Git 16258d812
+Main file   : a.s
+Current file: a.s
+
+000000r 1  A9 01        start:  lda #1
+000002r 1  AD rr rr             lda ext
+00000Dr 1                       .include "inc.inc"
+00000Dr 2  07                   .byte INCVAL
+00000Er 1  xx xx xx xx          .res 300
+000012r 1  xx xx xx xx
+000016r 1  xx xx xx xx
+00C000  1  EA           abs1:   nop
+```
+
+- A header (`ca69 VERSION`, the main file's name and the current
+  one's, as ca65 writes them), then one line per source line read:
+  address, `r` if it is relocatable (not in an `.org` region), the
+  include depth (1 for the main file), up to 4 bytes, and the line's
+  text as written (tabs kept).
+- Addresses have 4 hex digits, not ca65's 6.
+- Bytes the linker fills in are `rr`, uninitialized bytes `xx`. A
+  statement with more than 4 bytes continues on lines with only an
+  address and bytes, up to `--list-bytes n` bytes (default 12; 4 to
+  255, or 0 for no limit), which `.listbytes n` (or `unlimited`)
+  changes from where it appears. Bytes past the limit aren't shown.
+- Every line read is listed: lines in false conditionals, macro
+  definitions, `.include` lines (followed by the included file's
+  lines).
+- `.list on|off|+|-` adjusts a counter, as in ca65: `-l` starts it at
+  1, `on` adds 1, `off` subtracts 1 (below 0 is an error, ca65's
+  "Counter underflow"), and lines are listed while it is above 0. The
+  `.list` line that turns listing off is listed, and so is the one
+  that turns it back on.
+- The listing is written only if assembly succeeds (as ca65's), along
+  with the object file. No pages: ca65's `.pagelength` and
+  `--pagelength` aren't supported. Unlike ca65, no line is listed for
+  the end of the file (ca65 lists an empty one with the final
+  address).
+
+**Macro expansions in the listing.** Both ca65's style and lwasm's,
+because listing every expansion can make a listing very large:
+
+- By default, as ca65: the call line shows the expansion's bytes (up to
+  the `--list-bytes` limit, continued on further lines as for any
+  statement), and the expansion's lines aren't listed.
+- With `--list-expansions` (ca69's own; ca65 has no such option), as
+  lwasm: the call line has no bytes, and the expansion's lines follow
+  it, each with its address and bytes, the body's text as written in
+  the `.macro` (parameters not substituted; the bytes show the values),
+  and `+` after the depth for each level of expansion (`1+`, `1++`). A
+  nested call is listed the same way inside the expansion it is in.
+- `.list off` in a macro body hides what follows it in either style
+  (in the default one, the call line then shows only the bytes made
+  before it, as ca65 does).
+
+**Output formats.** ld65's `FILES` section gives each output file a
+format:
+
+```
+FILES {
+    %O: format = ihex;
+    "rom.bin": format = bin;
+}
+```
+
+- Formats `bin` (or `binary`, as in ld65; the default), `srec` and
+  `ihex`. ld65 has `o65` and `atari` and no hex formats, so `srec` and
+  `ihex` are ld69's own names (lwlink's `-f` values).
+- As in ld65, a file in `FILES` must be one that `MEMORY` names (`%O`
+  or a string), and a file's format may be given once. Unlike ld65,
+  `FILES` may come before `MEMORY`, as other sections may.
+- No command-line format option (lwlink's `-f`), as in ld65.
+
+**What an S-record or Intel HEX file holds.** Only initialized bytes,
+at their load addresses: each segment's bytes, but not the gaps between
+segments, uninitialized space (`.res` and `.align` without a fill
+value), `fill = yes` padding, or `bss` segments. `.res n, value` is
+initialized. A program loaded into RAM through a monitor then changes
+only the memory it defines (lwlink, similarly, leaves out `bss`
+sections). For an EEPROM programmer, the raw image (`fill = yes`) is
+the file to use, as `tests/link/mk2/mk2.bin` is; hex files get no
+address offset (what the ROM's own `Makefile` uses `srec_cat` for).
+
+**Records.**
+
+- At most 16 data bytes a record (as lwlink and lwasm), starting a
+  new record where initialized bytes resume after a gap.
+- S-records: `S1` data records and an `S9` end record with address 0.
+  No `S0` header or `S5` count, as lwlink: a simple monitor's loader
+  may handle only `S1` and `S9`.
+- Intel HEX: type 00 data records and the end record `:00000001FF`; no
+  extended address (types 02 and 04) or start address (03 and 05)
+  records, which 16-bit addresses don't need. The Mk2 monitor's loader
+  rejects every type but 00 and 01.
+- Lines end with CR LF on every platform, as lwlink and lwasm write
+  them: the Mk2 monitor ends a line only on CR. The listing, map and
+  label files end lines with LF on every platform, so their tests
+  compare the same bytes everywhere.
+- No entry point (lwlink's `-e`, which it writes in the `S9` record
+  and, not as the standard has it, in its Intel HEX end record): it
+  belongs with `SYMBOLS` in milestone 5.
+
+**Map file** (`ld69 -m file`, `--mapfile`; `-vm` for a verbose one).
+ld65's layout:
+
+```
+Modules list:
+-------------
+a.o:
+    CODE              Offs=000000  Size=000157  Align=00001  Fill=0000
+...
+Segment list:
+-------------
+Name                   Start     End    Size  Align
+----------------------------------------------------
+CODE                  008000  00815A  00015B  00001
+...
+Exports list by name:
+---------------------
+ext                       008157 RLA    start                     008000 RLA
+
+Exports list by value:
+...
+Imports list:
+-------------
+ext (m.o):
+    a.o                       a.s:1
+```
+
+- Each object's pieces of segments (offset in the segment, size,
+  alignment, padding before it); every segment (start, end, size,
+  alignment); exports by name and by value, two to a line, with flags;
+  and each import with the objects and positions that import it.
+- Addresses and sizes with 4 hex digits rather than 6 (sizes that
+  reach $10000 with 5), alignment as ld65.
+- Flags: `R` if something imports it, `L` for a label or `E` for a
+  constant, and the address size: `A` absolute or `D` direct (ld65's
+  `Z`). Objects record which exports are labels: a flag in the exports
+  section (format changed in place, still 1.0).
+- As in ld65, `-m` lists only exports that something imports, and
+  segments and pieces that aren't empty; `-vm` lists all of them,
+  including the linker's symbols (`__CODE_LOAD__`).
+
+**Every export computed.** ld65 computes exports nothing uses only
+when it writes a map or label file, so `bad = 5 / zero` fails the link
+only with `-m` or `-Ln`. `ld69` computes every export on every link,
+so asking for a map file can't change whether a link succeeds. Each
+error is still reported once, at the export.
+
+**Label file** (`ld69 -Ln file`). A generic format first, since it is
+easily converted to any other: one symbol a line, `NAME=VALUE`, no
+spaces, the value as `0x` and 4 uppercase hex digits (`start=0x8000`):
+
+- every export (including constants and the linker's symbols), then
+  every label from objects assembled with `-g`, each in the order of
+  the objects on the command line and of the symbols in each;
+- labels only, not `=` constants that aren't exported (as ld65), and not
+  unnamed labels; cheap locals as `@name` (the same name may appear
+  more than once, at different addresses, as in ld65's file);
+- an exported label once (ld65 lists it twice, from the export and from
+  the debug information).
+
+`-Ln` keeps ld65's option name, though ld65's file is VICE's format; a
+later option (such as `--label-format vice`) chooses other formats.
+The published xroar-dev (bluearcus/xroar-dev) reads symbols in a record
+format of its own (`tools/gensym.py`); the generic file can be
+converted to it.
+
+**Labels in objects.** `ca69 -g` (`--debug-info`, as in ca65) writes a
+new labels section (id 7): each label that isn't exported, with its
+name, expression (segment + offset, or a constant in an `.org` region)
+and position. Without `-g`, objects are as before. ld65 needs `ca65 -g`
+for labels in its label file too. Line tables (ca65's `-g` writes them
+too) wait for `--dbgfile`.
+
+**Loading in an emulator.** The milestone's "output loads" is shown in
+**usim** (Ray Bellis, github.com/raybellis/usim; C++20, MPL-2.0), used
+unless it turns out to have a blocker. usim is a library of emulated
+chips that a short C++ program wires into a machine: a 6809, and an
+MC6850 ACIA that interrupts on receive when its control register
+enables it, as the Mk2's ROM does (`$95`), with a console on the
+terminal (stdin and stdout, raw mode). Its example machine
+(`main09.cpp`: RAM at $0000, ROM at $E000, the ACIA at $C000 on FIRQ)
+loads its ROM from an Intel HEX file. The Mk2 differs in a few lines:
+ROM from $8000, the ACIA at $80F0 (in the I/O page at the start of the
+ROM's space, which the ACIA takes over), on IRQ.
+
+Others considered: XRoar and xroar-dev emulate Dragons and CoCos only,
+where the Mk2's ROM can't run; gorsat/6809's ACIA ignores its control
+register and never interrupts, so the interrupt-driven ROM can't run;
+MAME would need a Mk2 driver and a build from source.
+
+The test (milestone 4, task 5):
+
+- `tools/mk2emu/`: the Mk2 machine for usim (`mk2.cpp`, built against
+  a usim checkout next to this repository, like lwtools; a README says
+  how), and a script that runs it. Like `tools/golden.py`, a developer
+  tool: the build and the regular tests never need it.
+- A small program for the Mk2's RAM in `tests/link/mk2/`, which prints
+  a message through the ROM's routines (at addresses from the ROM's map
+  file), linked as Intel HEX and compared byte for byte with an
+  expected file like the other link tests.
+- The script starts the emulator with the ROM as `ld69` wrote it in
+  Intel HEX (so the emulator loads `ld69`'s Intel HEX directly), types
+  the monitor's `H` command and the program's Intel HEX, then a `J`
+  command to run it, and checks that the message is printed.
+- The Mk2 ROM is also linked as S-records and as Intel HEX and
+  compared with expected files in `tests/link/mk2/` (milestone 4, task
+  2). Before they are committed, each is converted back to a binary
+  with `srec_cat` (SRecord, another developer tool) and compared with
+  `mk2.bin`.
+- Optionally, the same program and ROM on the user's SB 6809 Mk2.
+
+Not yet checked (task 5 starts with these): that usim builds on macOS
+with clang; which device answers where the ACIA's addresses overlap the
+ROM's (attaching the ACIA last, or giving the ROM a hole); that the
+ACIA can drive the 6809's IRQ line instead of FIRQ; and how a run ends
+(at the end of input, usim's console reads $FF bytes forever, so the
+script ends with usim's `~.` escape, which halts it). If usim has a
+blocker, the user decides the fallback: a machine of our own on its
+6809 core, or a MAME driver.
 
 ## Architecture
 
@@ -1204,7 +1451,7 @@ committed golden data, and that is validated during milestone 1:
 
 Running test programs on hardware or an emulator is not needed to validate
 encodings; it becomes relevant in milestone 4, when linked images are checked
-to load and run.
+to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 
 ## Milestones
 
@@ -1219,7 +1466,7 @@ to load and run.
 
 ## Current status
 
-*Updated 2026-11-17 (milestone 3 done). Update this section whenever a PR merges.*
+*Updated 2026-11-17 (milestone 4 planned in #32). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -1280,36 +1527,45 @@ split in two before it started (`.setdp`, then the Mk2 ROM test), by
 the user's decision. (The split was estimated from about 6,500 lines of
 ROM source; without MS BASIC, which isn't ported, it is about 1,100.)
 
+**Milestone 4 — in progress.** Planned in #32 as these tasks (decisions
+under "Milestone 4 outputs"):
+
+| Task | Work | Status |
+|---|---|---|
+| 1 | Listing: the input layer records each line it reads (file, depth, text, in a false conditional or a macro body, from an expansion), and each statement its line; `-l`/`--listing`, `--list-bytes`, `--list-expansions`, `.list`, `.listbytes`; the listing writer (`src/ca69/listing.c`). `--bin-include-dir`. | next |
+| 2 | Output formats: `FILES` in the configuration (`format = bin`, `srec`, `ihex`); S-record and Intel HEX writers; the Mk2 ROM written in both, compared with expected files. | |
+| 3 | Map file: `-m`/`--mapfile` and `-vm`; every export computed on every link; a label/constant flag on exports (`OBJECT.md`, `objfile`, `objout`, `od69`). | |
+| 4 | Labels and the label file: `ca69 -g`/`--debug-info` writes a labels section (`OBJECT.md`, `objfile`, `objout`, `od69`); `ld69 -Ln` writes a label file of `NAME=VALUE` lines. | |
+| 5 | Loading in an emulator: an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, loads the program through the monitor and checks what it prints. Milestone 4 done. | |
+
+Estimates were about 550, 400, 450, 350 and 150 lines of non-test
+source (task 5's a developer tool, not in the build); a task that grows
+past about 700 lines is split. Task 4 needs 3 (both write every
+export's value, and the label file lists exports with the flag task 3
+adds). Task 5 needs 2. Tasks 1, 2 and 3 depend on nothing else in the
+milestone.
+
+What milestone 3 left for milestone 4 to build on:
+
+- Every statement records its position, segment, address, offset and
+  length (`AsmStmt`); the input stack reads each file whole, so a
+  line's text is at hand. Tokens replayed from a macro body carry the
+  body's positions. Nothing records the lines read, or those skipped
+  by a false conditional or stored as a macro body; the listing needs
+  every line.
+- Objects hold exports with their address sizes, but not whether each
+  is a label, and no labels that aren't exported.
+- `ld69` computes an export only when something uses it; the
+  configuration reader rejects `FILES` as not supported yet; the
+  linker knows each object's piece of each segment (offset, size,
+  alignment, the padding before it), which the map's modules list
+  shows.
+- The ca65, ld65 and lwlink probes behind the decisions were run from
+  the session scratchpad; repeat them with small files when in doubt
+  (`ca65 -l`, `ld65 -m`/`-vm`/`-Ln`, `lwlink -f ihex`/`-f srec`).
+
 Notes for resuming:
 
-- Milestone 4 starts with its plan, not code: a PR titled "Plan:
-  milestone 4 task breakdown (draft for review)" that changes only
-  `docs/PLAN.md` (and `CLAUDE.md` if conventions change), as #11 and #19
-  did for milestones 2 and 3. It gives the scope, the tasks (each a PR
-  of a few hundred lines of non-test source; split past about 700),
-  their dependencies, and numbered design questions (Q1, Q2, ...), each
-  with a recommendation. The user answers in review; the answers are
-  recorded in the plan before task 1 starts.
-- Milestone 4's scope (the milestones table, "Linker (`ld69`)",
-  "Listings and debug information", "Command lines"): a `ca69` listing
-  (source, addresses, bytes, macro expansions); S-record and Intel HEX
-  output from `ld69`; a map file (`-m`) and a label file (`-Ln`). Done
-  when output loads on hardware or in an emulator, so the plan should
-  say how that is shown (the Mk2 ROM in `tests/link/mk2/` is a
-  candidate).
-- Check ca65 2.19 and ld65 2.19 before drafting: `ca65 -l` (listing
-  layout, macro expansions, `.list`/`.listbytes`), `ld65 -m` (map
-  file sections), `ld65 -Ln` (VICE labels), and ld65's `FILES` section
-  (`format = bin`, ...). ld65 has no S-record or Intel HEX output, so
-  their config syntax and contents are ld69's own (lwlink's `-f srec`
-  and `-f ihex` show one answer, and the Mk2 ROM's `sbmk2.hex` is a
-  real example).
-- Facts already in the plan that bear on it: map and label files need
-  every export's value (now only computed when used; "How symbols are
-  resolved"), and local labels need a new object section ("Symbols and
-  other contents"); S-record and Intel HEX files may leave out
-  uninitialized bytes ("Uninitialized space and `bss`"); the open
-  questions below (label-file formats, `--bin-include-dir`).
 - `ca69 file` assembles relocatable code and writes `file.o` (or `-o
   name`); `od69 file.o` prints it. `--dump-code` shows each statement's
   segment, address (an offset outside `.org`) and bytes instead, with
@@ -1345,12 +1601,10 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Next: plan milestone 4** (a task breakdown for review; see the notes above).
+**Next: milestone 4, task 1** (the listing and `--bin-include-dir`;
+see "Milestone 4 outputs").
 
 ## Open questions
 
-- Which label-file formats to support (MAME, XRoar, generic).
-- A separate search option for `.incbin`, like ca65's
-  `--bin-include-dir`. `-I` serves both `.include` and `.incbin` for
-  now, but a real build is unlikely to keep binaries in the same
-  directories as its sources (raised in review of #23).
+None at present. (The label-file formats and `--bin-include-dir` were
+settled in review of #32: see "Milestone 4 outputs".)
