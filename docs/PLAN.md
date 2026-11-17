@@ -1136,12 +1136,19 @@ Current file: a.s
   address, `r` if it is relocatable (not in an `.org` region), the
   include depth (1 for the main file), up to 4 bytes, and the line's
   text as written (tabs kept).
-- Addresses have 4 hex digits, not ca65's 6.
+- Addresses have 4 hex digits, not ca65's 6, and the include depth's
+  column is 2 characters wider (`0000r 1    86 01        start:`), so
+  the line's text still starts in column 25, as in ca65, and tabs in it
+  line up as in the source. A line without text (an empty line, or one
+  continuing a statement's bytes) ends after its last column, without
+  ca65's trailing blanks.
 - Bytes the linker fills in are `rr`, uninitialized bytes `xx`. A
   statement with more than 4 bytes continues on lines with only an
   address and bytes, up to `--list-bytes n` bytes (default 12; 4 to
   255, or 0 for no limit), which `.listbytes n` (or `unlimited`)
-  changes from where it appears. Bytes past the limit aren't shown.
+  changes from where it appears. Bytes past the limit aren't shown. As
+  in ca65, `.listbytes` takes 4 to 255 or `unlimited` (not 0), and is
+  checked without `-l` too.
 - Every line read is listed: lines in false conditionals, macro
   definitions, `.include` lines (followed by the included file's
   lines).
@@ -1149,7 +1156,9 @@ Current file: a.s
   1, `on` adds 1, `off` subtracts 1 (below 0 is an error, ca65's
   "Counter underflow"), and lines are listed while it is above 0. The
   `.list` line that turns listing off is listed, and so is the one
-  that turns it back on.
+  that turns it back on. As in ca65, `.list` alone means `.list on`,
+  and without `-l` the argument is checked but the counter isn't (no
+  error for more `off`s than `on`s).
 - The listing is written only if assembly succeeds (as ca65's), along
   with the object file. No pages: ca65's `.pagelength` and
   `--pagelength` aren't supported. Unlike ca65, no line is listed for
@@ -1168,9 +1177,13 @@ because listing every expansion can make a listing very large:
   the `.macro` (parameters not substituted; the bytes show the values),
   and `+` after the depth for each level of expansion (`1+`, `1++`). A
   nested call is listed the same way inside the expansion it is in.
-- `.list off` in a macro body hides what follows it in either style
-  (in the default one, the call line then shows only the bytes made
-  before it, as ca65 does).
+- `.list off` in a macro body hides the lines read after it. By
+  default, as in ca65 2.19 (checked while implementing task 1; the
+  plan first said otherwise), the call line still shows all of the
+  expansion's bytes, and the lines after the call are hidden until a
+  `.list on`. With `--list-expansions`, the expansion's lines after it
+  are hidden too. `.list on` in a macro body shows the line it is
+  listed with: the call line by default, as in ca65.
 
 **Output formats.** ld65's `FILES` section gives each output file a
 format:
