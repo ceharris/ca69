@@ -50,10 +50,19 @@ Claude's per-machine memory directory:
 - Branch names describe the unit of work, e.g. `milestone-0`,
   `m1-expressions`.
 - CI (`.github/workflows/ci.yml`) builds with `-DCA69_WERROR=ON` and runs
-  ctest on Linux (GCC, Clang, Clang with ASan/UBSan), macOS (Clang), and
-  Windows (MSVC). It must pass before a PR is merged.
+  ctest on Linux (GCC, Clang, Clang with ASan/UBSan) and Windows (MSVC)
+  for every PR; it must pass before a PR is merged. macOS (Clang) builds
+  only on pushes to `main` and when run by hand, because macOS runners are
+  often slow to start and stalled PRs.
 - To wait for CI, run `gh pr checks <n> --watch` in the background, then
-  `gh pr checks <n>` for the result.
+  `gh pr checks <n>` for the result. (Start the watch a little after
+  pushing: until GitHub registers the checks, it reports none and exits.)
+- After a PR merges, check the macOS job of the run on `main`
+  (`gh run list --workflow CI --branch main --limit 3`, then `gh run view
+  <run-id>`), for instance when starting the next task. If it fails, fix
+  it in a PR before going on. For a PR whose changes are likely to differ
+  on macOS (file paths, the C library, the build), run macOS on its branch
+  before merging: `gh workflow run CI --ref <branch>`.
 - ca69 follows ca65 (and ld69 follows ld65) unless `docs/PLAN.md` says
   otherwise. Check behavior against ca65 2.19 before implementing a
   feature (see "Reference material"). Where ca65 and the plan disagree,
@@ -61,8 +70,8 @@ Claude's per-machine memory directory:
   could choose either way, ask the user; record the answer and the ca65
   behavior in `docs/PLAN.md`. So far the user has chosen to follow ca65
   except for `.org` (per segment, not ca65's global default).
-- A CI job cancelled after ~15 minutes with no steps run (seen on macOS)
-  means no runner picked it up, not a test failure: rerun it with
+- A CI job cancelled after ~15 minutes with no steps run (seen on macOS,
+  now only on `main`) means no runner picked it up, not a test failure: rerun it with
   `gh run rerun <run-id> --failed`.
 - `main` has no branch protection yet (GitHub doesn't offer it for private
   repositories on a free plan), so the rules above are enforced by process:
@@ -70,7 +79,8 @@ Claude's per-machine memory directory:
   before merging any PR.
 - When the repository is made public, add a ruleset for `main` with
   `gh api`: require a pull request (0 approvals, since the owner can't
-  approve their own PRs), require the six CI jobs to pass, and block
+  approve their own PRs), require the five CI jobs that run on PRs
+  (not macOS, which doesn't) to pass, and block
   force-pushes and deletion. If CI job names change, update the ruleset.
 
 ## Build and test
