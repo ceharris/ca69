@@ -31,6 +31,9 @@ typedef struct Builder {
     Pending *exports;
     size_t nexports;
     size_t exports_cap;
+    Pending *asserts;   /* `sym` is the index into Asm.asserts */
+    size_t nasserts;
+    size_t asserts_cap;
 } Builder;
 
 /* A leaf for a link-time base: an imported symbol or a segment's start. */
@@ -224,6 +227,17 @@ bool objout_build(Asm *a, ObjFile *obj)
         if (symtab_get(&a->syms, h)->exported)
             add_export(&b, h);
     }
+    for (size_t i = 0; i < a->nasserts; i++) {
+        const AsmAssert *as = &a->asserts[i];
+        if (!as->link)
+            continue;
+        b.asserts = xgrow(b.asserts, &b.asserts_cap, b.nasserts + 1, sizeof *b.asserts);
+        Pending *p = &b.asserts[b.nasserts++];
+        memset(p, 0, sizeof *p);
+        p->sym = (uint32_t)i;
+        p->pos = as->pos;
+        p->expr = convert(&b, as->expr);
+    }
 
     /* Segments with bytes or references, then imports, then the rest. */
     for (size_t i = 0; i < a->nsegs && !b.failed; i++) {
@@ -262,11 +276,24 @@ bool objout_build(Asm *a, ObjFile *obj)
         obj_add_export(obj, symtab_name(&a->syms, p->sym), addr_size(direct), p->expr, &p->pos);
     }
 
+    for (size_t i = 0; i < b.nasserts; i++) {
+        Pending *p = &b.asserts[i];
+        if (b.failed) {
+            expr_free(p->expr);
+            continue;
+        }
+        renumber(&b, p->expr);
+        const AsmAssert *as = &a->asserts[p->sym];
+        obj_add_assert(obj, as->warning ? OBJ_ASSERT_WARNING : OBJ_ASSERT_ERROR, p->expr,
+                       as->has_message ? strpool_str(&a->pool, as->message) : "", &p->pos);
+    }
+
     free(b.seg_used);
     free(b.seg_of);
     free(b.import_of);
     free(b.imports);
     free(b.fixups);
     free(b.exports);
+    free(b.asserts);
     return !b.failed;
 }

@@ -532,6 +532,61 @@ static bool dir_warning(Asm *a)
     return msg != NULL;
 }
 
+/*
+ * .assert expr, action[, "message"], where the action is error, warning,
+ * lderror or ldwarning, in any case.
+ */
+static bool dir_assert(Asm *a)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    Expr *e = asm_parse_expr(a);
+    if (!e)
+        return false;
+    if (asm_cur(a)->kind != TOK_COMMA) {
+        asm_expected(a, "','");
+        expr_free(e);
+        return false;
+    }
+    asm_advance(a);
+    static const struct {
+        const char *name;
+        bool warning;
+        bool link_only;
+    } actions[] = {
+        { "error", false, false },
+        { "warning", true, false },
+        { "lderror", false, true },
+        { "ldwarning", true, true },
+    };
+    const Token *t = asm_cur(a);
+    const char *name = t->kind == TOK_IDENT ? strpool_str(&a->pool, t->str) : "";
+    size_t k = 0;
+    while (k < sizeof actions / sizeof actions[0] && !same_name(name, actions[k].name))
+        k++;
+    if (k == sizeof actions / sizeof actions[0]) {
+        asm_expected(a, "assertion action (error, warning, lderror or ldwarning)");
+        expr_free(e);
+        return false;
+    }
+    asm_advance(a);
+    bool has_message = false;
+    StrId message = 0;
+    if (asm_cur(a)->kind == TOK_COMMA) {
+        asm_advance(a);
+        t = asm_cur(a);
+        if (t->kind != TOK_STRING) {
+            asm_expected(a, "message (a string)");
+            expr_free(e);
+            return false;
+        }
+        has_message = strpool_len(&a->pool, t->str) > 0;
+        message = t->str;
+        asm_advance(a);
+    }
+    asm_add_assert(a, e, &pos, actions[k].warning, actions[k].link_only, has_message, message);
+    return true;
+}
+
 /* .out "message": print the message */
 static bool dir_out(Asm *a)
 {
@@ -577,6 +632,7 @@ static const struct {
     { ".addr", dir_word },
     { ".align", dir_align },
     { ".asciiz", dir_asciiz },
+    { ".assert", dir_assert },
     { ".byt", dir_byte },
     { ".byte", dir_byte },
     { ".dbyt", dir_word },

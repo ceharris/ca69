@@ -727,6 +727,27 @@ Details checked with ca65 2.19 in milestone 3, task 6 (`src/ca69/macro.c`):
 `error` and `warning` are checked by `ca69` when `expr` is a constant
 and by `ld69` otherwise; `lderror` and `ldwarning` always by `ld69`.
 
+How it works (milestone 3, task 10; checked with ca65 and ld65 2.19;
+`directive.c`, `asm.c`, `objout.c`, `link.c`):
+
+- Action names are matched ignoring case, as in ca65. The action is
+  required and the message must be a string; anything after it is an
+  error ("expected end of line"), as in ca65.
+- `ca69` checks `error` and `warning` assertions once the whole source is
+  read and laid out, as ca65 does at the end of assembly: a constant
+  defined after the `.assert`, and a difference of labels around
+  instructions that relaxation sizes, count as constants. Errors in the
+  expression (an undefined symbol, division by zero) are reported then.
+- Like ca65, `ca69` never checks `lderror` or `ldwarning`, even with a
+  constant value: they go to the object file as written.
+- Messages are at the start of the expression, "file:line:col: error:
+  message" (ca65 and ld65 give only the line), with "assertion failed"
+  when there is no message. An empty message (`""`) counts as none;
+  ca65 prints an empty message (decided by the user in review of #29).
+- `ld69` checks every object's assertions in order, after the fixups,
+  and reports every failure (ld65 stops at the first failed error). A
+  failed warning doesn't fail the link.
+
 ### Object file format
 
 - Designed so `ar69` libraries can index exports for selective linking.
@@ -831,9 +852,10 @@ Each entry has a kind, an action (error or warning), a position, and
 the kind's operands:
 
 - kind 1: an expression that must not be 0, and a message (may be
-  empty, giving "assertion failed");
+  empty, giving "assertion failed"); task 10, specified in `OBJECT.md`;
 - kind 2, for `.setdp`: an expression for an address, and a page: a
-  constant, or the name of a segment.
+  constant, or the name of a segment (task 11; readers reject it until
+  then, so its operands can be laid out freely).
 
 The page check is its own kind because `.setdp "SEG"` may name a
 segment this object has no bytes in, and an object's expressions can

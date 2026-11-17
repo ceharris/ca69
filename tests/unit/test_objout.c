@@ -223,6 +223,27 @@ static void test_address_sizes(void)
                  "export d: direct = 1  at t.s:8:9\n");
 }
 
+/* Assertions the assembler doesn't check are written for the linker. */
+static void test_asserts(void)
+{
+    CHECK_OBJECT(".assert 1, error\n.assert 1, warning", "");
+    CHECK_OBJECT(".import f\n.assert f = 1, error, \"f isn't 1\"",
+                 "import f: absolute  at t.s:1:9\n"
+                 "assert error: (= f 1) \"f isn't 1\"  at t.s:2:9\n");
+    CHECK_OBJECT(".assert l = $1000, warning\nl: nop",
+                 "segment CODE: absolute, align 1, 1 bytes\n"
+                 "  0000: 12\n"
+                 "assert warning: (= [CODE] 4096)  at t.s:1:9\n");
+    /* lderror and ldwarning, even with constant values. */
+    CHECK_OBJECT(".assert 2 > 1, ldwarning, \"m\"\n.assert 0, lderror",
+                 "assert warning: 1 \"m\"  at t.s:1:9\n"
+                 "assert error: 0  at t.s:2:9\n");
+    /* A segment an assertion refers to is written, even without bytes. */
+    CHECK_OBJECT(".segment \"BSS\"\n.assert * < $100, lderror",
+                 "segment BSS: absolute, align 1, 0 bytes\n"
+                 "assert error: (< [BSS] 256)  at t.s:2:9\n");
+}
+
 int main(void)
 {
     diag_set_program("test_objout");
@@ -231,6 +252,7 @@ int main(void)
     RUN_TEST(test_imports_and_exports);
     RUN_TEST(test_org);
     RUN_TEST(test_address_sizes);
+    RUN_TEST(test_asserts);
     free(first_error);
     return test_finish();
 }

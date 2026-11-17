@@ -6,7 +6,8 @@ the specification. `src/common/objfile.c` implements it.
 
 An object file holds the code of one assembled source file: its segments
 (bytes, some of which may be uninitialized, plus fixups for the values
-the linker fills in), the symbols it imports, and the symbols it exports.
+the linker fills in), the symbols it imports, the symbols it exports,
+and the assertions the linker checks.
 
 ## Conventions
 
@@ -60,6 +61,7 @@ listed below are skipped.
 | 3 | segments |
 | 4 | imports |
 | 5 | exports |
+| 6 | assertions |
 
 Each section's entries must fill it exactly.
 
@@ -150,6 +152,24 @@ A count, then for each exported symbol:
 | address size | |
 | position | where it is defined |
 | expression | its value |
+
+### Assertions (id 6)
+
+A count, then for each assertion, in source order:
+
+| Type | Contents |
+|---|---|
+| `u8` | kind: 1 (others reserved) |
+| `u8` | action: 1 for an error, 2 for a warning |
+| `u16` | reserved: 0 |
+| position | of its expression in the source |
+| expression | its value |
+| string | its message; empty for none |
+
+The linker evaluates each assertion once segments are placed; one whose
+value is 0 has failed, and is an error or a warning as its action says,
+with its message, or "assertion failed" if it has none. A failed error
+makes the link fail.
 
 ## Expressions
 

@@ -82,5 +82,14 @@ void obj_print(StrBuf *out, const ObjFile *obj)
         print_pos(out, &ex->pos);
         sb_appendc(out, '\n');
     }
+    for (size_t i = 0; i < obj->nasserts; i++) {
+        const ObjAssert *as = &obj->asserts[i];
+        sb_printf(out, "assert %s: ", as->action == OBJ_ASSERT_WARNING ? "warning" : "error");
+        expr_print(out, as->expr, leaf_name, &n);
+        if (strpool_len(&obj->pool, as->message) > 0)
+            sb_printf(out, " \"%s\"", strpool_str(&obj->pool, as->message));
+        print_pos(out, &as->pos);
+        sb_appendc(out, '\n');
+    }
     sb_free(&n.buf);
 }

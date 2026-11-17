@@ -1545,6 +1545,48 @@ static void test_messages(void)
     CHECK_ASM(".out", "error: expected message (a string)");
 }
 
+/*
+ * .assert: error and warning are checked once the source is read, if the
+ * value is a constant then; the rest go to the linker.
+ */
+static void test_assert(void)
+{
+    CHECK_ASM(".assert 1, error, \"fine\"\nnop", "12");
+    CHECK_INT_EQ(warnings, 0);
+    CHECK_ASM(".assert 0, error, \"bad value\"", "error: bad value");
+    CHECK_INT_EQ(first_error_pos.line, 1);
+    CHECK_INT_EQ(first_error_pos.col, 9);
+    CHECK_ASM(".assert 0, error", "error: assertion failed");
+    CHECK_ASM(".assert 0, ERROR, \"\"", "error: assertion failed");
+    CHECK_ASM(".assert 0, Warning, \"careful\"\nnop", "12");
+    CHECK_INT_EQ(warnings, 1);
+    CHECK_STR_EQ(first_warning, "careful");
+    CHECK_ASM(".assert 0, warning", "");
+    CHECK_STR_EQ(first_warning, "assertion failed");
+    /* A constant defined later counts, as do addresses after layout. */
+    CHECK_ASM(".assert k = 2, error, \"k isn't 2\"\nk = 3", "error: k isn't 2");
+    CHECK_ASM("nop\n.assert * = 1, error\nnop", "12 12");
+    CHECK_ASM("nop\n.assert * = 2, error\nnop", "error: assertion failed");
+    CHECK_ASM("s: lbra e\n.assert e - s = 3, error\ne:", "16 00 00");
+    CHECK_ASM("s: bra e\n.assert e - s = 3, error\ne:", "error: assertion failed");
+    /* Not checked: lderror and ldwarning, and link-time values. */
+    CHECK_ASM(".assert 0, lderror\n.assert 0, ldwarning", "");
+    CHECK_INT_EQ(warnings, 0);
+    AsmOptions rel;
+    asm_default_options(&rel);
+    CHECK_ASM_OPT(".import f\n.assert f = 1, error\nl: .assert l = 0, warning", &rel, "");
+    CHECK_INT_EQ(warnings, 0);
+    /* Not assembled. */
+    CHECK_ASM(".if 0\n.assert 0, error\n.endif", "");
+    /* Errors. */
+    CHECK_ASM(".assert 0", "error: expected ','");
+    CHECK_ASM(".assert 0, fatal", "error: expected assertion action (error, warning, lderror or "
+                                  "ldwarning), found identifier 'fatal'");
+    CHECK_ASM(".assert 0, error, 5", "error: expected message (a string)");
+    CHECK_ASM(".assert 0, error, \"a\", \"b\"", "error: expected end of line");
+    CHECK_ASM(".assert 1/0, error", "error: division by zero");
+}
+
 static void test_defines(void)
 {
     AsmDefine defs[] = { { "P", 16 }, { "Q", 0 }, { "N", -1 } };
@@ -1670,6 +1712,7 @@ int main(void)
     RUN_TEST(test_modes);
     RUN_TEST(test_conditionals);
     RUN_TEST(test_messages);
+    RUN_TEST(test_assert);
     RUN_TEST(test_defines);
     RUN_TEST(test_macros);
     free(first_error);
