@@ -159,17 +159,32 @@ A count, then for each assertion, in source order:
 
 | Type | Contents |
 |---|---|
-| `u8` | kind: 1 (others reserved) |
+| `u8` | kind: 1 for an expression, 2 for a page (others reserved) |
 | `u8` | action: 1 for an error, 2 for a warning |
 | `u16` | reserved: 0 |
 | position | of its expression in the source |
 | expression | its value |
+
+then for kind 1:
+
+| Type | Contents |
+|---|---|
 | string | its message; empty for none |
 
-The linker evaluates each assertion once segments are placed; one whose
-value is 0 has failed, and is an error or a warning as its action says,
-with its message, or "assertion failed" if it has none. A failed error
-makes the link fail.
+and for kind 2, which `ca69` writes for `.setdp`:
+
+| Type | Contents |
+|---|---|
+| string | the segment whose page it is; empty for a page given as a number |
+| `u32` | without a segment, the page: 0 to 255; with one, 0 |
+
+The linker evaluates each assertion once segments are placed. A kind 1
+assertion whose value is 0 has failed, and is an error or a warning as
+its action says, with its message, or "assertion failed" if it has
+none. A kind 2 assertion has failed unless its value is an address
+(0 to 65535) in the page: the page given, or the one the segment
+starts in. The segment must be in the linker's configuration, and
+direct. A failed error makes the link fail.
 
 ## Expressions
 

@@ -171,22 +171,34 @@ void obj_add_export(ObjFile *obj, const char *name, ObjAddrSize addrsize, Expr *
     add_export(obj, strpool_intern(&obj->pool, name), addrsize, expr, pos);
 }
 
-static void add_assert(ObjFile *obj, ObjAssertAction action, Expr *expr, StrId message,
-                       const SrcPos *pos)
+static ObjAssert *add_assert(ObjFile *obj, ObjAssertKind kind, ObjAssertAction action,
+                             Expr *expr, const SrcPos *pos)
 {
     obj->asserts = xgrow(obj->asserts, &obj->asserts_cap, obj->nasserts + 1, sizeof *obj->asserts);
     ObjAssert *as = &obj->asserts[obj->nasserts++];
-    as->kind = OBJ_ASSERT_EXPR;
+    memset(as, 0, sizeof *as);
+    as->kind = kind;
     as->action = action;
     as->pos = *pos;
     as->expr = expr;
-    as->message = message;
+    as->message = as->segment = strpool_intern(&obj->pool, "");
+    return as;
 }
 
 void obj_add_assert(ObjFile *obj, ObjAssertAction action, Expr *expr, const char *message,
                     const SrcPos *pos)
 {
-    add_assert(obj, action, expr, strpool_intern(&obj->pool, message), pos);
+    StrId id = strpool_intern(&obj->pool, message);
+    add_assert(obj, OBJ_ASSERT_EXPR, action, expr, pos)->message = id;
+}
+
+void obj_add_page_assert(ObjFile *obj, Expr *expr, const char *segment, uint8_t page,
+                         const SrcPos *pos)
+{
+    StrId id = strpool_intern(&obj->pool, segment);
+    ObjAssert *as = add_assert(obj, OBJ_ASSERT_PAGE, OBJ_ASSERT_ERROR, expr, pos);
+    as->segment = id;
+    as->page = segment[0] ? 0 : page;
 }
 
 unsigned obj_fixup_width(ObjFixupKind kind)
@@ -377,7 +389,12 @@ static void encode_asserts(Encoder *e, StrBuf *out)
         put_u16(out, 0);
         put_pos(e, out, &as->pos);
         put_expr(e, out, as->expr, 1);
-        put_string(e, out, as->message);
+        if (as->kind == OBJ_ASSERT_PAGE) {
+            put_string(e, out, as->segment);
+            put_u32(out, as->page);
+        } else {
+            put_string(e, out, as->message);
+        }
     }
 }
 
@@ -816,7 +833,7 @@ static void decode_asserts(Decoder *d)
         SrcPos pos = get_pos(d);
         if (d->failed)
             return;
-        if (kind != OBJ_ASSERT_EXPR) {
+        if (kind != OBJ_ASSERT_EXPR && kind != OBJ_ASSERT_PAGE) {
             bad(d, "assertion kind %u is unknown", kind);
             return;
         }
@@ -831,12 +848,24 @@ static void decode_asserts(Decoder *d)
         Expr *e = get_expr(d, &pos, 1);
         if (!e)
             return;
-        StrId message = get_string(d);
+        StrId str = get_string(d);
+        uint32_t page = kind == OBJ_ASSERT_PAGE ? get_u32(d) : 0;
+        if (!d->failed && kind == OBJ_ASSERT_PAGE) {
+            bool named = strpool_len(&d->obj->pool, str) > 0;
+            if (page > (named ? 0u : 255u))
+                bad(d, "a page assertion has page %lu", (unsigned long)page);
+        }
         if (d->failed) {
             expr_free(e);
             return;
         }
-        add_assert(d->obj, (ObjAssertAction)action, e, message, &pos);
+        ObjAssert *as = add_assert(d->obj, (ObjAssertKind)kind, (ObjAssertAction)action, e, &pos);
+        if (kind == OBJ_ASSERT_PAGE) {
+            as->segment = str;
+            as->page = (uint8_t)page;
+        } else {
+            as->message = str;
+        }
     }
 }
 

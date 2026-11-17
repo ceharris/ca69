@@ -86,7 +86,11 @@ void obj_print(StrBuf *out, const ObjFile *obj)
         const ObjAssert *as = &obj->asserts[i];
         sb_printf(out, "assert %s: ", as->action == OBJ_ASSERT_WARNING ? "warning" : "error");
         expr_print(out, as->expr, leaf_name, &n);
-        if (strpool_len(&obj->pool, as->message) > 0)
+        if (as->kind == OBJ_ASSERT_PAGE && strpool_len(&obj->pool, as->segment) > 0)
+            sb_printf(out, " in the page of %s", strpool_str(&obj->pool, as->segment));
+        else if (as->kind == OBJ_ASSERT_PAGE)
+            sb_printf(out, " in page $%02X", as->page);
+        else if (strpool_len(&obj->pool, as->message) > 0)
             sb_printf(out, " \"%s\"", strpool_str(&obj->pool, as->message));
         print_pos(out, &as->pos);
         sb_appendc(out, '\n');
