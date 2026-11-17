@@ -85,3 +85,11 @@ cmp back.bin mk2.bin
 
 (`srec_cat` warns that `mk2.srec` has no header record: like lwlink,
 `ld69` writes no `S0` record; see docs/PLAN.md, "Records".)
+
+## A program for the Mk2's RAM
+
+`hello.s` (linked by `hello.cfg` at $1000, as Intel HEX: `hello.hex`,
+checked by `ld69_link_mk2_hello`) prints a message through the ROM's
+`cputs`, at its address in `mk2.map`, and returns. `tools/mk2emu`
+runs it on an emulated Mk2 with the ROM as `ld69` writes it; see its
+README.
