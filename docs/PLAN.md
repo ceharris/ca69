@@ -1366,22 +1366,22 @@ The test (milestone 4, task 5):
 - The script (`tools/mk2emu/check.py`) assembles and links the ROM and
   the program with the `ca69` and `ld69` of a build tree, starts the
   emulator with the ROM as `ld69` wrote it in Intel HEX (usim's own
-  reader loads it) and the program loaded into RAM (`mk2emu -l`, a
-  strict reader: checksums, byte counts, types 00 and 01 only), types
-  the monitor's `K` command (call; not `J`, so that the monitor's prompt
-  coming back shows the program returned), and checks that the message
-  is printed and the prompt comes back.
-- Settled in task 5: the program is loaded by the emulator rather than
-  typed into the monitor's `H` command, because that command can't read
-  standard records in the ROM as it is: `ihex_load`'s `@read_byte`
-  wants a digit count of exactly 2, but `hex2bin` counts the whole run
-  of digits (which `address_arg` relies on), so every record is a
-  syntax error. The monitor was ported from a 6502 version and its
-  loader was never used; the user chose to keep the ROM as it is
-  (`tests/link/mk2` matches the original) and load the program in the
-  emulator. (The same routine's `ldb INPUT_BUF_SIZE` loads from address
-  $50 rather than the constant; with the emulator's zeroed RAM, `cgets`
-  then allows 255 characters.)
+  reader loads it), types the monitor's `H` command and the program's
+  Intel HEX, then the `K` command (call; not `J`, so that the monitor's
+  prompt coming back shows the program returned), and checks that the
+  monitor took every record, the message is printed and the prompt
+  comes back.
+- Settled in task 5: the monitor's `H` command couldn't read standard
+  records (it had never been used: the monitor was ported from a 6502
+  version). `ihex_load`'s `@read_byte` wanted a digit count of exactly
+  2, but `hex2bin` counts the whole run of digits (which `address_arg`
+  relies on), so every record was a syntax error; and `ldb
+  INPUT_BUF_SIZE` loaded the byte at $50 rather than the constant. At
+  the user's request both are fixed, without changing any size, in the
+  port and in the original sources the reference `mk2.bin` is rebuilt
+  from with lwtools (`tests/link/mk2/README.md`, "Fixes to the
+  original"). `mk2emu -l` (load a program into RAM with a strict reader)
+  was the first way in, and stays as an option.
 - The Mk2 ROM is also linked as S-records and as Intel HEX and
   compared with expected files in `tests/link/mk2/` (milestone 4, task
   2). Before they are committed, each is converted back to a binary
@@ -1598,7 +1598,7 @@ under "Milestone 4 outputs"):
 | 2 | Output formats: `FILES` in the configuration (`format = bin`, `srec`, `ihex`); S-record and Intel HEX writers; the Mk2 ROM written in both, compared with expected files. | merged (#36) |
 | 3 | Map file: `-m`/`--mapfile` and `-vm`; every export computed on every link; a label/constant flag on exports (`OBJECT.md`, `objfile`, `objout`, `od69`). | merged (#38) |
 | 4 | Labels and the label file: `ca69 -g`/`--debug-info` writes a labels section (`OBJECT.md`, `objfile`, `objout`, `od69`); `ld69 -Ln` writes a label file of `NAME=VALUE` lines. | merged (#39) |
-| 5 | Loading in an emulator: an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, with the program loaded into RAM (the monitor's `H` can't read standard records; see "Loading in an emulator"), calls it through the monitor and checks what it prints. Milestone 4 done. | next |
+| 5 | Loading in an emulator: an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, loads the program through the monitor's `H` command (fixed in the ROM; see "Loading in an emulator"), calls it and checks what it prints. Milestone 4 done. | next |
 
 Estimates were about 550, 400, 450, 350 and 150 lines of non-test
 source (task 5's a developer tool, not in the build); a task that grows

@@ -2,10 +2,11 @@
 """Check that ld69's output runs on an emulated SB 6809 Mk2 (milestone 4).
 
 Assembles the Mk2 ROM (tests/link/mk2) and hello.s with ca69, links the
-ROM and the program as Intel HEX with ld69, and runs them in mk2emu: the
-ROM as the Mk2's ROM, the program loaded into RAM. Then it types the
-monitor command 1000K (call $1000) and checks that the program prints its
-message and returns to the monitor.
+ROM and the program as Intel HEX with ld69, and runs the ROM in mk2emu.
+It types the monitor's H command (load Intel HEX) and the program's
+Intel HEX, then 1000K (call $1000), and checks that the monitor took
+every record, and that the program prints its message and returns to the
+monitor.
 
     tools/mk2emu/check.py [--build DIR] [--emu PATH] [-v]
 
@@ -60,14 +61,18 @@ def main():
         run([ld69, "--config", "mk2-ihex.cfg", "-o", "rom.hex"] + [f"{m}.o" for m in MODULES], work)
         run([ca69, "hello.s"], work)
         run([ld69, "--config", "hello.cfg", "-o", "hello.hex", "hello.o"], work)
-        (work / "input").write_bytes(b"1000K\r")
-        out = run([emu, "-l", "hello.hex", "-i", "input", "rom.hex"], work)
+        program = (work / "hello.hex").read_bytes()
+        (work / "input").write_bytes(b"H\r" + program + b"1000K\r")
+        out = run([emu, "-i", "input", "rom.hex"], work)
 
     if args.verbose:
         sys.stdout.write(out.decode(errors="replace"))
         sys.stdout.write("\n")
     checks = [
         (b"SB 6809 Mk2 Monitor" in out, "the ROM didn't start (no banner)"),
+        (b"syntax error" not in out and b"bad checksum" not in out,
+         "the monitor rejected a record of the program"),
+        (b"\r\n0000> 1000K" in out, "the monitor's H command didn't end at the end record"),
         (MESSAGE in out, "the program's message wasn't printed"),
         (out.endswith(b"1000> "), "the monitor's prompt didn't come back after the program"),
     ]

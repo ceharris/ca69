@@ -352,7 +352,7 @@ ihex_load:
 
 @next_rec:
 		; read a line of input
-		ldb INPUT_BUF_SIZE
+		ldb #INPUT_BUF_SIZE
 		ldx #input_buf
 		jsr cgets
 		tfr a,b			; preserve terminating char
@@ -417,8 +417,8 @@ ihex_load:
 		rts
 @read_byte:
 		jsr hex2bin
-		cmpb #2			; exactly two hex digits?
-		beq @update_checksum
+		cmpb #2			; at least two hex digits?
+		bhs @update_checksum
 		andcc #~FLAG_C		; indicate error
 		rts
 @update_checksum:

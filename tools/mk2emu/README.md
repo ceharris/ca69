@@ -59,27 +59,28 @@ tools/mk2emu/check.py [--build build] [--emu tools/mk2emu/mk2emu] [-v]
 
 assembles the Mk2 ROM (`tests/link/mk2`) and `hello.s` with `ca69`,
 links the ROM (`mk2-ihex.cfg`) and the program (`hello.cfg`, at $1000)
-as Intel HEX with `ld69`, runs the ROM with the program loaded into RAM,
-types `1000K` (the monitor's call command), and checks that the program
-prints `Hello from ca69 and ld69!` and that the monitor's prompt comes
-back. `-v` shows what the Mk2 printed:
+as Intel HEX with `ld69`, and runs the ROM. It types the monitor's `H`
+command (load Intel HEX) and the program's Intel HEX, then `1000K` (the
+monitor's call command), and checks that the monitor took every record
+and that the program prints `Hello from ca69 and ld69!` and returns to
+the monitor's prompt. `-v` shows what the Mk2 printed:
 
 ```
 SB 6809 Mk2 Monitor
 
+0000> H
+<Ctrl-C to stop>
+:101000008E1007BD854D3948656C6C6F2066726F18
+:101010006D206361363920616E64206C643639213D
+:021020000A00C4
+:00000001FF
 0000> 1000K
 Hello from ca69 and ld69!
 1000>
 ```
 
-The program is loaded by the emulator, not typed into the monitor's `H`
-(Intel HEX load) command: that command can't read standard records in
-the ROM as it is (`ihex_load`'s `@read_byte` wants a digit count of
-exactly 2, but `hex2bin` counts the whole run of digits, which
-`address_arg` relies on). The ROM's monitor was ported from a 6502
-version and its loader was never used; the port in `tests/link/mk2`
-keeps the ROM as it is.
-
-On the Mk2 itself, the same `hello.hex` can be loaded by other means
-(or the ROM fixed); `hello.s` uses only `cputs` at $854D, from
-`tests/link/mk2/mk2.map`.
+The ROM's `H` command needed two fixes to read standard records (see
+`tests/link/mk2/README.md`, "Fixes to the original"). `mk2emu -l`
+loads a program without the monitor, for a ROM whose loader doesn't
+work. On the Mk2 itself, the same ROM and `hello.hex` work the same way
+(`hello.s` uses only `cputs`, at $854D in `tests/link/mk2/mk2.map`).
