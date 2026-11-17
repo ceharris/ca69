@@ -90,6 +90,25 @@ typedef struct ObjExport {
     Expr *expr;        /* its value; owned */
 } ObjExport;
 
+typedef enum ObjAssertKind {
+    OBJ_ASSERT_EXPR = 1  /* an expression that must not be 0 */
+} ObjAssertKind;
+
+/* What a failed assertion is. */
+typedef enum ObjAssertAction {
+    OBJ_ASSERT_ERROR = 1,
+    OBJ_ASSERT_WARNING = 2
+} ObjAssertAction;
+
+/* A condition the linker checks once segments are placed. */
+typedef struct ObjAssert {
+    ObjAssertKind kind;
+    ObjAssertAction action;
+    SrcPos pos;        /* of the expression */
+    Expr *expr;        /* owned */
+    StrId message;     /* in ObjFile.pool; empty for none */
+} ObjAssert;
+
 typedef struct ObjFile {
     StrPool pool;      /* names */
     ObjSegment *segs;
@@ -101,6 +120,9 @@ typedef struct ObjFile {
     ObjExport *exports;
     size_t nexports;
     size_t exports_cap;
+    ObjAssert *asserts;
+    size_t nasserts;
+    size_t asserts_cap;
 } ObjFile;
 
 void obj_init(ObjFile *obj);
@@ -136,6 +158,13 @@ size_t obj_add_import(ObjFile *obj, const char *name, ObjAddrSize addrsize, cons
 void obj_add_export(ObjFile *obj, const char *name, ObjAddrSize addrsize, Expr *expr,
                     const SrcPos *pos);
 
+/*
+ * Add an assertion of kind OBJ_ASSERT_EXPR; takes ownership of `expr`.
+ * `message` may be empty, for none.
+ */
+void obj_add_assert(ObjFile *obj, ObjAssertAction action, Expr *expr, const char *message,
+                    const SrcPos *pos);
+
 /* The number of bytes a fixup's value occupies (OFFSET5: the one byte). */
 unsigned obj_fixup_width(ObjFixupKind kind);
 
@@ -159,8 +188,8 @@ bool obj_decode(ObjFile *obj, const char *name, const uint8_t *data, size_t len)
 
 /*
  * Append a readable description of an object (what od69 prints): one line
- * per segment, row of bytes, range of uninitialized bytes, fixup, import
- * and export. Expressions are in
+ * per segment, row of bytes, range of uninitialized bytes, fixup, import,
+ * export and assertion. Expressions are in
  * prefix form, with imports by name and segments as [NAME].
  */
 void obj_print(StrBuf *out, const ObjFile *obj);

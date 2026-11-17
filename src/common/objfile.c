@@ -15,11 +15,12 @@ enum {
     SEC_SEGMENTS = 3,
     SEC_IMPORTS = 4,
     SEC_EXPORTS = 5,
-    SEC_COUNT = 5
+    SEC_ASSERTS = 6,
+    SEC_COUNT = 6
 };
 
 static const char *const section_names[SEC_COUNT + 1] = {
-    NULL, "strings", "files", "segments", "imports", "exports",
+    NULL, "strings", "files", "segments", "imports", "exports", "assertions",
 };
 
 /* Expression node tags. */
@@ -69,6 +70,9 @@ void obj_free(ObjFile *obj)
     for (size_t i = 0; i < obj->nexports; i++)
         expr_free(obj->exports[i].expr);
     free(obj->exports);
+    for (size_t i = 0; i < obj->nasserts; i++)
+        expr_free(obj->asserts[i].expr);
+    free(obj->asserts);
     strpool_free(&obj->pool);
     memset(obj, 0, sizeof *obj);
 }
@@ -165,6 +169,24 @@ void obj_add_export(ObjFile *obj, const char *name, ObjAddrSize addrsize, Expr *
                     const SrcPos *pos)
 {
     add_export(obj, strpool_intern(&obj->pool, name), addrsize, expr, pos);
+}
+
+static void add_assert(ObjFile *obj, ObjAssertAction action, Expr *expr, StrId message,
+                       const SrcPos *pos)
+{
+    obj->asserts = xgrow(obj->asserts, &obj->asserts_cap, obj->nasserts + 1, sizeof *obj->asserts);
+    ObjAssert *as = &obj->asserts[obj->nasserts++];
+    as->kind = OBJ_ASSERT_EXPR;
+    as->action = action;
+    as->pos = *pos;
+    as->expr = expr;
+    as->message = message;
+}
+
+void obj_add_assert(ObjFile *obj, ObjAssertAction action, Expr *expr, const char *message,
+                    const SrcPos *pos)
+{
+    add_assert(obj, action, expr, strpool_intern(&obj->pool, message), pos);
 }
 
 unsigned obj_fixup_width(ObjFixupKind kind)
@@ -345,6 +367,20 @@ static void encode_exports(Encoder *e, StrBuf *out)
     }
 }
 
+static void encode_asserts(Encoder *e, StrBuf *out)
+{
+    put_u32(out, (uint32_t)e->obj->nasserts);
+    for (size_t i = 0; i < e->obj->nasserts; i++) {
+        const ObjAssert *as = &e->obj->asserts[i];
+        put_u8(out, (uint8_t)as->kind);
+        put_u8(out, (uint8_t)as->action);
+        put_u16(out, 0);
+        put_pos(e, out, &as->pos);
+        put_expr(e, out, as->expr, 1);
+        put_string(e, out, as->message);
+    }
+}
+
 static void encode_files(Encoder *e, StrBuf *out)
 {
     put_u32(out, (uint32_t)e->nfiles);
@@ -381,6 +417,7 @@ bool obj_encode(const ObjFile *obj, StrBuf *out)
     encode_segments(&e, &sec[SEC_SEGMENTS]);
     encode_imports(&e, &sec[SEC_IMPORTS]);
     encode_exports(&e, &sec[SEC_EXPORTS]);
+    encode_asserts(&e, &sec[SEC_ASSERTS]);
     encode_files(&e, &sec[SEC_FILES]);
     encode_strings(&e, &sec[SEC_STRINGS]);
 
@@ -769,6 +806,40 @@ static void decode_exports(Decoder *d)
     }
 }
 
+static void decode_asserts(Decoder *d)
+{
+    uint32_t n = get_count(d, 25);
+    for (uint32_t i = 0; i < n && !d->failed; i++) {
+        uint8_t kind = get_u8(d);
+        uint8_t action = get_u8(d);
+        uint16_t reserved = get_u16(d);
+        SrcPos pos = get_pos(d);
+        if (d->failed)
+            return;
+        if (kind != OBJ_ASSERT_EXPR) {
+            bad(d, "assertion kind %u is unknown", kind);
+            return;
+        }
+        if (action != OBJ_ASSERT_ERROR && action != OBJ_ASSERT_WARNING) {
+            bad(d, "assertion action %u is unknown", action);
+            return;
+        }
+        if (reserved != 0) {
+            bad(d, "an assertion's reserved field isn't 0");
+            return;
+        }
+        Expr *e = get_expr(d, &pos, 1);
+        if (!e)
+            return;
+        StrId message = get_string(d);
+        if (d->failed) {
+            expr_free(e);
+            return;
+        }
+        add_assert(d->obj, (ObjAssertAction)action, e, message, &pos);
+    }
+}
+
 bool obj_decode(ObjFile *obj, const char *name, const uint8_t *data, size_t len)
 {
     Decoder d;
@@ -819,9 +890,10 @@ bool obj_decode(ObjFile *obj, const char *name, const uint8_t *data, size_t len)
 
     /* The sections, in an order that has what each refers to read first. */
     static const int order[SEC_COUNT] = { SEC_STRINGS, SEC_FILES, SEC_IMPORTS, SEC_SEGMENTS,
-                                          SEC_EXPORTS };
+                                          SEC_EXPORTS, SEC_ASSERTS };
     static void (*const decoders[SEC_COUNT + 1])(Decoder *) = {
         NULL, decode_strings, decode_files, decode_segments, decode_imports, decode_exports,
+        decode_asserts,
     };
     for (int i = 0; i < SEC_COUNT && !d.failed; i++) {
         int id = order[i];

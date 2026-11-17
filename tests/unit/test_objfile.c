@@ -90,6 +90,12 @@ static void build_sample(ObjFile *obj)
     obj_add_export(obj, "count", OBJ_ADDR_ABSOLUTE, num(42), &SRCPOS_NONE);
     obj_add_export(obj, "zp", OBJ_ADDR_DIRECT, bin(OP_ADD, expr_segment(b1, (uint32_t)ds), num(1)),
                    &b1);
+
+    obj_add_assert(obj, OBJ_ASSERT_ERROR,
+                   bin(OP_LT, expr_segment(a3, (uint32_t)cs), expr_symbol(a3, (uint32_t)putc_)),
+                   "CODE is too high", &a3);
+    obj_add_assert(obj, OBJ_ASSERT_WARNING, bin(OP_EQ, expr_segment(b1, (uint32_t)vs), num(0)), "",
+                   &b1);
 }
 
 static char *print(const Expr *e)
@@ -159,6 +165,15 @@ static void check_same(const ObjFile *x, const ObjFile *y)
         CHECK_POS(&a->pos, &b->pos);
         CHECK_EXPR(a->expr, b->expr);
     }
+    CHECK_INT_EQ(x->nasserts, y->nasserts);
+    for (size_t i = 0; i < x->nasserts && i < y->nasserts; i++) {
+        const ObjAssert *a = &x->asserts[i], *b = &y->asserts[i];
+        CHECK_INT_EQ(a->kind, b->kind);
+        CHECK_INT_EQ(a->action, b->action);
+        CHECK_POS(&a->pos, &b->pos);
+        CHECK_EXPR(a->expr, b->expr);
+        CHECK_STR_EQ(strpool_str(&x->pool, a->message), strpool_str(&y->pool, b->message));
+    }
 }
 
 static bool decode(ObjFile *obj, const StrBuf *data)
@@ -218,13 +233,14 @@ static void test_layout(void)
     obj_init(&obj);
     StrBuf enc = STRBUF_INIT;
     CHECK(obj_encode(&obj, &enc));
-    /* Header, then five directory entries, then the sections in id order. */
-    CHECK_INT_EQ(enc.len, 12 + 5 * 12 + 8 + 4 + 4 + 4 + 4);
-    CHECK_BYTES(&enc, 0, "43 41 36 39 01 00 00 00 05 00 00 00");
-    CHECK_BYTES(&enc, 12, "01 00 00 00 48 00 00 00 08 00 00 00"); /* strings at 72 */
-    CHECK_BYTES(&enc, 24, "02 00 00 00 50 00 00 00 04 00 00 00");
+    /* Header, then six directory entries, then the sections in id order. */
+    CHECK_INT_EQ(enc.len, 12 + 6 * 12 + 8 + 4 + 4 + 4 + 4 + 4);
+    CHECK_BYTES(&enc, 0, "43 41 36 39 01 00 00 00 06 00 00 00");
+    CHECK_BYTES(&enc, 12, "01 00 00 00 54 00 00 00 08 00 00 00"); /* strings at 84 */
+    CHECK_BYTES(&enc, 24, "02 00 00 00 5c 00 00 00 04 00 00 00");
+    CHECK_BYTES(&enc, 72, "06 00 00 00 6c 00 00 00 04 00 00 00");
     /* The string table always has the empty string first. */
-    CHECK_BYTES(&enc, 72, "01 00 00 00 00 00 00 00");
+    CHECK_BYTES(&enc, 84, "01 00 00 00 00 00 00 00");
     sb_clear(&enc);
     obj_free(&obj);
 
@@ -249,6 +265,23 @@ static void test_layout(void)
                 "27 02 00 00 00 00 01 01 00 00 00");    /* (+ import#0 1) */
     size_t strings = u32_at(&enc, 12 + 4);
     CHECK_BYTES(&enc, strings, "03 00 00 00 00 00 00 00 04 00 00 00 43 4f 44 45 01 00 00 00 66");
+    sb_clear(&enc);
+    obj_free(&obj);
+
+    /* An assertion: a warning, "f = 2", no message. */
+    obj_init(&obj);
+    f = obj_add_import(&obj, "f", OBJ_ADDR_ABSOLUTE, &SRCPOS_NONE);
+    obj_add_assert(&obj, OBJ_ASSERT_WARNING,
+                   bin(OP_EQ, expr_symbol(SRCPOS_NONE, (uint32_t)f), num(2)), "", &SRCPOS_NONE);
+    CHECK(obj_encode(&obj, &enc));
+    size_t asserts = u32_at(&enc, 12 + 5 * 12 + 4);
+    CHECK_INT_EQ(u32_at(&enc, 12 + 5 * 12), 6);
+    CHECK_BYTES(&enc, asserts,
+                "01 00 00 00 "                         /* one assertion */
+                "01 02 00 00 "                         /* an expression, warning */
+                "00 00 00 00 00 00 00 00 00 00 00 00 " /* no position */
+                "2a 02 00 00 00 00 01 02 00 00 00 "    /* (= import#0 2) */
+                "00 00 00 00");                        /* no message */
     sb_free(&enc);
     obj_free(&obj);
 }
@@ -629,6 +662,21 @@ static void test_bad_entries(void)
     CHECK(obj_encode(&obj, &enc));
     obj_free(&obj);
     CHECK_REJECTED(&enc, "fixup kind 8 is unknown");
+    sb_clear(&enc);
+
+    obj_init(&obj);
+    obj_add_assert(&obj, (ObjAssertAction)3, num(1), "", &SRCPOS_NONE);
+    CHECK(obj_encode(&obj, &enc));
+    obj_free(&obj);
+    CHECK_REJECTED(&enc, "assertion action 3 is unknown");
+    sb_clear(&enc);
+
+    obj_init(&obj);
+    obj_add_assert(&obj, OBJ_ASSERT_ERROR, num(1), "", &SRCPOS_NONE);
+    obj.asserts[0].kind = (ObjAssertKind)2;
+    CHECK(obj_encode(&obj, &enc));
+    obj_free(&obj);
+    CHECK_REJECTED(&enc, "assertion kind 2 is unknown");
     sb_free(&enc);
 }
 
@@ -704,7 +752,9 @@ static void test_print(void)
                  "import dp_var: direct  at b.inc:1:2\n"
                  "export start: absolute = [CODE]  at a.s:1:1\n"
                  "export count: absolute = 42\n"
-                 "export zp: direct = (+ [DATA] 1)  at b.inc:1:2\n");
+                 "export zp: direct = (+ [DATA] 1)  at b.inc:1:2\n"
+                 "assert error: (< [CODE] putc) \"CODE is too high\"  at a.s:3:9\n"
+                 "assert warning: (= [VARS] 0)  at b.inc:1:2\n");
     sb_free(&out);
     obj_free(&obj);
 }
