@@ -1,6 +1,8 @@
 /*
- * The map file (ld69 -m), in ld65's layout with 4-digit addresses
- * (docs/PLAN.md, "Milestone 4 outputs"):
+ * The map file (ld69 -m) and the label file (-Ln).
+ *
+ * The map is in ld65's layout with 4-digit addresses (docs/PLAN.md,
+ * "Milestone 4 outputs"):
  *
  *     Modules list       each object's pieces of segments
  *     Segment list       each segment's start, end, size and alignment
@@ -190,6 +192,34 @@ bool link_write_map(const Linker *l, const char *path, bool verbose)
     free(by_val);
     free(syms);
     bool ok = write_file(path, sb_cstr(&out), out.len);
+    sb_free(&out);
+    return ok;
+}
+
+/* A label file line: NAME=0xVALUE, the value with at least 4 hex digits. */
+static void label_line(StrBuf *out, const char *name, int32_t value)
+{
+    sb_printf(out, "%s=0x%04X\n", name, (unsigned)(uint32_t)value);
+}
+
+bool link_write_labels(Linker *l, const char *path)
+{
+    StrBuf out = STRBUF_INIT;
+    bool ok = true;
+    for (size_t s = 0; s < l->nsyms; s++)
+        label_line(&out, strpool_str(&l->names, l->syms[s].name), l->syms[s].value);
+    for (size_t i = 0; i < l->nobjs; i++) {
+        const ObjFile *obj = &l->objs[i].obj;
+        for (size_t j = 0; j < obj->nlabels; j++) {
+            int32_t v;
+            if (link_eval(l, i, obj->labels[j].expr, &v) != EVAL_OK) {
+                ok = false;
+                continue;
+            }
+            label_line(&out, strpool_str(&obj->pool, obj->labels[j].name), v);
+        }
+    }
+    ok = ok && write_file(path, sb_cstr(&out), out.len);
     sb_free(&out);
     return ok;
 }

@@ -16,11 +16,12 @@ enum {
     SEC_IMPORTS = 4,
     SEC_EXPORTS = 5,
     SEC_ASSERTS = 6,
-    SEC_COUNT = 6
+    SEC_LABELS = 7,
+    SEC_COUNT = 7
 };
 
 static const char *const section_names[SEC_COUNT + 1] = {
-    NULL, "strings", "files", "segments", "imports", "exports", "assertions",
+    NULL, "strings", "files", "segments", "imports", "exports", "assertions", "labels",
 };
 
 /* Expression node tags. */
@@ -70,6 +71,9 @@ void obj_free(ObjFile *obj)
     for (size_t i = 0; i < obj->nexports; i++)
         expr_free(obj->exports[i].expr);
     free(obj->exports);
+    for (size_t i = 0; i < obj->nlabels; i++)
+        expr_free(obj->labels[i].expr);
+    free(obj->labels);
     for (size_t i = 0; i < obj->nasserts; i++)
         expr_free(obj->asserts[i].expr);
     free(obj->asserts);
@@ -170,6 +174,20 @@ void obj_add_export(ObjFile *obj, const char *name, ObjAddrSize addrsize, ObjExp
                     Expr *expr, const SrcPos *pos)
 {
     add_export(obj, strpool_intern(&obj->pool, name), addrsize, kind, expr, pos);
+}
+
+static void add_label(ObjFile *obj, StrId name, Expr *expr, const SrcPos *pos)
+{
+    obj->labels = xgrow(obj->labels, &obj->labels_cap, obj->nlabels + 1, sizeof *obj->labels);
+    ObjLabel *lb = &obj->labels[obj->nlabels++];
+    lb->name = name;
+    lb->pos = *pos;
+    lb->expr = expr;
+}
+
+void obj_add_label(ObjFile *obj, const char *name, Expr *expr, const SrcPos *pos)
+{
+    add_label(obj, strpool_intern(&obj->pool, name), expr, pos);
 }
 
 static ObjAssert *add_assert(ObjFile *obj, ObjAssertKind kind, ObjAssertAction action,
@@ -381,6 +399,17 @@ static void encode_exports(Encoder *e, StrBuf *out)
     }
 }
 
+static void encode_labels(Encoder *e, StrBuf *out)
+{
+    put_u32(out, (uint32_t)e->obj->nlabels);
+    for (size_t i = 0; i < e->obj->nlabels; i++) {
+        const ObjLabel *lb = &e->obj->labels[i];
+        put_string(e, out, lb->name);
+        put_pos(e, out, &lb->pos);
+        put_expr(e, out, lb->expr, 1);
+    }
+}
+
 static void encode_asserts(Encoder *e, StrBuf *out)
 {
     put_u32(out, (uint32_t)e->obj->nasserts);
@@ -437,22 +466,25 @@ bool obj_encode(const ObjFile *obj, StrBuf *out)
     encode_imports(&e, &sec[SEC_IMPORTS]);
     encode_exports(&e, &sec[SEC_EXPORTS]);
     encode_asserts(&e, &sec[SEC_ASSERTS]);
+    encode_labels(&e, &sec[SEC_LABELS]);
     encode_files(&e, &sec[SEC_FILES]);
     encode_strings(&e, &sec[SEC_STRINGS]);
 
     if (e.ok) {
+        /* The labels section only if there are labels (ca69 -g). */
+        int nsec = obj->nlabels ? SEC_COUNT : SEC_LABELS - 1;
         sb_appendn(out, "CA69", 4);
         put_u16(out, OBJ_MAJOR);
         put_u16(out, OBJ_MINOR);
-        put_u32(out, SEC_COUNT);
-        uint32_t offset = 12 + 12 * SEC_COUNT;
-        for (int i = 1; i <= SEC_COUNT; i++) {
+        put_u32(out, (uint32_t)nsec);
+        uint32_t offset = 12 + 12 * (uint32_t)nsec;
+        for (int i = 1; i <= nsec; i++) {
             put_u32(out, (uint32_t)i);
             put_u32(out, offset);
             put_u32(out, (uint32_t)sec[i].len);
             offset += (uint32_t)sec[i].len;
         }
-        for (int i = 1; i <= SEC_COUNT; i++)
+        for (int i = 1; i <= nsec; i++)
             sb_appendn(out, sb_cstr(&sec[i]), sec[i].len);
     }
 
@@ -830,6 +862,22 @@ static void decode_exports(Decoder *d)
     }
 }
 
+static void decode_labels(Decoder *d)
+{
+    ObjFile *obj = d->obj;
+    uint32_t n = get_count(d, 17);
+    for (uint32_t i = 0; i < n && !d->failed; i++) {
+        StrId name = get_name(d, "a label");
+        SrcPos pos = get_pos(d);
+        if (d->failed)
+            return;
+        Expr *e = get_expr(d, &pos, 1);
+        if (!e)
+            return;
+        add_label(obj, name, e, &pos);
+    }
+}
+
 static void decode_asserts(Decoder *d)
 {
     uint32_t n = get_count(d, 25);
@@ -925,11 +973,11 @@ bool obj_decode(ObjFile *obj, const char *name, const uint8_t *data, size_t len)
     }
 
     /* The sections, in an order that has what each refers to read first. */
-    static const int order[SEC_COUNT] = { SEC_STRINGS, SEC_FILES, SEC_IMPORTS, SEC_SEGMENTS,
-                                          SEC_EXPORTS, SEC_ASSERTS };
+    static const int order[SEC_COUNT] = { SEC_STRINGS, SEC_FILES,   SEC_IMPORTS, SEC_SEGMENTS,
+                                          SEC_EXPORTS, SEC_ASSERTS, SEC_LABELS };
     static void (*const decoders[SEC_COUNT + 1])(Decoder *) = {
         NULL, decode_strings, decode_files, decode_segments, decode_imports, decode_exports,
-        decode_asserts,
+        decode_asserts, decode_labels,
     };
     for (int i = 0; i < SEC_COUNT && !d.failed; i++) {
         int id = order[i];

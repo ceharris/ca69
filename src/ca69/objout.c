@@ -6,12 +6,12 @@
 #include "common/diag.h"
 #include "common/mem.h"
 
-/* A fixup or export waiting for the segments and imports to be numbered. */
+/* A fixup, export, assertion or label waiting for the segments and imports to be numbered. */
 typedef struct Pending {
     size_t seg;        /* fixups: the assembler's segment */
     uint32_t offset;
     ObjFixupKind kind;
-    uint32_t sym;      /* exports: the symbol */
+    uint32_t sym;      /* exports and labels: the symbol */
     SrcPos pos;
     Expr *expr;        /* leaves: assembler segment indices and symbol handles */
 } Pending;
@@ -34,6 +34,9 @@ typedef struct Builder {
     Pending *asserts;   /* `sym` is the index into Asm.asserts */
     size_t nasserts;
     size_t asserts_cap;
+    Pending *labels;    /* with -g */
+    size_t nlabels;
+    size_t labels_cap;
 } Builder;
 
 /* A leaf for a link-time base: an imported symbol or a segment's start. */
@@ -176,12 +179,13 @@ static void add_fixup(Builder *b, size_t seg, const Fixup *f)
     p->expr = x;
 }
 
-static void add_export(Builder *b, uint32_t handle)
+/* Add the symbol `handle` to `*list`, with its value. */
+static void add_symbol(Builder *b, uint32_t handle, Pending **list, size_t *n, size_t *cap)
 {
     const Symbol *s = symtab_get(&b->a->syms, handle);
     Expr *leaf = expr_symbol(s->def_pos, handle);
-    b->exports = xgrow(b->exports, &b->exports_cap, b->nexports + 1, sizeof *b->exports);
-    Pending *p = &b->exports[b->nexports++];
+    *list = xgrow(*list, cap, *n + 1, sizeof **list);
+    Pending *p = &(*list)[(*n)++];
     memset(p, 0, sizeof *p);
     p->sym = handle;
     p->pos = s->def_pos;
@@ -224,8 +228,11 @@ bool objout_build(Asm *a, ObjFile *obj)
         }
     }
     for (uint32_t h = 1; h <= a->syms.count; h++) {
-        if (symtab_get(&a->syms, h)->exported)
-            add_export(&b, h);
+        const Symbol *s = symtab_get(&a->syms, h);
+        if (s->exported)
+            add_symbol(&b, h, &b.exports, &b.nexports, &b.exports_cap);
+        else if (a->opt.debug_info && s->kind == SYM_LABEL && !s->unnamed)
+            add_symbol(&b, h, &b.labels, &b.nlabels, &b.labels_cap);
     }
     for (size_t i = 0; i < a->nasserts; i++) {
         const AsmAssert *as = &a->asserts[i];
@@ -295,6 +302,16 @@ bool objout_build(Asm *a, ObjFile *obj)
                            as->has_message ? strpool_str(&a->pool, as->message) : "", &p->pos);
     }
 
+    for (size_t i = 0; i < b.nlabels; i++) {
+        Pending *p = &b.labels[i];
+        if (b.failed) {
+            expr_free(p->expr);
+            continue;
+        }
+        renumber(&b, p->expr);
+        obj_add_label(obj, symtab_name(&a->syms, p->sym), p->expr, &p->pos);
+    }
+
     free(b.seg_used);
     free(b.seg_of);
     free(b.import_of);
@@ -302,5 +319,6 @@ bool objout_build(Asm *a, ObjFile *obj)
     free(b.fixups);
     free(b.exports);
     free(b.asserts);
+    free(b.labels);
     return !b.failed;
 }

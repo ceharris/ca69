@@ -96,5 +96,12 @@ void obj_print(StrBuf *out, const ObjFile *obj)
         print_pos(out, &as->pos);
         sb_appendc(out, '\n');
     }
+    for (size_t i = 0; i < obj->nlabels; i++) {
+        const ObjLabel *lb = &obj->labels[i];
+        sb_printf(out, "label %s = ", strpool_str(&obj->pool, lb->name));
+        expr_print(out, lb->expr, leaf_name, &n);
+        print_pos(out, &lb->pos);
+        sb_appendc(out, '\n');
+    }
     sb_free(&n.buf);
 }

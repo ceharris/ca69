@@ -1309,6 +1309,14 @@ spaces, the value as `0x` and 4 uppercase hex digits (`start=0x8000`):
   more than once, at different addresses, as in ld65's file);
 - an exported label once (ld65 lists it twice, from the export and from
   the debug information).
+- Settled in task 4 (checked with ld65 2.19): a macro's `.local` labels
+  are listed, as ld65 lists them with its generated names
+  (`LOCAL-MACRO_SYMBOL-0001`), under ca69's generated names (`lp#1` for
+  `lp` in the first expansion). A constant outside $0000-$FFFF is written
+  with all its digits (`0x12345`, `0xFFFFFFFF` for -1). The file is
+  written only when the link succeeds, after the map file; the order is
+  the configuration's symbols, then each object's exports, then each
+  object's labels, in the order their names first appear in its source.
 
 `-Ln` keeps ld65's option name, though ld65's file is VICE's format; a
 later option (such as `--label-format vice`) chooses other formats.
@@ -1319,7 +1327,9 @@ converted to it.
 **Labels in objects.** `ca69 -g` (`--debug-info`, as in ca65) writes a
 new labels section (id 7): each label that isn't exported, with its
 name, expression (segment + offset, or a constant in an `.org` region)
-and position. Without `-g`, objects are as before. ld65 needs `ca65 -g`
+and position. Without `-g`, or with no such labels, objects are as
+before: the section is absent. `od69` prints labels after the
+assertions (`label @loop = (+ [CODE] 3)`). ld65 needs `ca65 -g`
 for labels in its label file too. Line tables (ca65's `-g` writes them
 too) wait for `--dbgfile`.
 

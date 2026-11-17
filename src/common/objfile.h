@@ -97,6 +97,13 @@ typedef struct ObjExport {
     Expr *expr;        /* its value; owned */
 } ObjExport;
 
+/* A label that isn't exported, for the linker's label file (ca69 -g). */
+typedef struct ObjLabel {
+    StrId name;        /* as written: a cheap local with its '@' */
+    SrcPos pos;        /* where it is defined */
+    Expr *expr;        /* its address; owned */
+} ObjLabel;
+
 typedef enum ObjAssertKind {
     OBJ_ASSERT_EXPR = 1, /* an expression that must not be 0 */
     OBJ_ASSERT_PAGE = 2  /* an address that must be in a direct page (.setdp) */
@@ -133,6 +140,9 @@ typedef struct ObjFile {
     ObjAssert *asserts;
     size_t nasserts;
     size_t asserts_cap;
+    ObjLabel *labels;
+    size_t nlabels;
+    size_t labels_cap;
 } ObjFile;
 
 void obj_init(ObjFile *obj);
@@ -182,6 +192,9 @@ void obj_add_assert(ObjFile *obj, ObjAssertAction action, Expr *expr, const char
  */
 void obj_add_page_assert(ObjFile *obj, Expr *expr, const char *segment, uint8_t page,
                          const SrcPos *pos);
+
+/* Add a label (not exported); takes ownership of `expr`. */
+void obj_add_label(ObjFile *obj, const char *name, Expr *expr, const SrcPos *pos);
 
 /* The number of bytes a fixup's value occupies (OFFSET5: the one byte). */
 unsigned obj_fixup_width(ObjFixupKind kind);

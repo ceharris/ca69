@@ -101,6 +101,11 @@ static void build_sample(ObjFile *obj)
     obj_add_page_assert(obj, expr_symbol(a5, (uint32_t)dpv), "", 0x20, &a5);
     obj_add_page_assert(obj, bin(OP_ADD, expr_segment(a5, (uint32_t)ds), num(2)), "DATA", 0x20,
                         &a5);
+
+    /* Labels (ca69 -g); the same cheap local name twice. */
+    obj_add_label(obj, "@loop", bin(OP_ADD, expr_segment(a3, (uint32_t)cs), num(3)), &a3);
+    obj_add_label(obj, "@loop", bin(OP_ADD, expr_segment(a5, (uint32_t)cs), num(9)), &a5);
+    obj_add_label(obj, "rom", num(0xC000), &b1);
 }
 
 static char *print(const Expr *e)
@@ -167,6 +172,14 @@ static void check_same(const ObjFile *x, const ObjFile *y)
         const ObjExport *a = &x->exports[i], *b = &y->exports[i];
         CHECK_STR_EQ(strpool_str(&x->pool, a->name), strpool_str(&y->pool, b->name));
         CHECK_INT_EQ(a->addrsize, b->addrsize);
+        CHECK_INT_EQ(a->kind, b->kind);
+        CHECK_POS(&a->pos, &b->pos);
+        CHECK_EXPR(a->expr, b->expr);
+    }
+    CHECK_INT_EQ(x->nlabels, y->nlabels);
+    for (size_t i = 0; i < x->nlabels && i < y->nlabels; i++) {
+        const ObjLabel *a = &x->labels[i], *b = &y->labels[i];
+        CHECK_STR_EQ(strpool_str(&x->pool, a->name), strpool_str(&y->pool, b->name));
         CHECK_POS(&a->pos, &b->pos);
         CHECK_EXPR(a->expr, b->expr);
     }
@@ -248,6 +261,15 @@ static void test_layout(void)
     CHECK_BYTES(&enc, 72, "06 00 00 00 6c 00 00 00 04 00 00 00");
     /* The string table always has the empty string first. */
     CHECK_BYTES(&enc, 84, "01 00 00 00 00 00 00 00");
+    sb_clear(&enc);
+    obj_free(&obj);
+
+    /* A label adds the labels section: seven entries, id 7 last. */
+    obj_init(&obj);
+    obj_add_label(&obj, "x", num(1), &SRCPOS_NONE);
+    CHECK(obj_encode(&obj, &enc));
+    CHECK_BYTES(&enc, 0, "43 41 36 39 01 00 00 00 07 00 00 00");
+    CHECK_BYTES(&enc, 84, "07 00 00 00");
     sb_clear(&enc);
     obj_free(&obj);
 
@@ -795,7 +817,10 @@ static void test_print(void)
                  "assert error: (< [CODE] putc) \"CODE is too high\"  at a.s:3:9\n"
                  "assert warning: (= [VARS] 0)  at b.inc:1:2\n"
                  "assert error: dp_var in page $20  at a.s:5:13\n"
-                 "assert error: (+ [DATA] 2) in the page of DATA  at a.s:5:13\n");
+                 "assert error: (+ [DATA] 2) in the page of DATA  at a.s:5:13\n"
+                 "label @loop = (+ [CODE] 3)  at a.s:3:9\n"
+                 "label @loop = (+ [CODE] 9)  at a.s:5:13\n"
+                 "label rom = 49152  at b.inc:1:2\n");
     sb_free(&out);
     obj_free(&obj);
 }

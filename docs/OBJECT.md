@@ -7,7 +7,7 @@ the specification. `src/common/objfile.c` implements it.
 An object file holds the code of one assembled source file: its segments
 (bytes, some of which may be uninitialized, plus fixups for the values
 the linker fills in), the symbols it imports, the symbols it exports,
-and the assertions the linker checks.
+the assertions the linker checks, and (with `ca69 -g`) its other labels.
 
 ## Conventions
 
@@ -62,6 +62,7 @@ listed below are skipped.
 | 4 | imports |
 | 5 | exports |
 | 6 | assertions |
+| 7 | labels (only with `ca69 -g`) |
 
 Each section's entries must fill it exactly.
 
@@ -186,6 +187,22 @@ none. A kind 2 assertion has failed unless its value is an address
 (0 to 65535) in the page: the page given, or the one the segment
 starts in. The segment must be in the linker's configuration, and
 direct. A failed error makes the link fail.
+
+### Labels (id 7)
+
+Written only by `ca69 -g` (`--debug-info`), and only if there are
+labels; without it the section is absent. A count, then for each label
+that isn't exported, in the order their names first appear in the
+source:
+
+| Type | Contents |
+|---|---|
+| string | name: not empty; a cheap local with its `@` (the same name may appear more than once) |
+| position | where it is defined |
+| expression | its address: a segment + an offset, or a constant in an `.org` region |
+
+Unnamed labels aren't written, nor `=` constants that aren't exported.
+The linker uses labels only for its label file (`ld69 -Ln`).
 
 ## Expressions
 
