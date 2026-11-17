@@ -1545,8 +1545,8 @@ under "Milestone 4 outputs"):
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | Listing: the input layer records each line it reads (file, depth, text, in a false conditional or a macro body, from an expansion), and each statement its line; `-l`/`--listing`, `--list-bytes`, `--list-expansions`, `.list`, `.listbytes`; the listing writer (`src/ca69/listing.c`). `--bin-include-dir`. | next |
-| 2 | Output formats: `FILES` in the configuration (`format = bin`, `srec`, `ihex`); S-record and Intel HEX writers; the Mk2 ROM written in both, compared with expected files. | |
+| 1 | Listing: the input layer records each line it reads (file, depth, text, in a false conditional or a macro body, from an expansion), and each statement its line; `-l`/`--listing`, `--list-bytes`, `--list-expansions`, `.list`, `.listbytes`; the listing writer (`src/ca69/listing.c`). `--bin-include-dir`. | merged (#33) |
+| 2 | Output formats: `FILES` in the configuration (`format = bin`, `srec`, `ihex`); S-record and Intel HEX writers; the Mk2 ROM written in both, compared with expected files. | next |
 | 3 | Map file: `-m`/`--mapfile` and `-vm`; every export computed on every link; a label/constant flag on exports (`OBJECT.md`, `objfile`, `objout`, `od69`). | |
 | 4 | Labels and the label file: `ca69 -g`/`--debug-info` writes a labels section (`OBJECT.md`, `objfile`, `objout`, `od69`); `ld69 -Ln` writes a label file of `NAME=VALUE` lines. | |
 | 5 | Loading in an emulator: an SB 6809 Mk2 machine for usim (`tools/mk2emu/`), a small program for the Mk2's RAM, and a script that runs the ROM as `ld69` wrote it, loads the program through the monitor and checks what it prints. Milestone 4 done. | |
@@ -1614,8 +1614,8 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Next: milestone 4, task 1** (the listing and `--bin-include-dir`;
-see "Milestone 4 outputs").
+**Next: milestone 4, task 2** (`FILES` and the S-record and Intel HEX
+writers; see "Milestone 4 outputs").
 
 ## Open questions
 
