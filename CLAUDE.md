@@ -162,6 +162,11 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
 - lwtools 4.23 (`lwasm`/`lwlink`) may be present at `../lwtools-4.23`. Use it
   only as a reference and to regenerate golden test files; the build and the
   regular test suite must not depend on it.
+- usim (github.com/raybellis/usim, a 6809 emulator library) is
+  checked out at `../usim` once milestone 4, task 5 starts. It runs
+  the SB 6809 Mk2 machine in `tools/mk2emu/` to show linked output
+  loading and running. Like lwtools, it is a developer tool: the build
+  and the regular tests must not depend on it.
 - cc65 2.19 (`ca65`, `ld65`, `od65`) is installed in `/usr/local/bin` on
   the main workstation; it is the reference for ca65 syntax and behavior.
   Probe it with small files in the session scratchpad: `ca65 -l x.lst x.s`
