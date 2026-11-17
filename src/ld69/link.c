@@ -235,6 +235,13 @@ static EvalStatus segment_value(void *ctx, uint32_t seg, ExprValue *value)
     return EVAL_OK;
 }
 
+EvalStatus link_eval(Linker *l, size_t obj, const Expr *e, int32_t *value)
+{
+    EvalCtx ctx = { l, obj };
+    ExprEnv env = { import_value, NULL, segment_value, &ctx };
+    return expr_eval(e, &env, true, value);
+}
+
 /* The value of symbol `s`, computing it the first time. */
 static EvalStatus eval_symbol(Linker *l, size_t s, int32_t *value)
 {

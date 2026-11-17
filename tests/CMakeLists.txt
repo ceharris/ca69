@@ -442,6 +442,21 @@ foreach(kind map map-verbose)
     # Both assemble map-a.o and map-b.o.
     set_tests_properties(ld69_${kind} PROPERTIES RESOURCE_LOCK map-objects)
 endforeach()
+# The label file (-Ln): every export, then the labels of objects assembled
+# with -g (map-a.s's; map-b.s is assembled without it).
+add_test(NAME ld69_label_file
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/link/labels.lbl
+            ${CMAKE_COMMAND} -E rm -f labels-a.o labels-b.o labels.lbl
+            THEN $<TARGET_FILE:ca69> -g -o labels-a.o map-a.s
+            THEN $<TARGET_FILE:ca69> -o labels-b.o map-b.s
+            THEN $<TARGET_FILE:ld69> --config map.cfg -o labels.bin -Ln labels.lbl
+                 labels-a.o labels-b.o
+            THEN ${CMAKE_COMMAND} -E cat labels.lbl
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+add_test(NAME ld69_label_file_needs_value COMMAND ld69 --config x.cfg x.o -Ln)
+set_tests_properties(ld69_label_file_needs_value PROPERTIES
+    PASS_REGULAR_EXPRESSION "-Ln needs a file name")
 # Every export is computed, so one that nothing uses fails the link if its
 # value has an error, with a map file or without one.
 ld69_link_test(ld69_unused_export_setup

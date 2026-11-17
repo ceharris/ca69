@@ -75,6 +75,7 @@ typedef struct AsmOptions {
     const char *const *bin_include_dirs; /* likewise by .incbin
                                             (--bin-include-dir); not owned */
     size_t nbin_include_dirs;
+    bool debug_info;   /* write labels into the object (-g) */
     bool listing;      /* record lines for a listing (-l) */
     bool list_expansions; /* list macro expansions' lines (--list-expansions) */
     uint32_t list_bytes;  /* bytes listed a line at most, 0 for no limit

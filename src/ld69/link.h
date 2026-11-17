@@ -43,6 +43,8 @@
  *
  * The map file (link_write_map, map.c) lists each object's pieces of
  * segments, the segments, the exports and the imports, as ld65's does.
+ * The label file (link_write_labels) lists every export, then the labels
+ * of objects assembled with `ca69 -g`.
  */
 
 #include <stdbool.h>
@@ -159,5 +161,19 @@ bool link_write(const Linker *l, const char *output);
  * an error.
  */
 bool link_write_map(const Linker *l, const char *path, bool verbose);
+
+/*
+ * Write the label file to `path` after a successful link_run (map.c):
+ * one `NAME=0xVALUE` line for each export (in the order of the objects
+ * and of the exports in each, the configuration's symbols first), then
+ * for each label of each object. False after reporting an error.
+ */
+bool link_write_labels(Linker *l, const char *path);
+
+/*
+ * Evaluate `e`, an expression of object `obj`, after link_run; reports
+ * errors.
+ */
+EvalStatus link_eval(Linker *l, size_t obj, const Expr *e, int32_t *value);
 
 #endif

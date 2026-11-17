@@ -20,6 +20,9 @@ static void usage(FILE *out)
           "  -m, --mapfile FILE Write a map file to FILE\n"
           "  -vm                Make the map file verbose: list empty segments\n"
           "                     and every export\n"
+          "  -Ln FILE           Write a label file (NAME=0xVALUE lines) to FILE:\n"
+          "                     every export, then the labels of objects\n"
+          "                     assembled with ca69 -g\n"
           "  -h, --help         Show this help and exit\n"
           "  -V, --version      Show the version and exit\n",
           out);
@@ -27,7 +30,8 @@ static void usage(FILE *out)
 
 /* Link the objects; errors are reported through diag. */
 static void link_files(const char *config_path, const char **inputs, size_t ninputs,
-                       const char *output, const char *map, bool verbose_map)
+                       const char *output, const char *map, bool verbose_map,
+                       const char *labels)
 {
     Config cfg;
     config_init(&cfg);
@@ -37,8 +41,12 @@ static void link_files(const char *config_path, const char **inputs, size_t ninp
         bool ok = true;
         for (size_t i = 0; i < ninputs; i++)
             ok = link_read_object(&l, inputs[i]) && ok;
-        if (ok && link_run(&l) && link_write(&l, output) && map)
-            link_write_map(&l, map, verbose_map);
+        if (ok && link_run(&l) && link_write(&l, output)) {
+            if (map)
+                link_write_map(&l, map, verbose_map);
+            if (labels)
+                link_write_labels(&l, labels);
+        }
         link_free(&l);
     }
     config_free(&cfg);
@@ -52,6 +60,7 @@ int main(int argc, char **argv)
     const char *output = "a.out";
     const char *map = NULL;
     bool verbose_map = false;
+    const char *labels = NULL;
     const char **inputs = xcalloc((size_t)argc, sizeof *inputs);
     size_t ninputs = 0;
     for (int i = 1; i < argc; i++) {
@@ -79,6 +88,11 @@ int main(int argc, char **argv)
                 map = argv[++i];
             else
                 diag_error(NULL, "%s needs a file name", arg);
+        } else if (strcmp(arg, "-Ln") == 0) {
+            if (i + 1 < argc)
+                labels = argv[++i];
+            else
+                diag_error(NULL, "-Ln needs a file name");
         } else if (strcmp(arg, "-vm") == 0) {
             verbose_map = true; /* as in ld65, nothing without -m */
         } else if (arg[0] == '-' && arg[1] != '\0') {
@@ -94,7 +108,7 @@ int main(int argc, char **argv)
             diag_error(NULL, "no input files (try 'ld69 --help')");
     }
     if (diag_error_count() == 0)
-        link_files(config_path, inputs, ninputs, output, map, verbose_map);
+        link_files(config_path, inputs, ninputs, output, map, verbose_map, labels);
     free(inputs);
     return diag_error_count() ? 1 : 0;
 }

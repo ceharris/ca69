@@ -128,7 +128,8 @@ tools/golden.py check tests/golden       # compare all expectations with lwasm
 - `src/ld69/` — the linker. Everything but `main.c` is in the `ld69lib`
   library so unit tests can link it: `config` (the ld65-style linker
   configuration), `link` (placement, symbols, fixups, and output as raw
-  binary, S-records or Intel HEX), `map` (the map file, `-m`).
+  binary, S-records or Intel HEX), `map` (the map file, `-m`, and the
+  label file, `-Ln`).
 - `src/od69/` — the object file dumper (`od69 file.o...`).
 - `tests/support/` — unit-test macros (`test.h`) and the golden-file reader.
 - `tests/unit/` — one executable per `test_*.c`, registered in

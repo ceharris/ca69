@@ -14,6 +14,8 @@
  *   substituted and labels written as segment + offset.
  * - Imports are written if an expression uses them, in order of first use.
  *   Exports are written with their values.
+ * - With -g (AsmOptions.debug_info), so are the other labels (not unnamed
+ *   ones), for the linker's label file.
  */
 
 #include <stdbool.h>

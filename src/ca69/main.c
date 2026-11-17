@@ -31,6 +31,8 @@ static void usage(FILE *out)
           "                   Look for .include files in DIR too\n"
           "  --bin-include-dir DIR\n"
           "                   Look for .incbin files in DIR too\n"
+          "  -g, --debug-info Write the labels that aren't exported into the object\n"
+          "                   file too, for ld69's label file (-Ln)\n"
           "  -l FILE, --listing FILE\n"
           "                   Write a listing to FILE\n"
           "  --list-bytes N   List at most N bytes for a line: 4 to 255, or 0 for\n"
@@ -311,6 +313,8 @@ int main(int argc, char **argv)
                 bin_dirs[opt.nbin_include_dirs++] = argv[++i];
             else
                 diag_error(NULL, "%s needs a directory", arg);
+        } else if (strcmp(arg, "-g") == 0 || strcmp(arg, "--debug-info") == 0) {
+            opt.debug_info = true;
         } else if (strcmp(arg, "-l") == 0 || strcmp(arg, "--listing") == 0) {
             if (i + 1 < argc)
                 listing = argv[++i];

@@ -13,7 +13,8 @@ static void usage(FILE *out)
 {
     fputs("Usage: od69 [options] file...\n"
           "\n"
-          "Prints the segments, fixups, imports and exports of each object file.\n"
+          "Prints the segments, fixups, imports, exports, assertions and labels of\n"
+          "each object file.\n"
           "\n"
           "Options:\n"
           "  -h, --help       Show this help and exit\n"

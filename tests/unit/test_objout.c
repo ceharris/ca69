@@ -285,6 +285,46 @@ static void test_page_asserts(void)
                  "assert error: f in page $00  at t.s:4:12\n");
 }
 
+/* With -g, the labels that aren't exported: not constants or unnamed labels. */
+static void test_labels(void)
+{
+    AsmOptions opt;
+    asm_default_options(&opt);
+    opt.debug_info = true;
+    const char *src = ".export e\n"
+                      "e: nop\n"
+                      "@x: nop\n"
+                      "f: nop\n"
+                      "@x: nop\n"
+                      ": nop\n"
+                      "k = 5\n"
+                      ".macro m\n"
+                      ".local l\n"
+                      "l: bra l\n"
+                      ".endmacro\n"
+                      "m\n"
+                      ".segment \"DATA\"\n"
+                      ".org $c000\n"
+                      "r: .byte 0\n";
+    char *got = object_of(src, &opt);
+    CHECK_STR_EQ(got, "segment CODE: absolute, align 1, 7 bytes\n"
+                      "  0000: 12 12 12 12 12 20 fe\n"
+                      "segment DATA: absolute, align 1, 1 bytes\n"
+                      "  0000: 00\n"
+                      "export e: absolute label = [CODE]  at t.s:2:1\n"
+                      "label @x = (+ [CODE] 1)  at t.s:3:1\n"
+                      "label f = (+ [CODE] 2)  at t.s:4:1\n"
+                      "label @x = (+ [CODE] 3)  at t.s:5:1\n"
+                      "label l#1 = (+ [CODE] 5)  at t.s:10:1\n"
+                      "label r = 49152  at t.s:15:1\n");
+    free(got);
+    /* Without -g, none. */
+    opt.debug_info = false;
+    got = object_of(src, &opt);
+    CHECK(strstr(got, "\nlabel ") == NULL);
+    free(got);
+}
+
 int main(void)
 {
     diag_set_program("test_objout");
@@ -295,6 +335,7 @@ int main(void)
     RUN_TEST(test_address_sizes);
     RUN_TEST(test_asserts);
     RUN_TEST(test_page_asserts);
+    RUN_TEST(test_labels);
     free(first_error);
     return test_finish();
 }
