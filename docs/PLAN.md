@@ -1805,7 +1805,7 @@ Decisions for milestones 5 to 8 are under "Milestones 5 to 8".
 
 ## Current status
 
-*Updated 2026-11-17 (milestone 5, task 2 merged in #43). Update this section whenever a PR merges.*
+*Updated 2026-11-18 (milestone 5, task 3 merged in #44). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -1950,8 +1950,8 @@ under "Milestones 5 to 8"):
 |---|---|---|
 | 1 | Tests compared with ca65: CPU-independent sources (data directives and symbols only) in `tests/ca65/`, the bytes ca65 and ld65 make from each committed beside it, a generator (`tools/ca65ref.py`, needing cc65, like `tools/golden.py`), and a ctest that assembles and links each with ca69 and ld69 and compares. Seeded with what ca69 has now. | merged (#42) |
 | 2 | Scopes: `.scope`/`.endscope`, `.proc`/`.endproc` (a label at its start, and a new scope for cheap locals, as ca65), lookup through enclosing scopes, `a::b` and `::name`, `.export`/`.import` inside a scope (by the plain name, as ca65), `.sizeof` of a scope or `.proc` (its size in bytes); scoped names in listings, `-g` labels and the label file (qualified, `pr::inner=0x8005`). | merged (#43) |
-| 3 | Data structures: `.struct`/`.union` (nested, anonymous), `.enum` (named or not), `.tag` (reserves the size, uninitialized), `.sizeof` of a structure, member or tagged label. | next |
-| 4 | Symbols and shortcuts: `.set` (`name .set value`, redefinable), `.referenced`/`.ifref`/`.ifnref`, `.code`/`.rodata`/`.data`/`.bss`, `.pushseg`/`.popseg`, `.pushcpu`/`.popcpu`. Milestone 5 done. | |
+| 3 | Data structures: `.struct`/`.union` (nested, anonymous), `.enum` (named or not), `.tag` (reserves the size, uninitialized), `.sizeof` of a structure, member or tagged label. | merged (#44) |
+| 4 | Symbols and shortcuts: `.set` (`name .set value`, redefinable), `.referenced`/`.ifref`/`.ifnref`, `.code`/`.rodata`/`.data`/`.bss`, `.pushseg`/`.popseg`, `.pushcpu`/`.popcpu`. Milestone 5 done. | next |
 
 Task 1 comes first so the others add their comparisons as they go;
 tasks 2 to 4 depend only on it, except that 3 uses 2's scopes for its
@@ -1962,34 +1962,37 @@ Milestones 6 to 8 are split into tasks when each is planned.
 Task 2 came to about 710 lines of non-test source (estimate 550), most
 of it in `symtab.c`. Its decisions are under "Scopes as built".
 
-What tasks 1 and 2 leave for task 3:
+Task 3 came to about 670 lines of non-test source (estimate 450),
+about 370 of them the new `structs.c`. Its decisions, and its two
+differences from ca65 (accepted in review of #44), are under
+"Structures as built".
 
-- `tests/ca65/` holds the sources compared with ca65 (eight, with
-  `scopes.s`); add one for structures, enums and `.tag`, and run
-  `tools/ca65ref.py update tests/ca65` to write its image. Its README
-  gives the rules (`.dbyt`, not `.word`; no `<`/`>`/`^`; nothing
-  negative in `.byte`; avoid 6502 register names `a`, `x`, `y`).
-- Scopes are in `src/ca69/symtab.c`: `symtab_open_scope` and
-  `symtab_close_scope` (each scope a `SymScope`, scope 0 the file's,
-  with a hidden constant for its size), `symtab_ref_path`,
-  `symtab_define_path`, `symtab_find_path`, `symtab_scope_size`;
-  `SymPath` is a name with its scopes. `asm_open_scope` and
-  `asm_close_scope` (`asm.c`) place the hidden labels a size is taken
-  from (`label_at_end`); `dir_proc`/`dir_scope` are in `directive.c`.
-  A named `.struct`, `.union` or `.enum` opens a scope too (anonymous
-  ones put their names in the current scope; ca65.sgml, "Structs,
-  unions and enums"), so task 3 can build on these.
-- `.sizeof(name)` is parsed in `exprparse.c` (`parse_sizeof`) and
-  answered by `size_of_cb` in `asm.c`, which so far knows only scopes
-  ("there is no scope 'v' to take the size of" for anything else).
-  Task 3 adds structures, members, `.tag`ged labels, and labels in
-  general: in ca65 a label's size is the bytes of the statement on its
-  line (`main.c`, `DefSizeOfSymbol`), 0 if that line switches segments.
-- The cc65 source matching the installed ca65 (Git 16258d812) is at
-  `../../6502/cc65` relative to this repository; `src/ca65/struct.c`
-  has `.struct`/`.union`/`.tag`, `enum.c` `.enum`.
+What tasks 1 to 3 leave for task 4:
 
-**Next: milestone 5, task 3** (data structures).
+- `tests/ca65/` holds nine sources compared with ca65 (with
+  `structs.s`); add one for task 4's directives and run
+  `tools/ca65ref.py update tests/ca65`. Its README gives the rules.
+- Definitions go through `symtab_define` (`define` in `symtab.c`), which
+  reports a second definition as "already defined"; `.set` needs a
+  symbol that can be given a new value, each use taking the value at
+  that point, as in ca65. `name = expr` is `assign` in `asm.c`, and
+  `asm_set_equate` gives a symbol its value or expression. A statement
+  starting with a name is parsed in `statement` (`asm.c`).
+- References are recorded by `note_ref` in `symtab.c` (`Symbol.ref_pos`,
+  the first one), which `.referenced`/`.ifref`/`.ifnref` can build on;
+  check against ca65 what counts as a reference (a use before the
+  `.ifref`, after it, or in a skipped line).
+- Segments are switched by `asm_switch_segment` (`asm.c`; `.segment` is
+  `dir_segment` in `directive.c`); the CPU by `dir_setcpu`, which
+  changes `Asm.opt.cpu`. Conditional directives are in `cond.c`, which
+  `.ifref`/`.ifnref` join.
+- The cc65 source (Git 16258d812) is at `../../6502/cc65`;
+  `src/ca65/pseudo.c` has the segment shortcuts, `.pushseg` and
+  `.pushcpu` (`DoPushSeg`, `DoPushCPU`), `symentry.c`/`symbol.c` the
+  symbol flags behind `.set` and `.referenced`.
+
+**Next: milestone 5, task 4** (symbols and shortcuts; milestone 5 done
+after it).
 
 ## Open questions
 
