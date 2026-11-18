@@ -159,7 +159,7 @@ static Expr *parse_ex(const char *text, bool lt_gt_bytes, TokenKind *rest)
     scanner_init(&s, &pool, srcfile_add("<expr>"), text, strlen(text));
     tokreader_init(&r, scanner_token_source, &s);
     ExprParser p = { &r,   &pool, lt_gt_bytes, mock_ref, NULL, NULL,  NULL,
-                     NULL, NULL,  NULL,        NULL,     NULL, NULL, false };
+                     NULL, NULL,  NULL,        NULL,     NULL, NULL, false, NULL };
     diag_set_sink(capture_sink, NULL);
     Expr *e = expr_parse(&p);
     diag_set_sink(NULL, NULL);

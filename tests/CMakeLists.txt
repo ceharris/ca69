@@ -234,10 +234,10 @@ ca69_output_test(od69_two_files od69-two.out
 # the listing's first line shows, and the sources copied, so the listing
 # names them as the tests do.
 set(LIST_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/listing)
-foreach(f listing.s listing.inc expand.s bytes.s errors.s off.s)
+foreach(f listing.s listing.inc expand.s bytes.s errors.s off.s pages.s)
     configure_file(data/listing/${f} ${LIST_TEST_DIR}/${f} COPYONLY)
 endforeach()
-foreach(f listing expand expand-lines bytes)
+foreach(f listing expand expand-lines bytes pages)
     configure_file(data/listing/${f}.lst.in ${LIST_TEST_DIR}/expected/${f}.lst @ONLY)
 endforeach()
 # ca69_listing_test(<name> <expected> <option> <ca69 args...>): assemble
@@ -257,6 +257,7 @@ ca69_listing_test(ca69_listing_long_option listing --listing listing.s)
 ca69_listing_test(ca69_listing_macros expand -l expand.s)
 ca69_listing_test(ca69_listing_expansions expand-lines -l --list-expansions expand.s)
 ca69_listing_test(ca69_listing_bytes_option bytes -l --list-bytes 4 bytes.s)
+ca69_listing_test(ca69_listing_pages pages -l --pagelength 100 pages.s)
 # No listing is written after an error.
 add_test(NAME ca69_listing_not_written_after_error
     COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
@@ -283,6 +284,9 @@ add_test(NAME ca69_list_without_listing
 add_test(NAME ca69_list_bytes_option_range COMMAND ca69 --list-bytes 3 -l x.lst x.s)
 set_tests_properties(ca69_list_bytes_option_range PROPERTIES
     PASS_REGULAR_EXPRESSION "--list-bytes needs a number from 4 to 255, or 0 for no limit")
+add_test(NAME ca69_pagelength_option_range COMMAND ca69 --pagelength 128 -l x.lst x.s)
+set_tests_properties(ca69_pagelength_option_range PROPERTIES
+    PASS_REGULAR_EXPRESSION "--pagelength needs a number from 32 to 127, or -1 for no pages")
 add_test(NAME ca69_listing_needs_value COMMAND ca69 ${LIST_TEST_DIR}/bytes.s -l)
 set_tests_properties(ca69_listing_needs_value PROPERTIES
     PASS_REGULAR_EXPRESSION "-l needs a file name")

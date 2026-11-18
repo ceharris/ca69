@@ -331,6 +331,15 @@ static void test_labels(void)
     got = object_of(src, &opt);
     CHECK(strstr(got, "\nlabel ") == NULL);
     free(got);
+    /* The last .debuginfo decides, with -g or without it. */
+    got = object_of("a: nop\n.debuginfo\nb: nop\n.debuginfo -\n.debuginfo on", &opt);
+    CHECK(strstr(got, "\nlabel a ") != NULL);
+    CHECK(strstr(got, "\nlabel b ") != NULL);
+    free(got);
+    opt.debug_info = true;
+    got = object_of("a: nop\n.debuginfo off", &opt);
+    CHECK(strstr(got, "\nlabel ") == NULL);
+    free(got);
 }
 
 int main(void)

@@ -1,0 +1,72 @@
+ca69 V@PROJECT_VERSION@
+Main file   : pages.s
+Current file: pages.s
+
+0000r 1                 ; Pages: the last .pagelength decides (over --pagelength), and each page
+0000r 1                 ; after the first starts with a form feed and the header again.
+0000r 1    01           	.byte	1
+0001r 1    02           	.byte	2
+0002r 1    03           	.byte	3
+0003r 1    04           	.byte	4
+0004r 1    05           	.byte	5
+0005r 1    06           	.byte	6
+0006r 1    07           	.byte	7
+0007r 1    08           	.byte	8
+0008r 1    09           	.byte	9
+0009r 1    0A           	.byte	10
+000Ar 1    0B           	.byte	11
+000Br 1    0C           	.byte	12
+000Cr 1    0D           	.byte	13
+000Dr 1    0E           	.byte	14
+000Er 1    0F           	.byte	15
+000Fr 1    10           	.byte	16
+0010r 1    11           	.byte	17
+0011r 1    12           	.byte	18
+0012r 1    13           	.byte	19
+0013r 1    14           	.byte	20
+0014r 1    15           	.byte	21
+0015r 1    16           	.byte	22
+0016r 1    17           	.byte	23
+0017r 1    18           	.byte	24
+0018r 1                 	.include "listing.inc"
+0018r 2                 ; included
+ca69 V@PROJECT_VERSION@
+Main file   : pages.s
+Current file: listing.inc
+
+0018r 2                 INCVAL = 7
+0018r 2    07           	.byte INCVAL
+0019r 1    01 02 03 04  	.byte	1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+001Dr 1    05 06 07 08
+0021r 1    09 0A
+0023r 1    12           	nop
+0024r 1    12           	nop
+0025r 1    12           	nop
+0026r 1    12           	nop
+0027r 1    12           	nop
+0028r 1    12           	nop
+0029r 1    12           	nop
+002Ar 1    12           	nop
+002Br 1    12           	nop
+002Cr 1    12           	nop
+002Dr 1    12           	nop
+002Er 1    12           	nop
+002Fr 1    12           	nop
+0030r 1    12           	nop
+0031r 1    12           	nop
+0032r 1    12           	nop
+0033r 1    12           	nop
+0034r 1    12           	nop
+0035r 1    12           	nop
+0036r 1    12           	nop
+0037r 1    12           	nop
+0038r 1    12           	nop
+0039r 1    12           	nop
+ca69 V@PROJECT_VERSION@
+Main file   : pages.s
+Current file: pages.s
+
+003Ar 1    12           	nop
+003Br 1    12           	nop
+003Cr 1    12           	nop
+003Dr 1                 	.pagelength 32
