@@ -206,6 +206,7 @@ void asm_init(Asm *a, const AsmOptions *opt)
     strpool_init(&a->pool);
     symtab_init(&a->syms, &a->pool);
     listing_init(&a->list, opt->listing, opt->list_expansions, opt->list_bytes);
+    a->list.page_length = opt->page_length;
     add_segment(a, strpool_intern(&a->pool, "CODE"), false, &SRCPOS_NONE);
     for (unsigned c = 0; c < 256; c++)
         a->charmap[c] = (uint8_t)c;
@@ -329,7 +330,8 @@ static void skip_line(Asm *a)
 {
     while (!at_end_of_line(a))
         asm_advance(a);
-    if (asm_cur(a)->kind == TOK_EOL)
+    /* After `.end` or `.fatal`, the next line isn't read. */
+    if (asm_cur(a)->kind == TOK_EOL && a->stop == ASM_READING)
         asm_advance(a);
 }
 
@@ -501,6 +503,59 @@ bool asm_is_const(Asm *a, Expr *e)
     bind_pc(a, e);
     int32_t v;
     return asm_eval(a, e, &v) == EVAL_OK;
+}
+
+/* `ref` as written, for messages. */
+static void append_ref(Asm *a, const SymRefSyntax *ref, StrBuf *out)
+{
+    if (ref->rooted)
+        sb_append(out, "::");
+    for (size_t i = 0; i < ref->nparts; i++) {
+        if (i > 0)
+            sb_append(out, "::");
+        sb_append(out, strpool_str(&a->pool, ref->parts[i]));
+    }
+}
+
+int asm_addr_size(Asm *a, const SymRefSyntax *ref, const SrcPos *pos)
+{
+    unsigned errors = diag_error_count();
+    uint32_t h = find_symbol(a, ref, pos);
+    if (h && symtab_get(&a->syms, h)->kind == SYM_ALIAS)
+        h = symtab_get(&a->syms, h)->alias;
+    StrBuf name = STRBUF_INIT;
+    append_ref(a, ref, &name);
+    int size = -1;
+    if (h == 0) {
+        if (diag_error_count() == errors)
+            diag_error(pos, "there is no symbol '%s' to take the address size of",
+                       sb_cstr(&name));
+        sb_free(&name);
+        return -1;
+    }
+    const Symbol *s = symtab_get(&a->syms, h);
+    SymAddrSize as = SYM_SIZE_NONE;
+    ExprValue v;
+    if (s->kind == SYM_IMPORT)
+        as = s->size != SYM_SIZE_NONE ? s->size : SYM_SIZE_ABSOLUTE;
+    else if (s->kind == SYM_LABEL && s->base)
+        as = symtab_get(&a->syms, s->base)->size; /* its segment's */
+    else if (s->kind != SYM_UNDEFINED && symtab_eval(&a->syms, h, &v) == EVAL_OK)
+        as = symtab_value_size(&a->syms, &v);
+    if (as == SYM_SIZE_NONE) {
+        diag_warning(pos, "the address size of '%s' isn't known at this point, so it is 0",
+                     sb_cstr(&name));
+        size = 0;
+    } else {
+        size = as == SYM_SIZE_DIRECT ? 1 : 2;
+    }
+    sb_free(&name);
+    return size;
+}
+
+static int addr_size_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
+{
+    return asm_addr_size(ctx, ref, pos);
 }
 
 static bool is_defined_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
@@ -1729,7 +1784,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a,
                       is_defined_cb, size_of_cb, is_const_cb, is_referenced_cb, is_macro_cb,
                       is_mnemonic_cb, value_of_cb, a->charmap,
-                      a->opt.scan.loose_char_term };
+                      a->opt.scan.loose_char_term, addr_size_cb };
     a->ep = ep;
 
     /* -D constants; they don't start a scope for cheap locals. */
@@ -1751,6 +1806,18 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
      */
     diag_set_context(expansion_notes, a);
     for (;;) {
+        if (a->stop == ASM_STOP_END) {
+            /* `.end`: what is being read ends here, and all that it is in. */
+            for (;;) {
+                cond_end_file(a);
+                if (a->input.depth == 1)
+                    break;
+                input_pop(&a->input);
+            }
+            break;
+        }
+        if (a->stop == ASM_STOP_FATAL)
+            break;
         if (asm_cur(a)->kind != TOK_EOF) {
             statement(a);
             continue;
@@ -1767,6 +1834,8 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     }
     diag_set_context(NULL, NULL);
     input_free(&a->input);
+    if (a->stop == ASM_STOP_FATAL)
+        return false; /* nothing after it is checked */
 
     struct_end_input(a);
     directive_end_input(a);

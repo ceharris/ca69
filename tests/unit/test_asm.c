@@ -13,6 +13,7 @@
 #include "common/mem.h"
 #include "common/strbuf.h"
 #include "test.h"
+#include "version.h"
 
 static unsigned errors;
 static char *first_error;
@@ -2393,6 +2394,57 @@ static void test_text_directives(void)
               "error: \"@b\" isn't a name, so '.ident' can't make one of it");
 }
 
+static void test_small_directives(void)
+{
+    /* .fatal: an error, after which nothing is read or checked. */
+    CHECK_ASM("nop\n.fatal \"stop here\"\n.byte 1\n.error \"no\"\n.proc p", "error: stop here");
+    CHECK_INT_EQ(errors, 1);
+    CHECK_ASM(".fatal 1\nnop", "error: expected message (a string), found integer 1");
+    CHECK_ASM(".if 0\n.fatal \"no\"\n.endif\nnop", "12");
+
+    /* .end: nothing after it is read, in a macro or `.repeat` it is in too. */
+    CHECK_ASM(".byte 1\n.end\n.byte 2\nnot an instruction", "01");
+    CHECK_ASM(".byte 1\n.end start, 2 /* (\n(", "01");
+    CHECK_ASM(".macro m\n.byte 7\n.end\n.byte 8\n.endmacro\n.repeat 3, i\n.byte i\nm\n"
+              ".endrep\n.byte 9", "00 07");
+    CHECK_ASM(".if 1\n.end\n.endif", "error: '.if' has no '.endif' in this file");
+    CHECK_ASM(".proc p\n.end\n.endproc", "error: '.proc p' has no '.endproc'");
+    CHECK_ASM("lab: .end\nlab: nop", "");
+
+    /* .version is ca69's (major * $100 + minor), and .time the time. */
+    char version[16];
+    snprintf(version, sizeof version, "%02x %02x", CA69_VERSION_MAJOR, CA69_VERSION_MINOR);
+    CHECK_ASM(".dbyt .version", version);
+    CHECK_ASM(".byte .time > 1700000000, .time - .time", "01 00");
+    CHECK_ASM(".byte .version()", "error: expected end of line, found '('");
+
+    /* .addrsize: 1 for direct, 2 for absolute, 0 (and a warning) if not known yet. */
+    AsmOptions r;
+    asm_default_options(&r);
+    CHECK_ASM_OPT(".importdp v\n.import w, z: direct\n.segment \"DP\": direct\nd: .res 1\n"
+                  ".code\nl: nop\nk = v + 1\n.byte .addrsize(v), .addrsize(w), .addrsize(z), "
+                  ".addrsize(d), .addrsize(l), .addrsize(k)", &r,
+                  "12 01 02 01 01 02 01 | DP: --");
+    CHECK_ASM("lab: .byte .addrsize(lab), k1, .addrsize(k1)\nk3 = k4\n.byte .addrsize(k3)\n"
+              "k1 = $ff\nk4 = 1",
+              "01 ff 00 00");
+    CHECK_INT_EQ(warnings, 2);
+    CHECK_STR_EQ(first_warning, "the address size of 'k1' isn't known at this point, so it is 0");
+    CHECK_ASM(".org $1000\nlab: .byte .addrsize(lab)\n.proc p\nq = 1\n.endproc\n"
+              ".byte .addrsize(p::q), .addrsize(::p)", "02 01 02");
+    CHECK_ASM(".byte .addrsize(nope)", "error: there is no symbol 'nope' to take the address size of");
+    CHECK_ASM(".byte .addrsize(s::nope)", "error: there is no scope 's'");
+    CHECK_ASM(".byte .addrsize(1)", "error: expected");
+    CHECK_INT_EQ(errors, 1);
+
+    /* .debuginfo (the object: test_objout) and .pagelength (the listing). */
+    CHECK_ASM(".debuginfo\n.debuginfo +\n.debuginfo off\nnop", "12");
+    CHECK_ASM(".debuginfo maybe", "error: expected '+', '-', 'on' or 'off', found identifier 'maybe'");
+    CHECK_ASM(".pagelength 32\n.pagelen 127\n.pagelength unlimited\nnop", "12");
+    CHECK_ASM(".pagelength 31", "error: the page length must be from 32 to 127 (or 'unlimited'), not 31");
+    CHECK_ASM(".pagelength n", "error: the page length must be a constant known at this point");
+}
+
 static void test_listing_lines(void)
 {
     /* Every line, with its text as written, whatever ends it. */
@@ -2480,6 +2532,7 @@ int main(void)
     RUN_TEST(test_token_functions);
     RUN_TEST(test_token_tests);
     RUN_TEST(test_text_directives);
+    RUN_TEST(test_small_directives);
     RUN_TEST(test_listing_lines);
     RUN_TEST(test_scopes);
     RUN_TEST(test_sizeof);

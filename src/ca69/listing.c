@@ -129,13 +129,40 @@ static void stmt_bytes(const Asm *a, const AsmStmt *st, uint32_t max, ListByte *
     }
 }
 
+/* The listing being written, and where its page is. */
+typedef struct Writer {
+    StrBuf out;
+    const char *main_name;
+    uint32_t page_length; /* 0 for no pages */
+    uint32_t rows;        /* written on this page, the header's included */
+    uint32_t file;        /* the file of the last line written */
+} Writer;
+
+/* The header at the top of each page, naming the file being listed. */
+static void put_header(Writer *w, const char *file)
+{
+    sb_printf(&w->out, "ca69 V%s\nMain file   : %s\nCurrent file: %s\n\n",
+              CA69_VERSION_STRING, w->main_name, file);
+    w->rows = 4;
+}
+
 /*
  * One line of the listing: the address, the depth and `nbytes` bytes, then
  * `text` (may be empty). Trailing blanks of the columns aren't written.
+ * A full page is followed by a new one, as in ca65, once there is another
+ * line to write on it.
  */
-static void put_row(StrBuf *out, const ListLine *line, uint16_t addr, const ListByte *bytes,
+static void put_row(Writer *w, const ListLine *line, uint16_t addr, const ListByte *bytes,
                     size_t nbytes, const char *text, size_t len)
 {
+    if (w->page_length && w->rows >= w->page_length) {
+        const char *file = srcfile_name(w->file);
+        sb_appendc(&w->out, '\f');
+        put_header(w, file ? file : w->main_name);
+    }
+    w->rows++;
+    w->file = line->pos.file;
+    StrBuf *out = &w->out;
     size_t start = out->len;
     char depth[32];
     size_t d = 0;
@@ -163,9 +190,8 @@ static void put_row(StrBuf *out, const ListLine *line, uint16_t addr, const List
 bool listing_write(const Asm *a, const char *main_name, const char *path)
 {
     const Listing *l = &a->list;
-    StrBuf out = STRBUF_INIT;
-    sb_printf(&out, "ca69 V%s\nMain file   : %s\nCurrent file: %s\n\n", CA69_VERSION_STRING,
-              main_name, main_name);
+    Writer w = { STRBUF_INIT, main_name, l->page_length, 0, 0 };
+    put_header(&w, main_name);
 
     ListByte *bytes = NULL;
     size_t bytes_cap = 0;
@@ -181,14 +207,14 @@ bool listing_write(const Asm *a, const char *main_name, const char *path)
         if (!line->shown)
             continue;
         const char *text = sb_cstr(&l->text) + line->text;
-        put_row(&out, line, line->addr, bytes, n < 4 ? n : 4, text, line->len);
+        put_row(&w, line, line->addr, bytes, n < 4 ? n : 4, text, line->len);
         for (size_t k = 4; k < n; k += 4) {
             size_t row = n - k < 4 ? n - k : 4;
-            put_row(&out, line, (uint16_t)(line->addr + k), bytes + k, row, "", 0);
+            put_row(&w, line, (uint16_t)(line->addr + k), bytes + k, row, "", 0);
         }
     }
     free(bytes);
-    bool ok = write_file(path, sb_cstr(&out), out.len);
-    sb_free(&out);
+    bool ok = write_file(path, sb_cstr(&w.out), w.out.len);
+    sb_free(&w.out);
     return ok;
 }

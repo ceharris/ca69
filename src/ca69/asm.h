@@ -60,8 +60,16 @@ typedef struct AsmDefine {
 /*
  * How to assemble. Asm.opt starts as a copy; `.setcpu`, `.feature`,
  * `.case`, `.linecont` and `.localchar` change its `cpu`, `lt_gt_bytes`
- * and `scan` from where they appear.
+ * and `scan` from where they appear, and `.debuginfo` its `debug_info`
+ * (the last one deciding, as the object is written at the end).
  */
+/* Whether reading the input has stopped before its end. */
+typedef enum AsmStop {
+    ASM_READING,
+    ASM_STOP_END,   /* `.end`: the input ends here */
+    ASM_STOP_FATAL  /* `.fatal`: assembly fails here */
+} AsmStop;
+
 typedef struct AsmOptions {
     Cpu cpu;
     bool absolute;     /* start CODE with `.org org` */
@@ -82,6 +90,8 @@ typedef struct AsmOptions {
     bool list_expansions; /* list macro expansions' lines (--list-expansions) */
     uint32_t list_bytes;  /* bytes listed a line at most, 0 for no limit
                              (--list-bytes) */
+    uint32_t page_length; /* lines a listing page, 0 for no pages
+                             (--pagelength) */
     const AsmDefine *defines; /* not owned */
     size_t ndefines;
 } AsmOptions;
@@ -408,6 +418,7 @@ typedef struct Asm {
     uint32_t stmt_sym;  /* hidden label for '*' in it, or 0 */
     uint32_t stmt_label; /* the label the statement defines, or 0 */
     SrcPos dir_pos;     /* the directive being assembled (directive.c) */
+    AsmStop stop;       /* `.end` or `.fatal` has stopped reading */
 
     InputStack input; /* while assembling: the files being read */
     Listing list;
@@ -598,6 +609,16 @@ bool asm_constant(Asm *a, const char *what, int32_t *value);
  * not an import. Makes no reference to it.
  */
 bool asm_defined(Asm *a, const SymRefSyntax *ref, const SrcPos *pos);
+
+/*
+ * .addrsize(ref): the address size of the symbol `ref` (as for
+ * asm_defined), as in ca65: 1 if direct, 2 if absolute, and 0, after a
+ * warning, if it isn't known (yet). -1 after reporting an error if there
+ * is no such symbol. An import's is the one declared (absolute if none),
+ * a label's in a relocatable segment is the segment's, and any other
+ * symbol's is that of its value (symtab_value_size).
+ */
+int asm_addr_size(Asm *a, const SymRefSyntax *ref, const SrcPos *pos);
 
 /*
  * Whether the symbol `ref` (as for asm_defined) has been referenced so far:
