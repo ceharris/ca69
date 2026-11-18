@@ -1546,6 +1546,57 @@ them (checked):
 - Fixed along the way: hidden labels (the one `*` makes, and now those
   at the start and end of a scope) were written to `-g` labels as `*`.
 
+**Structures as built (milestone 5, task 3).** Checked with ca65 2.19
+and its source (`struct.c`, `enum.c`, `pseudo.c` `DoTag`, `expr.c`
+`FuncSizeOf`, `main.c`); `tests/ca65/structs.s` compares the bytes.
+In `src/ca69/structs.c`:
+
+- As ca65: a named `.struct`, `.union` or `.enum` opens a scope (scope
+  kinds `SCOPE_STRUCT`, `SCOPE_ENUM`) for its members; an anonymous one
+  defines them in the current scope. A structure member is
+  `[name] storage [count]`: `.byte`/`.byt` 1, `.dbyt`/`.word`/`.addr` 2,
+  `.dword` 4, `.res n`, `.tag name` (the structure must be ended), or a
+  nested `.struct`/`.union`; the count (no comma, unlike `.tag`
+  outside) must be at least 1, and a member at most $FFFFFF bytes. A
+  member is a constant (its offset) with a size. An anonymous nested
+  structure continues the offsets around it; a named one is a structure
+  of its own whose offsets start at 0, though its size counts in the
+  one around it, and a member can name it (`m .union`). `.org n` sets
+  the next member's offset without changing the size. A name before
+  the storage is a member's even if it is a mnemonic. Members are
+  constants, so they aren't `-g` labels.
+- Enum members are `name [= value]`: the value given (any expression,
+  even one the linker works out), or 1 more than the member before.
+  An enum has no size (`.sizeof` of one is an error, as in ca65).
+- Lines inside are read by `struct_line` from the statement loop while
+  `Asm.frames` isn't empty, so conditionals and macro calls work there
+  (a false `.if` skips members, as ca65); any other directive is an
+  error. A wrong end (`.endunion` for a `.struct`) is an error, but
+  ends it anyway, so that what follows isn't read as members. Defining
+  a member starts a cheap-local scope, as does the end of a named
+  structure (ca65 defines its size symbol there), but not an empty or
+  anonymous enum or an anonymous structure.
+- `.tag name[, count]` outside a structure reserves its size,
+  uninitialized (at most 65536 bytes, as `.res`).
+- `.sizeof(name)`: a scope of that name if there is one, and otherwise
+  a symbol, as ca65 looks (from the current scope outwards for a plain
+  name). Each label has a size (`Symbol.size_sym`, a hidden constant):
+  the bytes its line puts into its segment, set at the end of its line
+  (`label_size` in `asm.c`). It is known then unless the line has a
+  fragment whose length layout works out (a relaxed instruction, or
+  `.align` after one), when it is the difference of the label and one
+  at the end of the line. A `.proc`'s label has the proc's size. Cheap
+  locals have sizes too.
+- **Differences from ca65 (decided in task 3).** A label on a line that
+  switches regions (`.org`, `.reloc`) has size 0; ca65 subtracts
+  addresses across the regions (a range error in its probe). As for
+  scopes, a size that layout works out can be used before layout; ca65
+  knows every size when the line is read. Otherwise as ca65: `.sizeof`
+  of a label on its own line, or of one not defined yet, is an error;
+  so is that of a symbol that isn't a label or member. Sizes are 0 for
+  a line that switches segments or calls a macro (whose lines come
+  after it), as in ca65.
+
 And for milestone 6: `.repeat 3, i` / `.byte i` makes 0, 1, 2, listed
 on the `.repeat` line as a macro call's bytes are. `.define TWICE(v)
 (v*2)` works in expressions. `.charmap 'A', $C1` maps both `"A"` in
