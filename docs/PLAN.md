@@ -1884,9 +1884,45 @@ compares the bytes with ca65's.
 - `.strat`, `.tcount`, `.match`, `.xmatch` and `.ismnemonic` are
   expression functions in `exprparse.c`; the parser's `value_of` and
   `is_mnemonic` callbacks give `.strat`'s index and the current CPU's
-  instructions. `.ident` takes `@` for a cheap local, and `.strat`
-  gives the character as it is; task 3 brings `.localchar` and the
-  character map to them.
+  instructions. Task 3 brought `.localchar`, `.case` and the character
+  map to `.ident` and `.strat`.
+
+**Characters and text as built (milestone 6, task 3).** `tests/ca65/text.s`
+compares the bytes with ca65's.
+
+- How text is read is a `ScanOptions` (`scanner.h`) in `AsmOptions.scan`,
+  which every file's scanner points to. `--feature`, `-i`
+  (`--ignore-case`), `.feature`, `.case`, `.linecont` and `.localchar`
+  change it, and a change applies from the next token scanned (in
+  practice, the next line). `asm_set_feature` has the table of features
+  for both `.feature` and `--feature`; feature names are taken in any
+  case.
+- As in ca65 (checked with 2.19): `.feature`, `.case` and `.linecont`
+  take `+`, `-`, `on`, `off`, or nothing for on. `.case` on means
+  case-sensitive, so `.case` alone is too. `.feature addrsize` warns
+  that it does nothing, as ca65 2.19 does. A cheap local's name may
+  start with a digit (`@1`), but `.ident("@1")` is an error.
+- `.case -` upper-cases names (identifiers and cheap locals) as they
+  are scanned, so tokens already stored keep their case, as in ca65.
+  Directives aren't changed; they are found in any case anyway. `-D`
+  names aren't upper-cased (as in ca65), so with `-i` they can't be
+  used.
+- `leading_dot_in_identifiers` needs to know the keywords while
+  scanning, as ca65's scanner does: `scanner.c` has ca65 2.19's list of
+  them plus ca69's own (`.setdp`, `.exportdp`, `.importdp`,
+  `.globaldp`). **A new ca69-only directive or function must be added
+  to that list.**
+- A C comment or a continuation may take lines with no token. The
+  input stack reports each of them for the listing when the next token
+  is read, so a statement's lines are listed with its address, and its
+  bytes on its first line; ca65 lists the later lines with the address
+  after the statement.
+- The character map is `Asm.charmap`; the expression parser gets a
+  pointer to it for character constants and `.strat`, and also takes a
+  one-character string as a character constant with `loose_char_term`.
+  `.byte`, `.asciiz` and `.literal` emit strings (`.literal` without
+  the map); in `.byte`, a string is a string first, so `.byte "a" + 1`
+  is an error, as in ca65.
 
 **Scoped names outside the assembler.** Inside the assembler, names
 follow ca65. In the map, exports are by name only (an export's name is
