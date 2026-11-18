@@ -1,5 +1,6 @@
 #include "ca69/scanner.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "common/diag.h"
@@ -16,15 +17,79 @@ static bool is_ident_char(int c)
     return is_ident_start(c) || (c >= '0' && c <= '9');
 }
 
-bool scanner_is_name(const char *text, size_t len)
+/* A character in a name, after its first, with options `o`. */
+static bool is_name_char(const ScanOptions *o, int c)
+{
+    return is_ident_char(c) || (c == '@' && o->at_in_identifiers) ||
+           (c == '$' && o->dollar_in_identifiers);
+}
+
+bool scanner_is_name(const ScanOptions *opts, const char *text, size_t len)
 {
     if (len == 0 || !is_ident_start((unsigned char)text[0]))
         return false;
     for (size_t i = 1; i < len; i++) {
-        if (!is_ident_char((unsigned char)text[i]))
+        if (!is_name_char(opts, (unsigned char)text[i]))
             return false;
     }
     return true;
+}
+
+void scan_options_init(ScanOptions *o)
+{
+    memset(o, 0, sizeof *o);
+    o->local_char = '@';
+}
+
+static const ScanOptions default_options = { .local_char = '@' };
+
+/*
+ * The keywords: ca65 2.19's (its scanner's DotKeywords), then ca69's own,
+ * all sorted.
+ */
+static const char *const keywords[] = {
+    ".a16", ".a8", ".addr", ".addrsize", ".align", ".and", ".asciiz", ".asize", ".assert",
+    ".autoimport", ".bank", ".bankbyte", ".bankbytes", ".bitand", ".bitnot", ".bitor",
+    ".bitxor", ".blank", ".bss", ".byt", ".byte", ".case", ".charmap", ".code", ".concat",
+    ".condes", ".const", ".constructor", ".cpu", ".data", ".dbg", ".dbyt", ".debuginfo",
+    ".def", ".define", ".defined", ".definedmacro", ".delmac", ".delmacro", ".destructor",
+    ".dword", ".else", ".elseif", ".end", ".endenum", ".endif", ".endmac", ".endmacro",
+    ".endproc", ".endrep", ".endrepeat", ".endscope", ".endstruct", ".endunion", ".enum",
+    ".error", ".exitmac", ".exitmacro", ".export", ".exportdp", ".exportzp", ".faraddr",
+    ".fatal", ".feature", ".fileopt", ".fopt", ".forceimport", ".forceword", ".global",
+    ".globaldp", ".globalzp", ".hibyte", ".hibytes", ".hiword", ".i16", ".i8", ".ident",
+    ".if", ".ifblank", ".ifconst", ".ifdef", ".ifnblank", ".ifnconst", ".ifndef", ".ifnref",
+    ".ifp02", ".ifp4510", ".ifp816", ".ifpc02", ".ifpdtv", ".ifpsc02", ".ifref", ".import",
+    ".importdp", ".importzp", ".incbin", ".include", ".interruptor", ".isize", ".ismnem",
+    ".ismnemonic", ".left", ".linecont", ".list", ".listbytes", ".literal", ".lobyte",
+    ".lobytes", ".local", ".localchar", ".loword", ".mac", ".macpack", ".macro", ".match",
+    ".max", ".mid", ".min", ".mod", ".not", ".null", ".or", ".org", ".out", ".p02", ".p4510",
+    ".p816", ".pagelen", ".pagelength", ".paramcount", ".pc02", ".pdtv", ".popcharmap",
+    ".popcpu", ".popseg", ".proc", ".psc02", ".pushcharmap", ".pushcpu", ".pushseg", ".ref",
+    ".referenced", ".referto", ".refto", ".reloc", ".repeat", ".res", ".right", ".rodata",
+    ".scope", ".segment", ".set", ".setcpu", ".setdp", ".shl", ".shr", ".sizeof", ".smart",
+    ".sprintf", ".strat", ".string", ".strlen", ".struct", ".tag", ".tcount", ".time",
+    ".undef", ".undefine", ".union", ".version", ".warning", ".word", ".xmatch", ".xor",
+    ".zeropage",
+};
+
+static int compare_keyword(const void *key, const void *entry)
+{
+    return strcmp((const char *)key, *(const char *const *)entry);
+}
+
+bool scanner_is_keyword(const char *text, size_t len)
+{
+    char lower[16];
+    if (len >= sizeof lower)
+        return false;
+    for (size_t i = 0; i < len; i++) {
+        char c = text[i];
+        lower[i] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+    }
+    lower[len] = '\0';
+    return bsearch(lower, keywords, sizeof keywords / sizeof keywords[0], sizeof keywords[0],
+                   compare_keyword) != NULL;
 }
 
 static bool is_digit(int c)
@@ -75,6 +140,12 @@ void scanner_init(Scanner *s, StrPool *pool, uint32_t file, const char *buf, siz
     s->file = file;
     s->line = 1;
     s->pool = pool;
+    s->opts = &default_options;
+}
+
+void scanner_set_options(Scanner *s, const ScanOptions *opts)
+{
+    s->opts = opts ? opts : &default_options;
 }
 
 /* Operator keywords spelled as dot-words, matched case-insensitively. */
@@ -104,13 +175,20 @@ static TokenKind dot_word_kind(const char *text, size_t len)
 }
 
 /*
- * Convert digits in the given base to tok->value. Returns false (after
- * reporting) if a digit is invalid or the value exceeds 32 bits.
+ * Convert digits in the given base to tok->value. Returns false if a
+ * digit is invalid, or (after reporting) true if the value exceeds 32
+ * bits. With underline_in_numbers, '_' may come between digits.
  */
-static bool convert_number(Token *tok, const char *digits, size_t n, unsigned base)
+static bool convert_number(const Scanner *s, Token *tok, const char *digits, size_t n,
+                           unsigned base)
 {
+    bool underlines = s->opts->underline_in_numbers;
+    if (underlines && n > 0 && (digits[0] == '_' || digits[n - 1] == '_'))
+        return false;
     uint64_t v = 0;
     for (size_t i = 0; i < n; i++) {
+        if (underlines && digits[i] == '_')
+            continue;
         int d = digit_value((unsigned char)digits[i]);
         if (d < 0 || (unsigned)d >= base)
             return false;
@@ -140,9 +218,9 @@ static void scan_decimal_or_suffixed(Scanner *s, Token *tok, size_t start)
     size_t n = s->pos - start;
     bool ok;
     if (n >= 2 && lower((unsigned char)word[n - 1]) == 'h')
-        ok = convert_number(tok, word, n - 1, 16);
+        ok = convert_number(s, tok, word, n - 1, 16);
     else
-        ok = convert_number(tok, word, n, 10);
+        ok = convert_number(s, tok, word, n, 10);
     if (!ok) {
         diag_error(&tok->pos, "invalid number '%.*s'", (int)n, word);
         tok->kind = TOK_INVALID;
@@ -156,7 +234,7 @@ static void scan_prefixed(Scanner *s, Token *tok, size_t start, unsigned base, c
     size_t digits = s->pos;
     scan_word(s);
     size_t n = s->pos - digits;
-    if (n == 0 || !convert_number(tok, s->buf + digits, n, base)) {
+    if (n == 0 || !convert_number(s, tok, s->buf + digits, n, base)) {
         diag_error(&tok->pos, "invalid %s number '%.*s'", what, (int)(s->pos - start),
                    s->buf + start);
         tok->kind = TOK_INVALID;
@@ -164,52 +242,118 @@ static void scan_prefixed(Scanner *s, Token *tok, size_t start, unsigned base, c
 }
 
 /*
- * Scan a quoted item up to the closing quote on the same line. Returns false
- * (after reporting) if it is unterminated; otherwise sets *body / *n to the
- * text between the quotes.
+ * The character an escape sequence (after its '\') stands for, or -1
+ * after reporting that it isn't one.
  */
-static bool scan_quoted(Scanner *s, Token *tok, int quote, const char *what,
-                        const char **body, size_t *n)
+static int scan_escape(Scanner *s, const Token *tok)
 {
-    s->pos++; /* opening quote */
-    size_t start = s->pos;
-    int c;
-    while ((c = peek(s, 0)) != -1 && c != quote && c != '\n' && c != '\r')
+    int c = peek(s, 0);
+    if (c == -1 || c == '\n' || c == '\r')
+        return -1; /* the string is unterminated, which is reported */
+    switch (c) {
+    case '\\':
+    case '\'':
+    case '"':
         s->pos++;
-    if (c != quote) {
-        diag_error(&tok->pos, "unterminated %s", what);
-        tok->kind = TOK_INVALID;
-        return false;
+        return c;
+    case 't': s->pos++; return '\t';
+    case 'r': s->pos++; return '\r';
+    case 'n': s->pos++; return '\n';
+    case 'x': {
+        int hi = digit_value(peek(s, 1)), lo = hi < 0 ? -1 : digit_value(peek(s, 2));
+        if (lo >= 0) {
+            s->pos += 3;
+            return hi * 16 + lo;
+        }
+        break;
     }
-    *body = s->buf + start;
-    *n = s->pos - start;
-    s->pos++; /* closing quote */
-    return true;
+    default:
+        break;
+    }
+    diag_error(&tok->pos, "a string can't have the escape sequence '\\%c' (it can have "
+               "\\\\ \\' \\\" \\t \\r \\n \\xNN)", c >= 0x21 && c <= 0x7E ? c : '?');
+    return -1;
 }
 
+/*
+ * A string in `quote`s, which may be empty. With string_escapes, a '\'
+ * starts an escape sequence.
+ */
+static void scan_string(Scanner *s, Token *tok, int quote)
+{
+    StrBuf text = STRBUF_INIT;
+    bool ok = true;
+    s->pos++; /* opening quote */
+    for (;;) {
+        int c = peek(s, 0);
+        if (c == -1 || c == '\n' || c == '\r') {
+            diag_error(&tok->pos, "unterminated string");
+            ok = false;
+            break;
+        }
+        s->pos++;
+        if (c == quote)
+            break;
+        if (c == '\\' && s->opts->string_escapes) {
+            c = scan_escape(s, tok);
+            if (c < 0) {
+                ok = false;
+                continue;
+            }
+        }
+        sb_appendc(&text, (char)c);
+    }
+    if (ok) {
+        tok->kind = TOK_STRING;
+        tok->str = strpool_intern_n(s->pool, sb_cstr(&text), text.len);
+    } else {
+        tok->kind = TOK_INVALID;
+    }
+    sb_free(&text);
+}
+
+/*
+ * A character constant, 'a'. With loose_string_term, a string in '' (one
+ * character is a character constant); with missing_char_term, the closing
+ * quote may be left out.
+ */
 static void scan_char(Scanner *s, Token *tok)
 {
-    const char *body;
-    size_t n;
-    if (!scan_quoted(s, tok, '\'', "character constant", &body, &n))
+    if (s->opts->loose_string_term) {
+        scan_string(s, tok, '\'');
+        if (tok->kind == TOK_STRING && strpool_len(s->pool, tok->str) == 1) {
+            tok->kind = TOK_CHAR;
+            tok->value = (unsigned char)strpool_str(s->pool, tok->str)[0];
+            tok->str = 0;
+        }
         return;
+    }
+    int c = peek(s, 1);
+    if (s->opts->missing_char_term && c >= 0x20 && c != 0x7F && c != '\'' &&
+        peek(s, 2) != '\'') {
+        s->pos += 2;
+        tok->kind = TOK_CHAR;
+        tok->value = (unsigned)c;
+        return;
+    }
+    s->pos++; /* opening quote */
+    size_t start = s->pos;
+    while ((c = peek(s, 0)) != -1 && c != '\'' && c != '\n' && c != '\r')
+        s->pos++;
+    if (c != '\'') {
+        diag_error(&tok->pos, "unterminated character constant");
+        tok->kind = TOK_INVALID;
+        return;
+    }
+    size_t n = s->pos - start;
+    s->pos++; /* closing quote */
     if (n != 1) {
         diag_error(&tok->pos, "character constant must contain exactly one character");
         tok->kind = TOK_INVALID;
         return;
     }
     tok->kind = TOK_CHAR;
-    tok->value = (unsigned char)body[0];
-}
-
-static void scan_string(Scanner *s, Token *tok)
-{
-    const char *body;
-    size_t n;
-    if (!scan_quoted(s, tok, '"', "string", &body, &n))
-        return;
-    tok->kind = TOK_STRING;
-    tok->str = strpool_intern_n(s->pool, body, n);
+    tok->value = (unsigned char)s->buf[start];
 }
 
 /* One- and two-character operators and punctuation. */
@@ -275,6 +419,55 @@ static TokenKind scan_punct(Scanner *s, int c)
     return kind;
 }
 
+/* Step past a line's end at pos (\n, \r\n or \r), into the next line. */
+static void next_line(Scanner *s)
+{
+    if (peek(s, 0) == '\r' && peek(s, 1) == '\n')
+        s->pos++;
+    s->pos++;
+    s->line++;
+    s->line_start = s->pos;
+}
+
+/* Skip a C comment starting at pos, across lines. */
+static void skip_c_comment(Scanner *s)
+{
+    SrcPos start = pos_at(s, s->pos);
+    s->pos += 2;
+    for (;;) {
+        int c = peek(s, 0);
+        if (c == -1) {
+            diag_error(&start, "unterminated comment");
+            return;
+        }
+        if (c == '*' && peek(s, 1) == '/') {
+            s->pos += 2;
+            return;
+        }
+        if (c == '\n' || c == '\r')
+            next_line(s);
+        else
+            s->pos++;
+    }
+}
+
+/*
+ * Skip a backslash at pos that continues the line (line_continuations),
+ * or report that it isn't at the line's end.
+ */
+static void skip_continuation(Scanner *s)
+{
+    int c = peek(s, 1);
+    if (c != '\n' && c != '\r') {
+        SrcPos pos = pos_at(s, s->pos);
+        diag_error(&pos, "a '\\' that continues a line must end it");
+        s->pos++;
+        return;
+    }
+    s->pos++;
+    next_line(s);
+}
+
 void scanner_next(Scanner *s, Token *tok)
 {
     bool space = false;
@@ -286,6 +479,12 @@ void scanner_next(Scanner *s, Token *tok)
         } else if (c == ';') {
             while ((c = peek(s, 0)) != -1 && c != '\n' && c != '\r')
                 s->pos++;
+        } else if (c == '/' && peek(s, 1) == '*' && s->opts->c_comments) {
+            skip_c_comment(s);
+            space = true;
+        } else if (c == '\\' && s->opts->line_continuations) {
+            skip_continuation(s);
+            space = true;
         } else {
             break;
         }
@@ -309,27 +508,40 @@ void scanner_next(Scanner *s, Token *tok)
     }
 
     if (c == '\n' || c == '\r') {
-        s->pos++;
-        if (c == '\r' && peek(s, 0) == '\n')
-            s->pos++;
         tok->kind = TOK_EOL;
-        s->line++;
-        s->line_start = s->pos;
+        next_line(s);
         return;
     }
 
-    if (is_ident_start(c) || ((c == '.' || c == '@') && is_ident_start(peek(s, 1)))) {
+    const ScanOptions *o = s->opts;
+    if (is_ident_start(c) || (c == '.' && is_ident_start(peek(s, 1))) ||
+        (c == o->local_char && is_name_char(o, peek(s, 1)))) {
         s->pos++;
-        scan_word(s);
+        while (is_name_char(o, peek(s, 0)))
+            s->pos++;
         const char *text = s->buf + start;
         size_t len = s->pos - start;
-        tok->str = strpool_intern_n(s->pool, text, len);
-        if (c == '@')
+        if (c == o->local_char)
             tok->kind = TOK_LOCAL_IDENT;
         else if (c == '.')
             tok->kind = dot_word_kind(text, len);
         else
             tok->kind = TOK_IDENT;
+        if (tok->kind == TOK_DOT_IDENT && o->leading_dot_in_identifiers &&
+            !scanner_is_keyword(text, len))
+            tok->kind = TOK_IDENT;
+        if (o->ignore_case && tok->kind != TOK_DOT_IDENT) {
+            /* As ca65 does, names are upper-cased. */
+            StrBuf up = STRBUF_INIT;
+            for (size_t i = 0; i < len; i++) {
+                char ch = text[i];
+                sb_appendc(&up, (ch >= 'a' && ch <= 'z') ? (char)(ch - 'a' + 'A') : ch);
+            }
+            tok->str = strpool_intern_n(s->pool, sb_cstr(&up), up.len);
+            sb_free(&up);
+        } else {
+            tok->str = strpool_intern_n(s->pool, text, len);
+        }
         return;
     }
 
@@ -350,7 +562,7 @@ void scanner_next(Scanner *s, Token *tok)
         return;
     }
     if (c == '"') {
-        scan_string(s, tok);
+        scan_string(s, tok, '"');
         return;
     }
 

@@ -26,7 +26,10 @@ static void usage(FILE *out)
           "  --cpu CPU        Target CPU: 6809 (default) or 6309\n"
           "  -D NAME[=VALUE]  Define a constant (default 0) before the first line;\n"
           "                   VALUE is decimal, $hex or 0xhex\n"
-          "  --feature NAME   Turn on a feature (as .feature): lt_gt_bytes\n"
+          "  --feature NAME   Turn on a feature (as .feature): lt_gt_bytes, or one\n"
+          "                   that changes how text is read (docs/PLAN.md)\n"
+          "  -i, --ignore-case\n"
+          "                   Make names case-insensitive (as .case -)\n"
           "  -I DIR, --include-dir DIR\n"
           "                   Look for .include files in DIR too\n"
           "  --bin-include-dir DIR\n"
@@ -49,7 +52,7 @@ static void usage(FILE *out)
 }
 
 /* Print one line per token: "line:col kind [payload]". */
-static void dump_tokens(const char *path)
+static void dump_tokens(const char *path, const ScanOptions *opts)
 {
     StrBuf src = STRBUF_INIT;
     if (!read_file(path, &src)) {
@@ -61,6 +64,7 @@ static void dump_tokens(const char *path)
     strpool_init(&pool);
     Scanner scanner;
     scanner_init(&scanner, &pool, srcfile_add(path), sb_cstr(&src), src.len);
+    scanner_set_options(&scanner, opts);
 
     StrBuf line = STRBUF_INIT;
     Token tok;
@@ -287,14 +291,15 @@ int main(int argc, char **argv)
                 diag_error(NULL, "--cpu needs 6809 or 6309");
         } else if (strcmp(arg, "--feature") == 0) {
             const char *name = i + 1 < argc ? argv[++i] : NULL;
-            if (name && strcmp(name, "lt_gt_bytes") == 0)
-                opt.lt_gt_bytes = true;
-            else if (name && strcmp(name, "org_per_seg") == 0)
-                ; /* always on */
-            else if (name)
-                diag_error(NULL, "feature '%s' is not supported (only lt_gt_bytes is)", name);
-            else
+            AsmFeature f = name ? asm_set_feature(&opt, name, true) : ASM_FEATURE_UNKNOWN;
+            if (!name)
                 diag_error(NULL, "--feature needs a feature name");
+            else if (f == ASM_FEATURE_UNKNOWN)
+                diag_error(NULL, "ca69 has no feature '%s'", name);
+            else if (f == ASM_FEATURE_IGNORED)
+                diag_warning(NULL, "the feature addrsize does nothing: '.addrsize' always works");
+        } else if (strcmp(arg, "-i") == 0 || strcmp(arg, "--ignore-case") == 0) {
+            opt.scan.ignore_case = true;
         } else if (strncmp(arg, "-D", 2) == 0) {
             const char *def = arg[2] ? arg + 2 : i + 1 < argc ? argv[++i] : NULL;
             if (!def)
@@ -345,7 +350,7 @@ int main(int argc, char **argv)
         if (!input)
             diag_error(NULL, "no input file (try 'ca69 --help')");
         else if (want_tokens)
-            dump_tokens(input);
+            dump_tokens(input, &opt.scan);
         else
             assemble(input, output, listing, &opt, want_code);
     }

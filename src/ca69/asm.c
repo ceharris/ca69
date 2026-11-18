@@ -1,5 +1,6 @@
 #include "ca69/asm.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,7 +20,48 @@ void asm_default_options(AsmOptions *opt)
 {
     memset(opt, 0, sizeof *opt);
     opt->cpu = CPU_6809;
+    scan_options_init(&opt->scan);
     opt->list_bytes = LISTING_DEFAULT_BYTES;
+}
+
+/* The features: where each is in AsmOptions, or FEATURE_FIXED or FEATURE_IGNORED. */
+#define FEATURE_FIXED ((size_t)-1)
+#define FEATURE_IGNORED ((size_t)-2)
+static const struct {
+    const char *name;
+    size_t offset;
+} features[] = {
+    { "addrsize", FEATURE_IGNORED },
+    { "at_in_identifiers", offsetof(AsmOptions, scan.at_in_identifiers) },
+    { "c_comments", offsetof(AsmOptions, scan.c_comments) },
+    { "dollar_in_identifiers", offsetof(AsmOptions, scan.dollar_in_identifiers) },
+    { "leading_dot_in_identifiers", offsetof(AsmOptions, scan.leading_dot_in_identifiers) },
+    { "line_continuations", offsetof(AsmOptions, scan.line_continuations) },
+    { "loose_char_term", offsetof(AsmOptions, scan.loose_char_term) },
+    { "loose_string_term", offsetof(AsmOptions, scan.loose_string_term) },
+    { "lt_gt_bytes", offsetof(AsmOptions, lt_gt_bytes) },
+    { "missing_char_term", offsetof(AsmOptions, scan.missing_char_term) },
+    { "org_per_seg", FEATURE_FIXED },
+    { "string_escapes", offsetof(AsmOptions, scan.string_escapes) },
+    { "underline_in_numbers", offsetof(AsmOptions, scan.underline_in_numbers) },
+};
+
+AsmFeature asm_set_feature(AsmOptions *opt, const char *name, bool on)
+{
+    for (size_t i = 0; i < sizeof features / sizeof features[0]; i++) {
+        const char *f = features[i].name, *n = name;
+        while (*f && (*n >= 'A' && *n <= 'Z' ? *n - 'A' + 'a' : *n) == *f)
+            f++, n++;
+        if (*f || *n)
+            continue;
+        if (features[i].offset == FEATURE_IGNORED)
+            return ASM_FEATURE_IGNORED;
+        if (features[i].offset == FEATURE_FIXED)
+            return on ? ASM_FEATURE_SET : ASM_FEATURE_FIXED;
+        *(bool *)((char *)opt + features[i].offset) = on;
+        return ASM_FEATURE_SET;
+    }
+    return ASM_FEATURE_UNKNOWN;
 }
 
 /* ---- Segments ---- */
@@ -165,6 +207,8 @@ void asm_init(Asm *a, const AsmOptions *opt)
     symtab_init(&a->syms, &a->pool);
     listing_init(&a->list, opt->listing, opt->list_expansions, opt->list_bytes);
     add_segment(a, strpool_intern(&a->pool, "CODE"), false, &SRCPOS_NONE);
+    for (unsigned c = 0; c < 256; c++)
+        a->charmap[c] = (uint8_t)c;
     a->dp.kind = opt->setdp ? DP_PAGE : DP_DEFAULT;
     a->dp.page = opt->dp_page;
     if (opt->absolute)
@@ -1675,6 +1719,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     unsigned errors_before = diag_error_count();
 
     input_init(&a->input, &a->pool);
+    a->input.scan = &a->opt.scan;
     if (a->list.on) {
         a->input.on_line = line_read;
         a->input.line_ctx = a;
@@ -1683,7 +1728,8 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     tokreader_init(&a->in, define_token_source, a);
     ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a,
                       is_defined_cb, size_of_cb, is_const_cb, is_referenced_cb, is_macro_cb,
-                      is_mnemonic_cb, value_of_cb };
+                      is_mnemonic_cb, value_of_cb, a->charmap,
+                      a->opt.scan.loose_char_term };
     a->ep = ep;
 
     /* -D constants; they don't start a scope for cheap locals. */

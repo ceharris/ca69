@@ -82,6 +82,7 @@ void input_push(InputStack *in, const char *name, const char *text, size_t len)
     sb_appendn(&f->text, text, len);
     f->dir = dir_of(name);
     scanner_init(&f->scanner, in->pool, srcfile_add(name), sb_cstr(&f->text), f->text.len);
+    scanner_set_options(&f->scanner, in->scan);
 }
 
 /* A new expansion of `kind`, innermost. */
@@ -180,7 +181,7 @@ size_t input_level(const InputStack *in)
     return in->depth - in->ninline;
 }
 
-/* Report the line of file `f` that starts with `tok`, and step past its text. */
+/* Report the next line of file `f`, which `tok` is on or after, and step past its text. */
 static void file_line(InputStack *in, InputSource *f, const Token *tok)
 {
     const char *text = sb_cstr(&f->text);
@@ -193,7 +194,7 @@ static void file_line(InputStack *in, InputSource *f, const Token *tok)
     if (f->line_off < f->text.len && text[f->line_off] == '\n')
         f->line_off++;
     f->nlines++;
-    InputLine line = { { tok->pos.file, tok->pos.line, 0 }, text + start, end - start };
+    InputLine line = { { tok->pos.file, f->nlines, 0 }, text + start, end - start };
     in->on_line(in->line_ctx, &line);
 }
 
@@ -203,7 +204,8 @@ void input_token_source(void *stack, Token *tok)
     InputSource *s = &in->srcs[in->depth - 1];
     if (s->kind == INPUT_FILE) {
         scanner_next(&s->scanner, tok);
-        if (in->on_line && tok->kind != TOK_EOF && tok->pos.line > s->nlines)
+        /* A comment or a continuation may have taken lines with no token. */
+        while (in->on_line && tok->kind != TOK_EOF && tok->pos.line > s->nlines)
             file_line(in, s, tok);
     } else if (s->next < s->ntoks) {
         if (in->on_line && s->next_start < s->nstarts &&

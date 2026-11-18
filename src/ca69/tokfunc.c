@@ -143,7 +143,10 @@ static void fn_concat(Asm *a, const Token *fn)
     finish(a, fn, TOK_STRING, &sb);
 }
 
-/* .ident(string): a name, or with '@' first, a cheap local. */
+/*
+ * .ident(string): a name, or with the local character ('@') first, a
+ * cheap local. With `.case -`, upper-cased, as the scanner does.
+ */
 static void fn_ident(Asm *a, const Token *fn)
 {
     if (!expect(a, TOK_LPAREN, "'('", &fn->pos))
@@ -154,14 +157,21 @@ static void fn_ident(Asm *a, const Token *fn)
         sb_free(&sb);
         return;
     }
+    const ScanOptions *o = &a->opt.scan;
     const char *text = sb.len ? sb_cstr(&sb) : "";
-    bool local = sb.len > 0 && text[0] == '@';
+    bool local = sb.len > 0 && text[0] == o->local_char;
     if (memchr(text, '\0', sb.len) ||
-        !scanner_is_name(text + local, sb.len - (local ? 1 : 0))) {
+        !scanner_is_name(o, text + local, sb.len - (local ? 1 : 0))) {
         diag_error(&at, "\"%s\" isn't a name, so '.ident' can't make one of it", text);
         sb_free(&sb);
         give_up(a, &fn->pos);
         return;
+    }
+    if (o->ignore_case) {
+        for (char *c = sb.data; c < sb.data + sb.len; c++) {
+            if (*c >= 'a' && *c <= 'z')
+                *c = (char)(*c - 'a' + 'A');
+        }
     }
     finish(a, fn, local ? TOK_LOCAL_IDENT : TOK_IDENT, &sb);
 }
