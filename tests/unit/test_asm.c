@@ -4,6 +4,7 @@
  * cases where lwasm is more lenient, forward references and relaxation).
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1858,10 +1859,161 @@ static void test_sizeof(void)
     CHECK_ASM(".proc pr\nlda fwd\n.endproc\n.if .sizeof(pr) = 3\n.endif\nfwd = 1",
               "error: must be a constant known at this point");
 
-    CHECK_ASM(".byte .sizeof(nope)", "error: there is no scope 'nope' to take the size of");
-    CHECK_ASM("v = 1\n.byte .sizeof(v)", "error: there is no scope 'v' to take the size of");
+    CHECK_ASM(".byte .sizeof(nope)",
+              "error: there is no symbol or scope 'nope' to take the size of");
+    CHECK_ASM("v = 1\n.byte .sizeof(v)",
+              "error: 'v' has no size: only labels, structure members and scopes have one");
     CHECK_ASM(".byte .sizeof(1)", "error: expected symbol name, found integer 1");
     CHECK_ASM(".sizeof(x)", "error: unknown or unsupported directive '.sizeof'");
+}
+
+static void test_structs(void)
+{
+    AsmOptions r;
+    asm_default_options(&r);
+    const char *pt = ".struct pt\nxx .word\nyy .byte\n.union\nu1 .byte\nu2 .dword\n.endunion\n"
+                     "arr .byte 3\n.endstruct\n";
+    char text[512];
+
+    /* Offsets and sizes (as in ca65; tests/ca65/structs.s compares more). */
+    snprintf(text, sizeof text, "%s.byte pt::xx, pt::yy, pt::u1, pt::u2, pt::arr, .sizeof(pt)",
+             pt);
+    CHECK_ASM(text, "00 02 03 03 07 0a");
+    snprintf(text, sizeof text, "%s.byte .sizeof(pt::xx), .sizeof(pt::u2), .sizeof(pt::arr)",
+             pt);
+    CHECK_ASM(text, "02 04 03");
+    /* As operands: members are constants, so offsets can be indexed (5-bit). */
+    snprintf(text, sizeof text, "%sldx #$1000\nlda pt::yy,x\nldd pt::arr+1,x", pt);
+    CHECK_ASM(text, "8e 10 00 a6 02 ec 08");
+    CHECK_ASM(".union un\nb1 .byte\nw1 .word\n.endunion\n.byte un::b1, un::w1, .sizeof(un)",
+              "00 00 02");
+    /* Anonymous ones nested continue the offsets; named ones start at 0. */
+    CHECK_ASM(".struct o\nh .byte\n.struct\nx1 .byte\n.endstruct\n.struct n\nn1 .byte\n"
+              "n2 .byte\n.endstruct\nt .byte\n.endstruct\n"
+              ".byte o::x1, o::n::n2, o::t, .sizeof(o), .sizeof(o::n)",
+              "01 01 04 05 02");
+    /* A member naming a nested structure has its size. */
+    CHECK_ASM(".struct o\nh .byte\nm .union\nm1 .byte\nm2 .word\n.endunion\n.endstruct\n"
+              ".byte o::m, o::m1, o::m2, .sizeof(o::m)",
+              "01 01 01 02");
+    /* .org moves the next member, without changing the size (as ca65). */
+    CHECK_ASM(".struct st\na1 .byte\n.org 10\na2 .byte\n.endstruct\n.byte st::a2, .sizeof(st)",
+              "0a 02");
+    CHECK_ASM(".struct in\ni1 .byte\ni2 .word\n.endstruct\n.struct st\nt .tag in 2\n"
+              "r .res 4\nd .dbyt\n.endstruct\n.byte st::r, st::d, .sizeof(st), .sizeof(st::t)",
+              "06 0a 0c 06");
+    /* An anonymous structure defines its members in the current scope. */
+    CHECK_ASM(".struct\nm1 .byte\nm2 .word\n.endstruct\n.byte m1, m2", "00 01");
+    /* Inside a scope; the scope's own size doesn't count them. */
+    CHECK_ASM(".proc pr\n.struct st\ns1 .byte\ns2 .byte\n.endstruct\nlda #st::s2\n.endproc\n"
+              ".byte pr::st::s2, .sizeof(pr)",
+              "86 01 01 02");
+    /* Conditionals and macros work inside. */
+    CHECK_ASM(".struct st\na1 .byte\n.if 0\na2 .word\n.endif\na3 .byte\n.endstruct\n"
+              ".byte st::a3, .sizeof(st)",
+              "01 02");
+    CHECK_ASM(".macro two nm\nnm .word\n.endmacro\n.struct st\na1 .byte\ntwo a2\na3 .byte\n"
+              ".endstruct\n.byte st::a2, st::a3, .sizeof(st)",
+              "01 03 04");
+    /* Directives' names in any case, as elsewhere. */
+    CHECK_ASM(".STRUCT st\nm .BYTE 2\n.ENDSTRUCT\n.byte .sizeof(st)", "02");
+
+    /* Enums. */
+    CHECK_ASM(".enum col\nred\ngreen = 5\nblue\n.endenum\n.byte col::red, col::green, col::blue",
+              "00 05 06");
+    CHECK_ASM(".enum\ne0\ne1 = e0 + 10\ne2\n.endenum\n.byte e0, e1, e2", "00 0a 0b");
+    /* A value can be any expression, such as an address the linker knows. */
+    CHECK_ASM_OPT(".enum\ne0 = lbl\ne1\n.endenum\nlbl: ldx #e1", &r, "8e .. ..");
+    CHECK_ASM(".enum\ne0 = fwd\ne1\n.endenum\nlda #e1\nfwd = 3", "86 04");
+
+    /* .tag: uninitialized space; the label's size is the space. */
+    snprintf(text, sizeof text, "%sp1: .tag pt\np2: .tag pt, 2\n.byte .sizeof(p1), .sizeof(p2)",
+             pt);
+    CHECK_ASM(text, "-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- "
+                    "-- -- -- -- -- -- 0a 14");
+    snprintf(text, sizeof text, "%s.segment \"DATA\"\np1: .tag pt\n.segment \"CODE\"\n"
+             "ldd p1+pt::arr", pt);
+    CHECK_ASM_OPT(text, &r, "fc .. .. | DATA: -- -- -- -- -- -- -- -- -- --");
+
+    /* Cheap-local scopes: a member, or a named structure's end, starts one. */
+    CHECK_ASM("g: nop\n@l: nop\n.enum\n.endenum\n.struct\n.endstruct\nbra @l", "12 12 20 fd");
+    CHECK_ASM("g: nop\n@l: nop\n.struct st\n.endstruct\nbra @l", "error: undefined symbol '@l'");
+    CHECK_ASM("g: nop\n@l: nop\n.enum\nq\n.endenum\nbra @l", "error: undefined symbol '@l'");
+
+    /* Errors. */
+    CHECK_ASM(".struct st\na1 .byte\n", "error: '.struct st' has no '.endstruct'");
+    CHECK_ASM(".enum\na1\n", "error: this '.enum' has no '.endenum'");
+    CHECK_ASM(".struct st\na1 .byte\n.endunion\nnop", "error: '.endunion' can't end a '.struct'");
+    CHECK_ASM(".endstruct", "error: '.endstruct' without '.struct'");
+    CHECK_ASM(".endenum", "error: '.endenum' without '.enum'");
+    /* A name is a member's, even a mnemonic (as in ca65). */
+    CHECK_ASM(".struct st\nlda #1\n.endstruct",
+              "error: expected a storage directive (.byte, .word, .res, .tag, ...), found '#'");
+    CHECK_ASM(".struct st\nm: .byte\n.endstruct", "error: expected a storage directive");
+    CHECK_ASM(".struct st\n.out \"x\"\n.endstruct", "error: expected a storage directive");
+    CHECK_ASM(".struct st\nm .endstruct", "error: '.endstruct' must be on a line of its own");
+    CHECK_ASM(".struct st\nm .byte 0\n.endstruct", "error: the count must be at least 1, not 0");
+    CHECK_ASM(".struct st\nm .byte n\n.endstruct\nn = 2",
+              "error: the count must be a constant known at this point");
+    CHECK_ASM(".struct st\nm .res\n.endstruct", "error: '.res' in a structure needs a size");
+    CHECK_ASM(".struct st\nm .res $1000000\n.endstruct",
+              "error: a member can't be larger than $FFFFFF bytes");
+    CHECK_ASM(".struct st\nm .byte\nm .byte\n.endstruct", "error: 'st::m' is already defined");
+    CHECK_ASM(".struct st\n.res .sizeof(st)\n.endstruct",
+              "error: the count must be a constant known at this point");
+    CHECK_ASM(".struct st\nm .byte\n.endstruct\n.scope st\n.endscope",
+              "error: there is already a scope 'st' here");
+    CHECK_ASM(".enum\n.byte\n.endenum", "error: expected the name of a member, found "
+                                       "directive '.byte'");
+    CHECK_ASM(".enum en\nred\n.endenum\n.tag en", "error: 'en' isn't a structure or union");
+    CHECK_ASM(".enum en\nred\n.endenum\n.byte .sizeof(en)",
+              "error: 'en' is an enum, which has no size");
+    CHECK_ASM(".enum en\nred\n.endenum\n.byte .sizeof(en::red)",
+              "error: 'en::red' has no size");
+    CHECK_ASM(".tag nope", "error: there is no scope 'nope'");
+    CHECK_ASM(".tag @x", "error: expected the name of a structure or union");
+    CHECK_ASM(".struct st\nm .tag st\n.endstruct",
+              "error: the size of 'st' isn't known before its end");
+    CHECK_ASM(".struct st\nm .byte\n.endstruct\n.tag st, 0",
+              "error: the count must be at least 1, not 0");
+    CHECK_ASM(".struct st\nm .res $8000\n.endstruct\n.tag st, 3",
+              "error: '.tag' can reserve at most 65536 bytes, not 98304");
+}
+
+static void test_label_sizes(void)
+{
+    AsmOptions r;
+    asm_default_options(&r);
+
+    /* A label's size is the bytes of its line, as in ca65. */
+    CHECK_ASM("l1: lda #1\nl2: .byte 1, 2, 3\nl3:\nl4: .res 5, 0\n"
+              ".byte .sizeof(l1), .sizeof(l2), .sizeof(l3), .sizeof(l4)",
+              "86 01 01 02 03 00 00 00 00 00 02 03 00 05");
+    CHECK_ASM("g: nop\n@lo: ldd #1\n.byte .sizeof(@lo)", "12 cc 00 01 03");
+    CHECK_ASM(".scope sc\nin: ldx #1\n.endscope\n.byte .sizeof(sc::in)", "8e 00 01 03");
+    CHECK_ASM("sc::in: ldx #1\n.scope sc\n.endscope\n.byte .sizeof(sc::in)",
+              "error: there is no scope 'sc'");
+    /* Sizes of instructions that layout decides. */
+    CHECK_ASM("lb: lda fwd\nlc: bra fwd2\n.byte .sizeof(lb), .sizeof(lc)\n"
+              "ld: .align 4\n.byte .sizeof(ld)\nfwd2: rts\nfwd = $1234",
+              "b6 12 34 20 04 03 02 -- 01 39");
+    CHECK_ASM_OPT("lb: lda fwd\n.byte .sizeof(lb)\nfwd: nop", &r, "b6 .. .. 03 12");
+    /* None for a line that switches segments or regions, or calls a macro
+       (whose lines come after it). */
+    CHECK_ASM_OPT("l1: .segment \"DATA\"\n.byte 1\n.segment \"CODE\"\nl2: .org $1000\n"
+                  "l3: .reloc\n.macro m\nnop\n.endmacro\nl4: m\n"
+                  ".byte .sizeof(l1), .sizeof(l2), .sizeof(l3), .sizeof(l4)",
+                  &r, "12 00 00 00 00 | DATA: 01");
+    /* A .proc's label has the proc's size. */
+    CHECK_ASM(".proc pr\nnop\nnop\n.endproc\n.byte .sizeof(::pr)", "12 12 02");
+
+    CHECK_ASM("lb: .byte .sizeof(lb)", "error: the size of 'lb' isn't known until the end of its "
+                                       "line");
+    CHECK_ASM(".byte .sizeof(fw)\nfw: nop",
+              "error: there is no symbol or scope 'fw' to take the size of");
+    CHECK_ASM("lda fw\n.byte .sizeof(fw)\nfw: nop",
+              "error: 'fw' isn't defined at this point, so its size isn't known");
+    CHECK_ASM(".import im\n.byte .sizeof(im)", "error: 'im' has no size");
 }
 
 static void test_scoped_symbols(void)
@@ -1970,6 +2122,8 @@ int main(void)
     RUN_TEST(test_listing_lines);
     RUN_TEST(test_scopes);
     RUN_TEST(test_sizeof);
+    RUN_TEST(test_structs);
+    RUN_TEST(test_label_sizes);
     RUN_TEST(test_scoped_symbols);
     free(first_error);
     free(first_warning);
