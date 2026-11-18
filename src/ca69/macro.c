@@ -351,14 +351,147 @@ bool macro_call(Asm *a, AsmMacro *m, const SrcPos *call)
 
 bool macro_exit(Asm *a, const SrcPos *pos)
 {
-    InputSource *s = input_top(&a->input);
-    if (!s || s->is_file) {
+    /* The innermost macro expansion, inside which only repeats may be. */
+    InputStack *in = &a->input;
+    size_t i = in->depth;
+    while (i > 0 && (in->srcs[i - 1].kind == INPUT_REPEAT || in->srcs[i - 1].kind == INPUT_DEFINE))
+        i--;
+    if (i == 0 || in->srcs[i - 1].kind != INPUT_MACRO) {
         diag_error(pos, "'.exitmacro' outside of a macro");
         return false;
     }
-    /* Conditionals opened in the expansion end with it. */
-    while (a->nconds && a->conds[a->nconds - 1].depth == a->input.depth)
+    /* Conditionals opened in it end with it. */
+    size_t level = 0;
+    for (size_t j = 0; j < i; j++)
+        level += in->srcs[j].kind != INPUT_DEFINE;
+    while (a->nconds && a->conds[a->nconds - 1].depth >= level)
         a->nconds--;
-    s->next = s->ntoks;
+    /* It and the repeats inside it end at once (decided: ca65 finishes the repeats). */
+    for (size_t j = i - 1; j < in->depth; j++) {
+        InputSource *s = &in->srcs[j];
+        s->next = s->ntoks;
+        s->pass = s->passes;
+    }
+    return true;
+}
+
+bool macro_delete(Asm *a)
+{
+    const Token *t = asm_cur(a);
+    if (t->kind != TOK_IDENT) {
+        asm_expected(a, "the name of a macro");
+        return false;
+    }
+    const char *name = strpool_str(&a->pool, t->str);
+    AsmMacro *m = macro_find(a, t->str);
+    if (!m) {
+        diag_error(&t->pos, "there is no macro '%s'", name);
+        return false;
+    }
+    for (size_t i = 0; i < a->input.depth; i++) {
+        const InputSource *s = &a->input.srcs[i];
+        if (s->kind == INPUT_MACRO && s->macro == m->name) {
+            diag_error(&t->pos, "'%s' can't be deleted while it is being expanded", name);
+            return false;
+        }
+    }
+    free(m->params);
+    free(m->locals);
+    free(m->body);
+    size_t index = (size_t)(m - a->macros);
+    memmove(m, m + 1, (a->nmacros - index - 1) * sizeof *m);
+    a->nmacros--;
+    asm_advance(a);
+    return true;
+}
+
+bool macro_repeat(Asm *a, const SrcPos *pos)
+{
+    size_t list_line = a->list.target; /* the `.repeat` line, before the body is read */
+    int32_t count = 0;
+    StrId counter = 0;
+    SrcPos at = asm_cur(a)->pos;
+    bool ok = asm_constant(a, "the count", &count);
+    if (ok && count < 0) {
+        diag_error(&at, "the count must be at least 0, not %ld", (long)count);
+        ok = false;
+    }
+    if (ok && asm_cur(a)->kind == TOK_COMMA) {
+        asm_advance(a);
+        if (asm_cur(a)->kind != TOK_IDENT) {
+            asm_expected(a, "the name of the counter");
+            ok = false;
+        } else {
+            counter = asm_cur(a)->str;
+            asm_advance(a);
+        }
+    }
+    if (ok && !at_end_of_line(a)) {
+        asm_expected(a, "',' or end of line");
+        ok = false;
+    }
+    skip_to_end_of_line(a);
+
+    /*
+     * The body, through the `.endrepeat` that matches (counting the
+     * `.repeat`s and `.endrepeat`s in it, wherever they are, as ca65
+     * does). It is read even after an error, so that it isn't assembled.
+     */
+    TokenList body = { NULL, 0, 0 };
+    InputLineStart *starts = NULL;
+    size_t nstarts = 0, starts_cap = 0;
+    int depth = 0;
+    if (asm_cur(a)->kind == TOK_EOL)
+        asm_advance(a);
+    for (;;) {
+        const Token *t = asm_cur(a);
+        if (t->kind == TOK_EOF) {
+            diag_error(pos, "'.repeat' has no '.endrepeat'");
+            free(body.toks);
+            free(starts);
+            return false;
+        }
+        if (is_directive(a, t, ".repeat", NULL)) {
+            depth++;
+        } else if (is_directive(a, t, ".endrepeat", ".endrep")) {
+            if (depth == 0)
+                break;
+            depth--;
+        }
+        if (body.n == 0 || body.toks[body.n - 1].kind == TOK_EOL) {
+            starts = xgrow(starts, &starts_cap, nstarts + 1, sizeof *starts);
+            starts[nstarts].tok = body.n;
+            starts[nstarts].pos = t->pos;
+            starts[nstarts++].pos.col = 0;
+        }
+        add_token(&body, t);
+        asm_advance(a);
+    }
+    asm_advance(a); /* the `.endrepeat` */
+    if (!at_end_of_line(a)) {
+        asm_expected(a, "end of line");
+        skip_to_end_of_line(a);
+    }
+    if (body.n > 0 && body.toks[body.n - 1].kind != TOK_EOL) {
+        /* `.endrepeat` after something on its line: end that line. */
+        Token eol = body.toks[body.n - 1];
+        eol.kind = TOK_EOL;
+        add_token(&body, &eol);
+    }
+    if (!ok || count == 0 || body.n == 0) {
+        free(body.toks);
+        free(starts);
+        return ok;
+    }
+    if (a->input.nexpansions >= INPUT_MAX_EXPANSIONS) {
+        diag_error(pos, "macro calls are nested more than %d deep", INPUT_MAX_EXPANSIONS);
+        free(body.toks);
+        free(starts);
+        return false;
+    }
+    /* As a macro call's, the passes' bytes are listed with the `.repeat`. */
+    a->list.target = list_line;
+    input_push_repeat(&a->input, pos, body.toks, body.n, starts, nstarts, counter,
+                      (uint32_t)count);
     return true;
 }

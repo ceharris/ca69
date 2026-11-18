@@ -725,8 +725,9 @@ How it works (task 5; `src/ca69/cond.c`), checked with ca65 2.19:
   other macros; more than 256 nested expansions is an error.
   Diagnostics inside an expansion name the line in the body, with a note
   at the call.
-- Not now: `.define`, `.delmacro`, `.macpack`, `.match`/`.xmatch`,
-  `.repeat` (milestone 5).
+- Later: `.define`, `.delmacro` and `.repeat` came in milestone 6, task
+  1, and `.match`/`.xmatch` come in task 2 (see "Text and tokens
+  (milestone 6)"); `.macpack` isn't planned.
 
 Details checked with ca65 2.19 in milestone 3, task 6 (`src/ca69/macro.c`):
 
@@ -1805,6 +1806,36 @@ and its source (`repeat.c`, `macro.c`, `nexttok.c`, `scanner.c`,
   - `.pagelength n|unlimited` (and `--pagelength n`), n from 32 to 127:
     a form feed and the listing's header again every n lines, as ca65.
     ca69's header is already ca65's.
+
+**Expansions as built (milestone 6, task 1).** `tests/ca65/repeat.s`
+and `define.s` compare the bytes with ca65's.
+
+- Input sources have a kind (`InputKind` in `input.h`): a file, a
+  macro's expansion, a `.repeat` (`INPUT_REPEAT`), or a `.define`'s
+  replacement (`INPUT_DEFINE`). A repeat keeps its body and makes each
+  pass's tokens from it, with the counter replaced. At its end the
+  statement loop starts the next pass (`input_next_pass`) rather than
+  popping it, so conditionals must end in the pass they start in, as
+  in a macro ("'.if' has no '.endif' in this '.repeat'"). Errors in a
+  pass get a note at the `.repeat` naming the pass.
+- `.define` replacement is `define.c`: `define_token_source` sits
+  between the input stack and the token reader. A replacement ends
+  with the token after its arguments, and is popped when it runs out,
+  without a TOK_EOF of its own. Conditionals count input depth without
+  replacements (`input_level`), so a `.define` can stand for `.if`.
+  Errors in a replacement's tokens are at the `.define`'s line, as in
+  ca65; a note at the use comes only while the replacement is still
+  being read.
+- Found while building, the same in ca65: the token after a define's
+  name is read with replacement on, so in `.define USES TWICE 5` the
+  `(` that `TWICE` becomes starts a parameter list (an error in both).
+  A `.endrepeat` after something on its line ends the body there.
+- A repeat's lines and its `.endrepeat` are listed with the address
+  before its passes; ca65 lists them with the address after. Its bytes
+  are on the `.repeat` line in both.
+- `.definedmacro` and `.delmacro` are for `.macro` names, as in ca65.
+  Deleting a macro while it is being expanded is an error, as in ca65,
+  though ca69's expansions copy their tokens.
 
 **Scoped names outside the assembler.** Inside the assembler, names
 follow ca65. In the map, exports are by name only (an export's name is

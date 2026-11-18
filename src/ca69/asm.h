@@ -313,6 +313,18 @@ typedef struct AsmMacro {
     size_t body_cap;
 } AsmMacro;
 
+/* A `.define` (define.h). */
+typedef struct AsmDefMacro {
+    StrId name;
+    SrcPos pos;          /* of its name */
+    StrId *params;       /* owned */
+    size_t nparams;
+    Token *body;         /* the rest of its line; owned */
+    size_t nbody;
+    size_t body_cap;
+    bool complete;       /* its body has been read */
+} AsmDefMacro;
+
 /* A scope not closed yet: where it started. */
 typedef struct AsmOpenScope {
     size_t seg;     /* the segment that was current */
@@ -380,6 +392,10 @@ typedef struct Asm {
     size_t nmacros;
     size_t macros_cap;
     uint32_t nexpanded; /* macro calls so far, to make .local names unique */
+    AsmDefMacro *defs; /* `.define`s */
+    size_t ndefs;
+    size_t defs_cap;
+    bool defs_off;     /* `.define` names aren't replaced (define.h) */
     AsmAssert *asserts;
     size_t nasserts;
     size_t asserts_cap;

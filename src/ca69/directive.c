@@ -6,6 +6,7 @@
 #include <stdio.h>
 
 #include "ca69/cond.h"
+#include "ca69/define.h"
 #include "ca69/macro.h"
 #include "ca69/scanner.h"
 #include "ca69/structs.h"
@@ -793,6 +794,36 @@ static bool dir_exitmacro(Asm *a)
     return macro_exit(a, &pos);
 }
 
+/* .delmacro name */
+static bool dir_delmacro(Asm *a)
+{
+    return macro_delete(a);
+}
+
+/* .repeat count[, name] ... .endrepeat */
+static bool dir_repeat(Asm *a)
+{
+    SrcPos pos = a->dir_pos;
+    return macro_repeat(a, &pos);
+}
+
+static bool dir_endrepeat(Asm *a)
+{
+    diag_error(&a->dir_pos, "'.endrepeat' without '.repeat'");
+    return false;
+}
+
+/* .define name[(param, ...)] tokens; .undefine name (read with defs_off) */
+static bool dir_define(Asm *a)
+{
+    return define_define(a);
+}
+
+static bool dir_undefine(Asm *a)
+{
+    return define_undefine(a);
+}
+
 /* ---- Scopes ---- */
 
 /* .proc name */
@@ -895,10 +926,15 @@ static const struct {
     { ".code", dir_code },
     { ".data", dir_data },
     { ".dbyt", dir_word },
+    { ".define", dir_define },
+    { ".delmac", dir_delmacro },
+    { ".delmacro", dir_delmacro },
     { ".dword", dir_dword },
     { ".endenum", dir_endenum },
     { ".endmac", dir_endmacro },
     { ".endproc", dir_endproc },
+    { ".endrep", dir_endrepeat },
+    { ".endrepeat", dir_endrepeat },
     { ".endscope", dir_endscope },
     { ".endstruct", dir_endstruct },
     { ".endunion", dir_endunion },
@@ -933,6 +969,7 @@ static const struct {
     { ".referto", dir_referto },
     { ".refto", dir_referto },
     { ".reloc", dir_reloc },
+    { ".repeat", dir_repeat },
     { ".res", dir_res },
     { ".rodata", dir_rodata },
     { ".scope", dir_scope },
@@ -941,6 +978,8 @@ static const struct {
     { ".setdp", dir_setdp },
     { ".struct", dir_struct },
     { ".tag", struct_tag },
+    { ".undef", dir_undefine },
+    { ".undefine", dir_undefine },
     { ".union", dir_union },
     { ".warning", dir_warning },
     { ".word", dir_word },
@@ -955,7 +994,14 @@ bool directive_assemble(Asm *a)
     for (size_t i = 0; i < sizeof directives / sizeof directives[0]; i++) {
         if (same_name(text, directives[i].name)) {
             a->dir_pos = name.pos;
+            /*
+             * The name after `.define` and `.undefine` isn't replaced.
+             * (Nothing peeks past a directive's name before it runs.)
+             */
+            bool fn_define = directives[i].fn == dir_define || directives[i].fn == dir_undefine;
+            a->defs_off = fn_define;
             asm_advance(a);
+            a->defs_off = false;
             return directives[i].fn(a);
         }
     }

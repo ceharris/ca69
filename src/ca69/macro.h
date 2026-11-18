@@ -8,6 +8,10 @@
  * tokens, each `.local` name by a name unique to the call, and
  * `.paramcount` by the number of arguments. Arguments are separated by
  * commas; `{...}` around an argument groups tokens that include commas.
+ *
+ * `.repeat count[, name]` ... `.endrepeat` stores its body the same way
+ * and replays it `count` times, as an INPUT_REPEAT source (input.h) in
+ * which the identifier `name` is the pass's number.
  */
 
 #include <stdbool.h>
@@ -31,8 +35,22 @@ AsmMacro *macro_find(Asm *a, StrId name);
  */
 bool macro_call(Asm *a, AsmMacro *m, const SrcPos *call);
 
-/* `.exitmacro` at `pos`: stop reading the innermost expansion. */
+/*
+ * `.exitmacro` at `pos`: stop reading the innermost macro expansion, and
+ * the `.repeat`s inside it.
+ */
 bool macro_exit(Asm *a, const SrcPos *pos);
+
+/* `.delmacro` (the current token is the name): delete a macro. */
+bool macro_delete(Asm *a);
+
+/*
+ * `.repeat` (the current token is the first after it, `pos` the
+ * directive's): read the body through its `.endrepeat`, and start reading
+ * its passes after the line of the `.endrepeat`. False after reporting an
+ * error.
+ */
+bool macro_repeat(Asm *a, const SrcPos *pos);
 
 /* Free the macros' definitions. */
 void macro_free_all(Asm *a);
