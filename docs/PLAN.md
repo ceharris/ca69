@@ -1105,7 +1105,7 @@ Decided in review of #32 (checked with ca65 2.19, ld65 2.19 and lwlink
 ld65's `FILES` section (raw binary, S-records, Intel HEX), a map file,
 a label file with the labels `ca69 -g` writes into objects, and
 `--bin-include-dir`. It is done when output runs in an emulator of the
-SB 6809 Mk2. Still later (milestone 8; see "Milestones 5 to 8"):
+SB 6809 Mk2. Still later (milestone 9; see "Milestones 5, 6, 8 and 9"):
 ld65's `--dbgfile`, line tables in objects, `ld69 -D`, an entry point
 (`SYMBOLS`, and the address in `S9` records), and label-file formats
 other than the generic one.
@@ -1233,8 +1233,8 @@ address offset (what the ROM's own `Makefile` uses `srec_cat` for).
   compare the same bytes everywhere.
 - No entry point (lwlink's `-e`, which it writes in the `S9` record
   and, not as the standard has it, in its Intel HEX end record): it
-  belongs with `SYMBOLS` in milestone 8, which writes it in `S9` and
-  an Intel HEX type 05 record ("Milestones 5 to 8").
+  belongs with `SYMBOLS` in milestone 9, which writes it in `S9` and
+  an Intel HEX type 05 record ("Milestones 5, 6, 8 and 9").
 
 **Map file** (`ld69 -m file`, `--mapfile`; `-vm` for a verbose one).
 ld65's layout:
@@ -1403,15 +1403,17 @@ the monitor's first prompt (the ROM resets the ACIA as it starts, which
 would lose a character received earlier), and halts a set number of
 cycles after the input is used up.
 
-### Milestones 5 to 8
+### Milestones 5, 6, 8 and 9
 
 Decided in review of #41 (checked with ca65 2.19, ld65 2.19, ar65 2.19
 and SRecord 1.65). The "Later" row of milestone 4's table was too big
 for one milestone (some 15 tasks; milestone 4 was 5), so it is split by
 kind of work into four, in this order: the assembler's language first,
 since most ca65 programs lean on it (5: scopes and data structures; 6:
-text and tokens), then libraries (7), then the linker's rarer features
-and debug information (8). See "Milestones" for each one's scope.
+text and tokens), then libraries, then the linker's rarer features and
+debug information. Those last two were planned as milestones 7 and 8;
+when `tr69` was put ahead of them as milestone 7, they became 8 and 9.
+See "Milestones" for each one's scope.
 
 **ca65's directives.** An inventory against ca65 2.19's 167 directive
 and function names:
@@ -1444,8 +1446,8 @@ and function names:
   `leading_dot_in_identifiers`, `line_continuations` (`.linecont`), and
   `addrsize` (accepted and ignored, as in ca65 2.19, where `.addrsize`
   works without it).
-- Linking: `.forceimport` (milestone 7), `.dbg` (with `--dbgfile`,
-  milestone 8).
+- Linking: `.forceimport` (milestone 8), `.dbg` (with `--dbgfile`,
+  milestone 9).
 - Not implemented: the 6502-only `.a16`/`.a8`, `.i16`/`.i8`, `.asize`,
   `.isize`, `.smart`, the `.p02`-style CPU selectors and their
   `.ifp02`-style conditionals, `.bank`, `.bankbytes`, `.faraddr`,
@@ -1965,10 +1967,10 @@ their plain names (`.inner` for `pr::inner`, and two `@c` as two
 lines), so `pr::inner` and `sc::inner` both appear as `inner`. ca69's
 generic label file (`-Ln`) writes the qualified name instead
 (`pr::inner=0x8005`): it can't be mistaken for another, and a converter
-can strip the qualifier. A `vice` format (milestone 8) writes plain
+can strip the qualifier. A `vice` format (milestone 9) writes plain
 names, as ld65's.
 
-**Libraries (milestone 7).** `ar69` with ar65's operations (`r` add or
+**Libraries (milestone 8).** `ar69` with ar65's operations (`r` add or
 replace members, `d` delete, `t` list, `x` extract, `v` more verbose),
 and a library format of ca69's own, specified in `docs/LIBRARY.md`,
 holding the objects whole plus an index of each member's exports.
@@ -1982,7 +1984,7 @@ linked). The map names members as ld65 does (`my.lib(m1.o)`).
 in. ld65's library groups (`-(` ... `-)`, for libraries that import
 from each other) only if needed.
 
-**An entry point (milestone 8; deferred from milestone 4).** As ld65:
+**An entry point (milestone 9; deferred from milestone 4).** As ld65:
 a start address set with `-S addr` (`--start-addr`) or the
 configuration's `FEATURES { STARTADDRESS: default = addr; }`, the
 address also allowed to be a symbol (`-S start`). (ld65 writes it only
@@ -2004,30 +2006,155 @@ The Mk2 monitor's loader, which takes Intel HEX types 00 and 01 only,
 is not a constraint: it can be changed to accept type 05. (The draft
 in #41 wrote no Intel HEX start record by default, for its sake.)
 
-**Debug information (milestone 8).** Line tables in objects (`ca69 -g`)
+**Debug information (milestone 9).** Line tables in objects (`ca69 -g`)
 and ld65's `--dbgfile`, in cc65's debug-info format (files, lines,
-scopes, symbols, spans), after the rest of milestone 8. cc65's own
+scopes, symbols, spans), after the rest of milestone 9. cc65's own
 tools and some 6502 emulators read it; no 6809 tool does yet, but a
 6809 emulator and debugger built like emma65
 (github.com/ceharris/emma65, a 65C02 emulator and debugger) is planned
 and will want the debugging detail. emma65 reads VICE label files
 today; reading cc65's debug file is planned for it but not yet
-implemented. Milestone 8's other label-file formats include VICE's.
+implemented. Milestone 9's other label-file formats include VICE's.
 
-**Not planned: MS BASIC, and translating lwasm sources.** The Mk2 ROM's
-`msbasic.s` (5,400 lines; `tests/link/mk2` uses a 16-byte stand-in) was
-considered as a large end-to-end test and set aside for now. It is in
-lwasm syntax, which ca69 doesn't accept: `FCB`, `RMB`, `FCC`, `FDB`,
-`EQU` and `ORG`; upper-case directives; labels without colons; `*`
-comment lines and comments without `;`; character constants without a
-closing quote (`#'z+1`). ca69's macros could stand in for `fcb`, `rmb`
-and `fcc` (checked), but not for the rest, so a port means converting
-every line. The user expects eventually to ship a translator from
-legacy 6809 assembly source to ca69 syntax: a separate program, run
-directly (in a shell script, say) to write translated sources, or run
-by ca69 itself under a command-line option to translate sources
-transparently during a build. It is only a concept so far, outside
-milestones 5 to 8.
+**MS BASIC and legacy sources.** The Mk2 ROM's `msbasic.s` (5,400
+lines; `tests/link/mk2` uses a 16-byte stand-in) is not ca69 syntax.
+Translating such sources is milestone 7 (`tr69`; see "Translating
+legacy sources (milestone 7)"), which makes the real BASIC available
+to the Mk2 tests.
+
+### Translating legacy sources (milestone 7)
+
+Decided 2026-11-18, ahead of the library and linker milestones (now 8
+and 9) by the user's choice. Facts about as9 were checked with as9
+itself (see "Reference material" in `CLAUDE.md`).
+
+**Goal.** Take a source written for a legacy 6809 assembler and
+produce ca69 source that assembles and links to the same bytes at the
+same addresses as the legacy assembler made. Faithful bytes come first;
+readable output second.
+
+**Tools.**
+
+- `tr69`, a separate program: `tr69 [--dialect NAME] [-o out.s]
+  [--ld-config out.cfg] file...` writes the translated source, and the
+  linker configuration only when `--ld-config` names a file.
+- `ca69 --dialect NAME` translates each source as it is read
+  (transparently: nothing is written but the object). `--ld-config
+  FILE` asks it to write the linker configuration the translation
+  implies, under the name given; without it, none is written, and the
+  user supplies a configuration of their own.
+- Both use one translation library, `src/tr69/` (`tr69lib`), which
+  `ca69` links. The library produces the translated text and, for each
+  output line, the source file and line it came from: one source line
+  can become several output lines (an `ORG` becomes `.segment` and
+  `.org`), and `ca69 --dialect` reports problems at the original's
+  file and line.
+- The option names are proposals, to be settled in the task that
+  adds them.
+
+**Dialects.** The first is `as9`, the Motorola 6809 freeware assembler
+that `reference/ExBasROM.asm` (the 6809 Extended BASIC that the Mk2's
+`msbasic.s` was hand-ported from) was written for. Later candidates:
+TSC's FLEX assembler (`reference/TSC-Flex9.pdf`), whose syntax looks
+much the same but whose expressions have precedence and parentheses,
+and which has macros with text substitution (`&1` anywhere, even
+inside a name), `REG`, `RPT`, `IFC`, `DUP`; and lwasm. A dialect is
+always named: the same line can mean different bytes in each.
+
+**as9, as checked.** (The as11 manual, `as11v2.pdf` on the as9 page,
+documents a later version of the Motorola family; this as9 lacks its
+`INCLUDE`, `IFD`/`IFND`, `=`, and `CODE`/`DATA`/`BSS`/`AUTO`.)
+
+- Lines: empty, or `*` or `;` in column 1, is a comment. A label starts
+  in column 1 and runs to whitespace, with an optional `:`. The
+  mnemonic is case-insensitive. Everything after the mnemonic is the
+  operand, and each instruction or directive reads only what it needs:
+  whatever is left is comment. So `ASLB  X2 & BET RID OF BIT 7` is all
+  comment, and a translator needs the opcode table to find comments.
+- Expressions are evaluated strictly left to right with `+ - * / % & |
+  ^`: no precedence, and no parentheses (`2+3*4` is 20). A term is a
+  number (`$` hex, `%` binary, `@` octal, decimal), `*` (the
+  statement's address, also in every item of an `FDB` list), `'c` (any
+  character, no closing quote), or a symbol, with an optional leading
+  `-`. Anything else is a term worth 0 that ends the expression, and
+  the rest of the line is comment: `(2+3)*4` is 0, `$'$'` is 0 (a `$`
+  with no digits), and `FCB $80+'R',3` is one byte, `$D2`, its `',3`
+  being comment. None of these is reported.
+- `<` before an operand forces direct (keeping the low byte: `<$1040`
+  is `$40`), `>` extended.
+- Sizes: a symbol not yet defined when first read (a forward
+  reference) gives the largest form: extended, a 16-bit index offset,
+  a 16-bit PC-relative offset. A defined value below $100 is direct;
+  the direct page is always 0 (there is no `SETDP`). `0,X` is `,X`.
+- Directives: `ORG`, `EQU` (label required), `FCB` (a value above $FF
+  is truncated with a warning), `FDB`, `FCC` (the first character is
+  the delimiter; no values), `RMB` (no bytes), `ZMB`/`BSZ` (zeros),
+  `FILL value,count`, `END` (ignored; no start address), and listing
+  controls `OPT`, `PAG`/`PAGE`, `NAM`/`NAME`, `SPC`, `TTL`. Several
+  files on the command line are assembled as one source.
+- Output: `s19` writes S-records at their addresses; `bin` writes all
+  bytes end to end whatever their addresses, so the reference images
+  come from the S-records.
+
+**How `msbasic.s` differs from `ExBasROM.asm`.** Besides the Mk2 port
+(console I/O through the monitor, variables at $10 rather than 0, an
+entry jump at $DB00, no vector table) and non-ASCII characters dropped
+from comments: 18 expressions parenthesized for lwasm's precedence
+(`TOK_USR EQU *-FUNC_TAB/2+$7F` is `$83` in as9; lwasm without the
+parentheses would give another value, without an error), `#'"` given
+a closing quote, and `CMPA $'$'` made `CMPA #'$'`. That last is a
+typo in the original: as9 assembles it as `CMPA $00` (`91 00`),
+direct. ca69 reads CRLF line ends and non-ASCII bytes in comments as
+they are (checked).
+
+**Translation.**
+
+- Rewrite only what ca69 reads differently; keep the original's names,
+  case, layout and comments otherwise. Labels get a colon, `*` comment
+  lines and trailing comments get `;`, directives become ca69's.
+- Expressions are parsed by the dialect's rules and written as ca65
+  expressions with the same value, with parentheses where ca65 would
+  group them differently. Constants ca69 doesn't read (`@17`, `''`)
+  become hex.
+- Where as9 does something accidental (a term worth 0, text after an
+  expression dropped as comment where a list or more expression could
+  follow), the translation gives the bytes as9 gave and a warning.
+- Parentheses (decided by the user): by default the `as9` dialect
+  reads them as as9 does, `(` being a term worth 0 that ends the
+  expression, with a warning. An option enables them as an extension,
+  grouping as usual within as9's left-to-right order, for sources like
+  `msbasic.s` that were given parentheses for another assembler. No
+  source that worked with as9 contains them, but the default stays
+  faithful to as9. The option is proposed as `--dialect-feature
+  parentheses` (for both `tr69` and `ca69`, by analogy with
+  `--feature`), its name to be settled with the others.
+- A forward reference, as as9 sees it (the translator tracks
+  definitions in source order), gets `>` so that ca69 gives the
+  largest form too (checked: `>` reproduces lwasm's and as9's bytes for
+  extended, indexed and `,PCR`).
+- `*` in item k of a data list becomes `*-k*size`, since ca69's `*` is
+  each item's own address.
+- Each `ORG` starts a segment of its own (named from its address,
+  `ORG_DB00`) that begins with `.org`, so labels are constants and
+  sizes are chosen as as9 chose them. The configuration places each
+  segment's bytes at its address; a segment with no bytes (only `RMB`)
+  is `bss`. A block can mix reserved space and bytes (`ExBasROM.asm`'s
+  page-0 block has the `GETNCH` routine at $7C), and blocks only
+  reserving space may overlap others (its `RMB` block at $FFF2 lies
+  under the vector table at $FFF0); the configuration allows for both.
+
+**Tests.**
+
+- Unit and command-line tests in ctest for each translation rule, and
+  small as9 sources of our own with images made by as9, compared in
+  ctest, as `tests/ca65/` is with ca65 (a developer tool like
+  `tools/ca65ref.py` writes the images; the build never needs as9).
+- Acceptance, as developer checks outside ctest, since neither source
+  is in the repository (both are Microsoft's): `reference/ExBasROM.asm`
+  gives the bytes of as9's S-records, and `../mk2/rom/msbasic.s` gives
+  `msbasic.bin` (made by lwasm), which `tools/mk2emu` can then run as
+  the Mk2's BASIC. `msbasic.s` has parentheses, which as9 doesn't, so
+  its check enables the parentheses extension.
 
 ## Architecture
 
@@ -2071,6 +2198,16 @@ milestones 5 to 8.
 4. Symbol resolution.
 5. Fixup and assertion evaluation.
 6. Output writers (binary, S-record, Intel HEX), map file, label file.
+
+### Translator (`src/tr69`, milestone 7)
+
+A library (`tr69lib`), used by `tr69`'s `main.c` and by `ca69
+--dialect`: reads a legacy source line by line, splitting fields with
+the dialect's rules and the opcode table from `src/common`; parses
+operands by the dialect's expression rules; tracks the symbols defined
+so far (for forward references) and the `ORG` blocks (for segments and
+the linker configuration); and gives the translated text with the
+source line of each output line.
 
 ## Testing
 
@@ -2154,14 +2291,17 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator (**done**) |
 | 5 | Scopes and data structures: `.proc`/`.scope` and qualified names, `.struct`/`.union`/`.enum`/`.tag`/`.sizeof`, `.set`, `.referenced`, segment and CPU shortcuts; tests compared with ca65 | Each feature gives the symbol values and bytes ca65 2.19 gives (**done**) |
 | 6 | Text and tokens: `.repeat`, `.define`, token and string functions, `.match`, `.charmap`, ca65's text features, and the small directives (`.fatal`, `.end`, `.time`, ...) | Likewise |
-| 7 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects |
-| 8 | Linker features and debug information: `SYMBOLS` and `ld69 -D`, a start address (`-S`), `run`/`offset`/`align_load`/segment `fillval`, `--dbgfile` with line tables, other label-file formats (VICE's) | Each as ld65 2.19, where ld65 has it |
+| 7 | Translating legacy sources: `tr69` and `ca69 --dialect`, the `as9` dialect first; the linker configuration the translation implies (`--ld-config`) | `ExBasROM.asm` translates to as9's bytes, and `msbasic.s` to `msbasic.bin`, which the Mk2 runs |
+| 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects |
+| 9 | Linker features and debug information: `SYMBOLS` and `ld69 -D`, a start address (`-S`), `run`/`offset`/`align_load`/segment `fillval`, `--dbgfile` with line tables, other label-file formats (VICE's) | Each as ld65 2.19, where ld65 has it |
 
-Decisions for milestones 5 to 8 are under "Milestones 5 to 8".
+Decisions for milestones 5, 6, 8 and 9 are under "Milestones 5, 6, 8
+and 9"; for milestone 7, under "Translating legacy sources (milestone
+7)".
 
 ## Current status
 
-*Updated 2026-11-18 (milestone 6, task 4 merged in #50; milestone 6 done). Update this section whenever a PR merges.*
+*Updated 2026-11-18 (milestone 6, task 4 merged in #50; milestone 6 done; `tr69` designed as milestone 7, libraries and linker features renumbered 8 and 9). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -2256,7 +2396,7 @@ What milestone 4 leaves for milestone 5:
   (its README); `tools/mk2emu/check.py` runs `ld69`'s ROM and a
   program loaded through the monitor on an emulated Mk2 (usim, checked
   out at `../usim`).
-- Deferred by the milestone 4 decisions, now in milestone 8: ld65's
+- Deferred by the milestone 4 decisions, now in milestone 9: ld65's
   `--dbgfile` and line tables in objects, `ld69 -D`, an entry point
   (`SYMBOLS`, and the address in `S9` records), other label-file
   formats (such as VICE's). The rest of the "Later" row is milestones
@@ -2300,7 +2440,7 @@ Notes for resuming:
   `CA69_ENCODING_FILES`; add each new golden file there.
 
 **Milestone 5 — done.** Planned in #41 as these tasks (decisions
-under "Milestones 5 to 8"); all merged (#42, #43, #44, #45):
+under "Milestones 5, 6, 8 and 9"); all merged (#42, #43, #44, #45):
 
 | Task | Work | Status |
 |---|---|---|
@@ -2348,9 +2488,9 @@ What milestone 5 leaves for milestone 6:
   character constants.
 - Expression functions are parsed in `exprparse.c` (`parse_function`),
   where `.strat`, `.tcount`, `.match` and the like join `.strlen`.
-- The directive inventory under "Milestones 5 to 8" lists milestone
-  6's directives, and "Text and tokens (milestone 6)" has its
-  decisions.
+- The directive inventory under "Milestones 5, 6, 8 and 9" lists
+  milestone 6's directives, and "Text and tokens (milestone 6)" has
+  its decisions.
 
 **Milestone 6 — done.** Planned in #46 as these tasks (decisions
 under "Text and tokens (milestone 6)"); all merged (#47, #48, #49,
@@ -2377,22 +2517,36 @@ set them. Task 4 came to about 260 (estimate 200). Each task's
 decisions are under its "as built" heading after "Text and tokens
 (milestone 6)".
 
-What milestone 6 leaves for milestone 7:
+What milestone 6 leaves for the libraries (planned as milestone 7, now
+milestone 8, after `tr69`):
 
-- ca69 has all of the ca65 directives the inventory under "Milestones 5
-  to 8" assigns to milestones 5 and 6; what is left of it is
-  `.forceimport` (milestone 7) and `.dbg` (milestone 8).
+- ca69 has all of the ca65 directives the inventory under "Milestones
+  5, 6, 8 and 9" assigns to milestones 5 and 6; what is left of it is
+  `.forceimport` (milestone 8) and `.dbg` (milestone 9).
 - `tests/ca65/` holds sixteen sources compared with ca65, each one
-  module. Milestone 7's libraries are about linking several, so its
+  module. Milestone 8's libraries are about linking several, so its
   tests are more like those in `tests/link/` (the Mk2 ROM's modules
   there are the acceptance test: see the milestone table).
-- "Libraries (milestone 7)" has the decisions so far; the library
+- "Libraries (milestone 8)" has the decisions so far; the library
   format is to be specified in `docs/LIBRARY.md`, as the object format
   is in `docs/OBJECT.md`.
+
+**Milestone 7 (`tr69`).** Designed 2026-11-18, ahead of the
+libraries and the linker features, which became milestones 8 and 9
+(see "Translating legacy sources (milestone 7)"). A first cut
+at its tasks, to be settled when it is planned: the translation
+library and `tr69` (lines, fields and comments, expressions, the
+directives); `ORG` blocks as segments and the linker configuration
+(`--ld-config`), and forward references; `ca69 --dialect`, with
+positions from the original source; the acceptance checks
+(`ExBasROM.asm` against as9, `msbasic.s` against `msbasic.bin`, the
+Mk2 running the real BASIC).
 
 **Next: plan milestone 7 (split it into tasks).**
 
 ## Open questions
 
-None at present. (The label-file formats and `--bin-include-dir` were
-settled in review of #32: see "Milestone 4 outputs".)
+None at present. (Parentheses in the `as9` dialect were settled when
+milestone 7 was designed: see "Translating legacy sources (milestone
+7)". The label-file formats and `--bin-include-dir` were settled in
+review of #32: see "Milestone 4 outputs".)

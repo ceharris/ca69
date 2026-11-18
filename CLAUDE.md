@@ -202,6 +202,27 @@ tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
   `motorola-6809-hitachi-6309-programming-reference.pdf`. These are the
   authority when ca69 and lwasm disagree on an encoding. If the directory is
   missing, ask the user rather than assuming the documents are unavailable.
+- `reference/` also holds sources and manuals for translating legacy
+  sources (milestone 7, `tr69`): `ExBasROM.asm` (6809 Extended BASIC
+  for as9, which the Mk2's `msbasic.s` was hand-ported from; CRLF
+  lines, Windows-1252 characters in comments) and `TSC-Flex9.pdf`
+  (TSC's FLEX assembler, a later dialect).
+- as9, the Motorola 6809 freeware assembler (Albert van der Horst's
+  Linux port, from `home.hccnet.nl/a.w.m.van.der.horst/m6809.html`;
+  the zip is kept in the directory), may be present at `../as9`. It is
+  the reference for the `as9` dialect, which `docs/PLAN.md` describes
+  as checked. Its manual is the 68HC11 `as11v2.pdf` on that page, which
+  documents a later version with features this as9 lacks: the source
+  (`eval.c`, `pseudo.c`, `do9.c`) settles what it does. It is 2004-era
+  C; build it with `cc -g -std=gnu89
+  -Wno-error=implicit-function-declaration -Wno-error=implicit-int
+  -Wno-error=int-conversion -Wno-error=incompatible-pointer-types
+  -Wno-error=return-type as9.c -o as9` (it warns a lot, harmlessly).
+  Run `as9 x.asm -l s19 now` for a listing (`x.lst`) and S-records
+  (`x.s19`); its `bin` output puts all bytes end to end whatever their
+  addresses, so compare images made from the S-records. Like lwtools,
+  it is a developer tool: the build and the regular tests must not
+  depend on it.
 - lwtools 4.23 (`lwasm`/`lwlink`) may be present at `../lwtools-4.23`. Use it
   only as a reference and to regenerate golden test files; the build and the
   regular test suite must not depend on it.
