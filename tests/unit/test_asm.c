@@ -1719,6 +1719,108 @@ static void test_macros(void)
     CHECK_ASM(".macro m p\n.byte p\n.endmacro\nm 1}", "error: '}' without '{'");
 }
 
+static void test_repeat(void)
+{
+    CHECK_ASM(".repeat 3\nnop\n.endrepeat\nclra", "12 12 12 4f");
+    CHECK_ASM(".REPEAT 2, i\nlda i,x\n.ENDREP", "a6 84 a6 01");
+    CHECK_ASM(".repeat 2, i\n.repeat 2, j\n.byte i*16+j\n.endrep\n.endrep", "00 01 10 11");
+    CHECK_ASM(".repeat 0\nnop\n.endrep\n.repeat 2\n.endrep\nclra", "4f");
+    CHECK_ASM("n = 2\n.repeat n, k\n.byte k\n.endrep", "00 01");
+    /* Only identifiers are replaced, so labels can't be named like the counter. */
+    CHECK_ASM(".repeat 2, s\n.byte .strlen(\"s\")\n.endrep", "01 01");
+    CHECK_ASM(".repeat 1, k\nk: nop\n.endrep", "error: expected instruction, found integer 0");
+    CHECK_ASM(".repeat 1, i\n.repeat 1, i\n.endrep\n.endrep",
+              "error: expected the name of the counter, found integer 0");
+    /* `.endrepeat` after something on its line ends that line. */
+    CHECK_ASM(".repeat 2\nnop .endrep\nclra", "12 12 4f");
+    /* In a macro, with a parameter as the count. */
+    CHECK_ASM(".macro m n\n.repeat n\nnop\n.endrep\n.endmacro\nm 2\nm 0", "12 12");
+    /* `.exitmacro` ends the repeats in the macro too (decided; ca65 finishes them). */
+    CHECK_ASM(".macro m\n.repeat 3, q\n.if q = 1\n.exitmacro\n.endif\n.byte $50+q\n.endrep\n"
+              ".byte $5f\n.endmacro\nm\n.byte $aa",
+              "50 aa");
+    CHECK_ASM(".repeat 2\n.exitmacro\n.endrep", "error: '.exitmacro' outside of a macro");
+    CHECK_INT_EQ(errors, 2);
+    /* Conditionals end in the pass they start in. */
+    CHECK_ASM(".repeat 2, k\n.if k = 0\n.byte 1\n.else\n.byte 2\n.endif\n.endrep", "01 02");
+    CHECK_ASM(".repeat 1\n.if 1\n.endrep", "error: '.if' has no '.endif' in this '.repeat'");
+    CHECK_ASM(".if 1\n.repeat 1\n.endif\n.endrep\n.endif",
+              "error: '.endif' without '.if' in this '.repeat'");
+    /* Errors in a pass get a note at the `.repeat`, saying which pass. */
+    CHECK_ASM("nop\n.repeat 2, k\n.byte 255+k\n.endrep", "error: value 256 doesn't fit in 8 bits");
+    CHECK_INT_EQ(first_error_pos.line, 3);
+    CHECK_INT_EQ(last_note_pos.line, 2);
+    /* A repeat in a branch that isn't assembled isn't. */
+    CHECK_ASM(".if 0\n.repeat 2\nnop\n.endrep\n.endif\nclra", "4f");
+
+    CHECK_ASM(".repeat n\nnop\n.endrep\nn = 1", "error: the count must be a constant known at this point");
+    CHECK_INT_EQ(errors, 1); /* and the body isn't assembled */
+    CHECK_ASM(".repeat -1\n.endrep", "error: the count must be at least 0, not -1");
+    CHECK_ASM(".repeat 1, 2\n.endrep", "error: expected the name of the counter, found integer 2");
+    CHECK_ASM(".repeat 1 2\n.endrep", "error: expected ',' or end of line, found integer 2");
+    CHECK_ASM(".repeat 1\n.endrep 2", "error: expected end of line, found integer 2");
+    CHECK_ASM("nop\n.repeat 1\nnop", "error: '.repeat' has no '.endrepeat'");
+    CHECK_INT_EQ(first_error_pos.line, 2);
+    CHECK_ASM(".endrepeat", "error: '.endrepeat' without '.repeat'");
+}
+
+static void test_define(void)
+{
+    CHECK_ASM(".define ONE 1\n.define LIST 1, 2\n.byte ONE, LIST", "01 01 02");
+    CHECK_ASM(".define EMPTY\n.byte 3 EMPTY", "03");
+    /* A call's arguments aren't in parentheses (ca65's manual says so). */
+    CHECK_ASM(".define TWICE(v) (v*2)\n.byte TWICE 3, TWICE(3)+1, TWICE {3}+1", "06 05 07");
+    CHECK_ASM(".define SUM(p, q) p+q\n.byte SUM 1, 2\n.byte SUM {1, 2}, 3", "03 01 05");
+    /* In operands: the last argument ends at a comma. */
+    CHECK_ASM(".define OFF(v) v+1\nlda OFF 2,x\nlda [OFF 2,y]", "a6 03 a6 b8 03");
+    CHECK_ASM(".define IMM #\nlda IMM 5", "86 05");
+    /* Anywhere: a statement, a label, a directive's name. */
+    CHECK_ASM(".define EQU =\nv EQU 4\nlda #v", "86 04");
+    CHECK_ASM(".define LBL here\nLBL: bra here", "20 fe");
+    CHECK_ASM(".define ZERO clra\nZERO\nl: ZERO", "4f 4f");
+    CHECK_ASM(".define IFX .if 1\nIFX\nnop\n.endif", "12");
+    /* Names are case-sensitive; a body keeps replacements as they were. */
+    CHECK_ASM(".define ONE 1\n.define one 2\n.byte ONE, one", "01 02");
+    CHECK_ASM(".define ONE 1\n.macro m\n.byte ONE\n.endmacro\n.undefine ONE\n.define ONE 2\n"
+              "m\n.byte ONE",
+              "01 02");
+    CHECK_ASM(".define A B\n.define B 5\n.byte A", "05");
+    CHECK_ASM(".define ONE 1\n.define TWO ONE+ONE\n.undef ONE\n.byte TWO", "02");
+    /* With a `.repeat`'s counter, and in one. */
+    CHECK_ASM(".define SQ(v) v*v\n.repeat 3, k\n.byte SQ k\n.endrep", "00 01 04");
+    CHECK_ASM(".define N 2\n.repeat N\nnop\n.endrep", "12 12");
+
+    /* Even in a line that isn't assembled, as in ca65. */
+    CHECK_ASM(".define F(p) p\n.if 0\nF\n.endif", "error: argument 1 of 'F' is empty");
+    CHECK_ASM(".define F(p, q) p+q\n.byte F 1", "error: 'F' takes 2 arguments, separated by commas");
+    CHECK_INT_EQ(errors, 1);
+    CHECK_ASM(".define F(p) p\n.byte F {1", "error: missing '}' in argument 1 of 'F'");
+    CHECK_ASM(".define F(p) p\n.byte F {}", "error: argument 1 of 'F' is empty");
+    CHECK_ASM(".define SELF SELF+1", "error: 'SELF' can't be used in its own definition");
+    CHECK_ASM(".define SP (9)", "error: expected a parameter name or ')', found integer 9");
+    CHECK_ASM(".define F(p, p) p", "error: 'p' is given twice");
+    CHECK_ASM(".define 1", "error: expected the name of the define, found integer 1");
+    CHECK_ASM(".define lda 1", "error: 'lda' is an instruction, so it can't be a macro name");
+    CHECK_ASM(".macro m\n.endmacro\n.define m 1", "error: macro 'm' is already defined");
+    CHECK_ASM(".define m 1\n.define m 2", "error: macro 'm' is already defined");
+    CHECK_ASM(".undefine nope", "error: 'nope' wasn't defined with '.define'");
+    CHECK_ASM(".undefine 1", "error: expected the name of a define, found integer 1");
+    /* An error in a replacement's tokens is at the `.define`'s line. */
+    CHECK_ASM(".define BIG 300\nnop\nlda #BIG", "error: value 300 doesn't fit in 8 bits");
+    CHECK_INT_EQ(first_error_pos.line, 1);
+}
+
+static void test_macro_names(void)
+{
+    CHECK_ASM(".macro m\n.endmacro\n.byte .definedmacro(m), .definedmacro(n)", "01 00");
+    CHECK_ASM(".define D 1\n.byte .definedmacro(D)", "error: expected the name of a macro, found integer 1");
+    CHECK_ASM(".macro m\nnop\n.endmacro\nm\n.delmacro m\n.byte .definedmacro(m)", "12 00");
+    CHECK_ASM(".macro m\nnop\n.endmacro\n.delmac m\n.macro m\nclra\n.endmacro\nm", "4f");
+    CHECK_ASM(".delmacro nope", "error: there is no macro 'nope'");
+    CHECK_ASM(".macro m\n.delmacro m\n.endmacro\nm",
+              "error: 'm' can't be deleted while it is being expanded");
+}
+
 /*
  * Assemble `text` for a listing (listing expansions if `expansions`) and
  * describe the lines recorded: "line[+...]=text@addr" for each, then
@@ -2196,6 +2298,13 @@ static void test_listing_lines(void)
     s = listed_lines("\t.list off\n\tnop\n\t.list on\n\tnop\n", false);
     CHECK_STR_EQ(s, "1=\t.list off@0 2=\tnop@0(off) 3=\t.list on@1 4=\tnop@1 | 1 3");
     free(s);
+    /* A `.repeat`'s bytes are listed on its line, as a macro call's. */
+    s = listed_lines(".repeat 2\n\tnop\n.endrep\n\tclra\n", false);
+    CHECK_STR_EQ(s, "1=.repeat 2@0 2=\tnop@0 3=.endrep@0 4=\tclra@2 | 0 0 3");
+    free(s);
+    s = listed_lines(".repeat 2\n\tnop\n.endrep\n\tclra\n", true);
+    CHECK_STR_EQ(s, "1=.repeat 2@0 2=\tnop@0 3=.endrep@0 2+=\tnop@0 2+=\tnop@1 4=\tclra@2 | 3 4 5");
+    free(s);
     /* ... and in a macro body, the call's line (as in ca65). */
     s = listed_lines(".macro m\n.list on\n.endmacro\n.list off\n\tm\n", false);
     CHECK_STR_EQ(s, "1=.macro m@0 2=.list on@0 3=.endmacro@0 4=.list off@0 5=\tm@0 |");
@@ -2246,6 +2355,9 @@ int main(void)
     RUN_TEST(test_assert);
     RUN_TEST(test_defines);
     RUN_TEST(test_macros);
+    RUN_TEST(test_repeat);
+    RUN_TEST(test_define);
+    RUN_TEST(test_macro_names);
     RUN_TEST(test_listing_lines);
     RUN_TEST(test_scopes);
     RUN_TEST(test_sizeof);
