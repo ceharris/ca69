@@ -1840,7 +1840,7 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 2 | Relocatable segments, `.segment`, `.import`/`.export`; object format, `od69`, minimal `ld69` (config parsing, raw binary output) | Two modules assemble, link, and produce a correct image (**done**) |
 | 3 | Core ca65 features: segment attributes and direct segments, `.importdp`/`.exportdp`/`.globaldp`/`.global`, `.org`, data directives, `.include`/`.incbin`, `.setcpu`, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, `.setdp`, `.assert`; `bss` segments in `ld69` | Real programs build (**done**) |
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator (**done**) |
-| 5 | Scopes and data structures: `.proc`/`.scope` and qualified names, `.struct`/`.union`/`.enum`/`.tag`/`.sizeof`, `.set`, `.referenced`, segment and CPU shortcuts; tests compared with ca65 | Each feature gives the symbol values and bytes ca65 2.19 gives |
+| 5 | Scopes and data structures: `.proc`/`.scope` and qualified names, `.struct`/`.union`/`.enum`/`.tag`/`.sizeof`, `.set`, `.referenced`, segment and CPU shortcuts; tests compared with ca65 | Each feature gives the symbol values and bytes ca65 2.19 gives (**done**) |
 | 6 | Text and tokens: `.repeat`, `.define`, token and string functions, `.match`, `.charmap`, and the small directives (`.fatal`, `.end`, `.time`, ...) | Likewise |
 | 7 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects |
 | 8 | Linker features and debug information: `SYMBOLS` and `ld69 -D`, a start address (`-S`), `run`/`offset`/`align_load`/segment `fillval`, `--dbgfile` with line tables, other label-file formats (VICE's) | Each as ld65 2.19, where ld65 has it |
@@ -1849,7 +1849,7 @@ Decisions for milestones 5 to 8 are under "Milestones 5 to 8".
 
 ## Current status
 
-*Updated 2026-11-18 (milestone 5, task 3 merged in #44). Update this section whenever a PR merges.*
+*Updated 2026-11-18 (milestone 5, task 4 merged in #45; milestone 5 done). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -1987,15 +1987,15 @@ Notes for resuming:
 - `test_encoding` compares ca69 with the golden files in
   `CA69_ENCODING_FILES`; add each new golden file there.
 
-**Milestone 5 — planned.** Planned in #41 as these tasks (decisions
-under "Milestones 5 to 8"):
+**Milestone 5 — done.** Planned in #41 as these tasks (decisions
+under "Milestones 5 to 8"); all merged (#42, #43, #44, #45):
 
 | Task | Work | Status |
 |---|---|---|
 | 1 | Tests compared with ca65: CPU-independent sources (data directives and symbols only) in `tests/ca65/`, the bytes ca65 and ld65 make from each committed beside it, a generator (`tools/ca65ref.py`, needing cc65, like `tools/golden.py`), and a ctest that assembles and links each with ca69 and ld69 and compares. Seeded with what ca69 has now. | merged (#42) |
 | 2 | Scopes: `.scope`/`.endscope`, `.proc`/`.endproc` (a label at its start, and a new scope for cheap locals, as ca65), lookup through enclosing scopes, `a::b` and `::name`, `.export`/`.import` inside a scope (by the plain name, as ca65), `.sizeof` of a scope or `.proc` (its size in bytes); scoped names in listings, `-g` labels and the label file (qualified, `pr::inner=0x8005`). | merged (#43) |
 | 3 | Data structures: `.struct`/`.union` (nested, anonymous), `.enum` (named or not), `.tag` (reserves the size, uninitialized), `.sizeof` of a structure, member or tagged label. | merged (#44) |
-| 4 | Symbols and shortcuts: `.set` (`name .set value`, redefinable), `.referenced`/`.ifref`/`.ifnref`, `.code`/`.rodata`/`.data`/`.bss`, `.pushseg`/`.popseg`, `.pushcpu`/`.popcpu`. Milestone 5 done. | next |
+| 4 | Symbols and shortcuts: `.set` (`name .set value`, redefinable), `.referenced`/`.ifref`/`.ifnref`, `.code`/`.rodata`/`.data`/`.bss`, `.pushseg`/`.popseg`, `.pushcpu`/`.popcpu`. Milestone 5 done. | merged (#45) |
 
 Task 1 comes first so the others add their comparisons as they go;
 tasks 2 to 4 depend only on it, except that 3 uses 2's scopes for its
@@ -2011,32 +2011,38 @@ about 370 of them the new `structs.c`. Its decisions, and its two
 differences from ca65 (accepted in review of #44), are under
 "Structures as built".
 
-What tasks 1 to 3 leave for task 4:
+Task 4 came to about 320 lines of non-test source (estimate 300), and
+added `.referto`/`.refto`, which the inventory had missed (the user's
+decision). Its decisions, and its two differences from ca65 (accepted
+in review of #45), are under "Symbols and shortcuts as built".
 
-- `tests/ca65/` holds nine sources compared with ca65 (with
-  `structs.s`); add one for task 4's directives and run
-  `tools/ca65ref.py update tests/ca65`. Its README gives the rules.
-- Definitions go through `symtab_define` (`define` in `symtab.c`), which
-  reports a second definition as "already defined"; `.set` needs a
-  symbol that can be given a new value, each use taking the value at
-  that point, as in ca65. `name = expr` is `assign` in `asm.c`, and
-  `asm_set_equate` gives a symbol its value or expression. A statement
-  starting with a name is parsed in `statement` (`asm.c`).
-- References are recorded by `note_ref` in `symtab.c` (`Symbol.ref_pos`,
-  the first one), which `.referenced`/`.ifref`/`.ifnref` can build on;
-  check against ca65 what counts as a reference (a use before the
-  `.ifref`, after it, or in a skipped line).
-- Segments are switched by `asm_switch_segment` (`asm.c`; `.segment` is
-  `dir_segment` in `directive.c`); the CPU by `dir_setcpu`, which
-  changes `Asm.opt.cpu`. Conditional directives are in `cond.c`, which
-  `.ifref`/`.ifnref` join.
-- The cc65 source (Git 16258d812) is at `../../6502/cc65`;
-  `src/ca65/pseudo.c` has the segment shortcuts, `.pushseg` and
-  `.pushcpu` (`DoPushSeg`, `DoPushCPU`), `symentry.c`/`symbol.c` the
-  symbol flags behind `.set` and `.referenced`.
+What milestone 5 leaves for milestone 6:
 
-**Next: milestone 5, task 4** (symbols and shortcuts; milestone 5 done
-after it).
+- `tests/ca65/` holds eleven sources compared with ca65; milestone 6's
+  features (text and tokens) don't depend on the CPU either, so each
+  task adds sources there (`tools/ca65ref.py update tests/ca65`; the
+  rules are in its README).
+- Lines are read as tokens from a stack of input sources (`input.c`):
+  files, and macro expansions, which replay a macro's stored tokens
+  (`macro.c`, `macro_call`). `.repeat` can be another kind of
+  expansion, replaying its body's tokens with the counter's value, and
+  `.define` a replacement of one identifier's token by its stored
+  tokens as they are read. The token reader (`tokreader.c`) gives the
+  parser lookahead over that stream; token functions (`.concat`,
+  `.left`, `.ident`, ...) work on tokens there, before the parser.
+- The scanner (`scanner.c`) makes the tokens, including character
+  constants (`TOK_CHAR`); strings go into data through `emit_string`
+  (`directive.c`), which `.charmap` will translate, along with
+  character constants.
+- Expression functions are parsed in `exprparse.c` (`parse_function`),
+  where `.strat`, `.tcount`, `.match` and the like join `.strlen`.
+- Notes already checked with ca65 for milestone 6 are under "Scopes,
+  structures and the rest of milestone 5" ("And for milestone 6"); the
+  directive inventory under "Milestones 5 to 8" lists its directives.
+
+**Next: plan milestone 6** (text and tokens): split it into tasks, as
+#41 did for milestone 5, checking each feature with ca65 2.19 and its
+source, and asking the user where ca65 and the plan disagree.
 
 ## Open questions
 
