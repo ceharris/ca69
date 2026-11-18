@@ -2009,7 +2009,7 @@ Decisions for milestones 5 to 8 are under "Milestones 5 to 8".
 
 ## Current status
 
-*Updated 2026-11-18 (milestone 6 planned). Update this section whenever a PR merges.*
+*Updated 2026-11-18 (milestone 6 planned in #46). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -2200,8 +2200,8 @@ What milestone 5 leaves for milestone 6:
   6's directives, and "Text and tokens (milestone 6)" has its
   decisions.
 
-**Milestone 6 — planned** (decisions under "Text and tokens
-(milestone 6)"), as these tasks:
+**Milestone 6 — in progress.** Planned in #46 as these tasks
+(decisions under "Text and tokens (milestone 6)"):
 
 | Task | Work | Status |
 |---|---|---|
