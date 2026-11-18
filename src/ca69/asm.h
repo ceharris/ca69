@@ -319,6 +319,27 @@ typedef struct AsmOpenScope {
     uint32_t start; /* a hidden label at its start */
 } AsmOpenScope;
 
+/* What a structure frame (structs.h) is. */
+typedef enum AsmFrameKind {
+    FRAME_STRUCT,
+    FRAME_UNION,
+    FRAME_ENUM
+} AsmFrameKind;
+
+/* A `.struct`, `.union` or `.enum` not ended yet (structs.h). */
+typedef struct AsmFrame {
+    AsmFrameKind kind;
+    StrId name;      /* 0 if anonymous; a named one opened a scope */
+    SrcPos pos;      /* of its directive */
+    int64_t offset;  /* a structure or union: the next member's offset */
+    int64_t size;    /* a structure or union: its size so far */
+    uint32_t member; /* inside a structure or union: the member it is
+                        (`m .struct`), or 0 */
+    Expr *base;      /* an enum: the value last given with `=` (NULL for
+                        none: 0); owned */
+    int32_t count;   /* an enum: the members since then */
+} AsmFrame;
+
 typedef struct Asm {
     AsmOptions opt;
     StrPool pool;
@@ -339,6 +360,7 @@ typedef struct Asm {
     size_t stmt_frag;   /* where it starts: fragment and */
     size_t stmt_offset; /* offset into the segment's code */
     uint32_t stmt_sym;  /* hidden label for '*' in it, or 0 */
+    uint32_t stmt_label; /* the label the statement defines, or 0 */
     SrcPos dir_pos;     /* the directive being assembled (directive.c) */
 
     InputStack input; /* while assembling: the files being read */
@@ -357,6 +379,11 @@ typedef struct Asm {
     AsmOpenScope *open_scopes; /* .proc and .scope not closed yet, innermost last */
     size_t nopen_scopes;
     size_t open_scopes_cap;
+    AsmFrame *frames; /* .struct, .union and .enum not ended yet, innermost
+                         last; while there are any, lines are read as
+                         their members (structs.h) */
+    size_t nframes;
+    size_t frames_cap;
     AsmCond *conds;   /* open conditionals, innermost last */
     size_t nconds;
     size_t conds_cap;
@@ -418,6 +445,13 @@ void asm_open_scope(Asm *a, StrId name, bool proc, const SrcPos *pos);
 bool asm_close_scope(Asm *a, bool proc, const SrcPos *pos);
 
 /*
+ * Give the constant `s` the value of `e` (owned): a constant if it can
+ * be evaluated now, and otherwise the expression, evaluated when its
+ * value is needed.
+ */
+void asm_set_equate(Asm *a, Symbol *s, Expr *e);
+
+/*
  * `.org addr`: assemble the code that follows for the addresses from
  * `addr` on (an absolute region of the current segment).
  */
@@ -472,6 +506,9 @@ void asm_advance(Asm *a);
 
 /* Report "expected X, found Y" at the current token. */
 void asm_expected(Asm *a, const char *what);
+
+/* Whether the current token ends the statement. */
+bool asm_at_end(Asm *a);
 
 /*
  * Parse an expression; references to '*' become the statement's address

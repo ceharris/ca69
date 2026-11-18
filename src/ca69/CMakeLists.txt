@@ -10,6 +10,7 @@ add_library(ca69asm STATIC
     macro.c
     objout.c
     scanner.c
+    structs.c
     symtab.c
     tokreader.c)
 target_link_libraries(ca69asm PUBLIC ca69common PRIVATE ca69_warnings)

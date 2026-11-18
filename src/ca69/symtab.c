@@ -140,11 +140,18 @@ static uint32_t child_scope(const SymTab *t, uint32_t parent, StrId name)
     return i ? i - 1 : 0;
 }
 
+/* Append the first `n` parts of `path` to `sb`, as written (`a::b`). */
+static void append_path(const SymTab *t, const SymPath *path, size_t n, StrBuf *sb)
+{
+    for (size_t j = 0; j < n; j++)
+        sb_printf(sb, "%s%s", j || path->rooted ? "::" : "",
+                  strpool_str(t->pool, path->parts[j]));
+}
+
 /*
- * The scope holding the symbol `path` names: its scope names (all but the
- * last part), the first looked for from the current scope outwards unless
- * the path is rooted. False if there is no such scope, after reporting an
- * error if `pos` isn't NULL.
+ * The scope named by the first `nscopes` parts of `path`, the first looked
+ * for from the current scope outwards unless the path is rooted. False if
+ * there is no such scope, after reporting an error if `pos` isn't NULL.
  */
 static bool path_scope(SymTab *t, const SymPath *path, size_t nscopes, const SrcPos *pos,
                        uint32_t *scope)
@@ -163,9 +170,7 @@ static bool path_scope(SymTab *t, const SymPath *path, size_t nscopes, const Src
             if (pos) {
                 StrBuf sb;
                 sb_init(&sb);
-                for (size_t j = 0; j <= i; j++)
-                    sb_printf(&sb, "%s%s", j || path->rooted ? "::" : "",
-                              strpool_str(t->pool, path->parts[j]));
+                append_path(t, path, i + 1, &sb);
                 diag_error(pos, "there is no scope '%s'", sb_cstr(&sb));
                 sb_free(&sb);
             }
@@ -219,6 +224,11 @@ uint32_t symtab_find_path(SymTab *t, const SymPath *path, const SrcPos *pos)
 Symbol *symtab_get(SymTab *t, uint32_t handle)
 {
     return &t->syms[handle - 1];
+}
+
+uint32_t symtab_handle(const SymTab *t, const Symbol *s)
+{
+    return (uint32_t)(s - t->syms) + 1;
 }
 
 const char *symtab_name(const SymTab *t, uint32_t handle)
@@ -310,7 +320,7 @@ Symbol *symtab_define_path(SymTab *t, const SymPath *path, SymKind kind, const S
     return define(t, symbol_in(t, scope, path->parts[path->nparts - 1]), kind, pos);
 }
 
-uint32_t symtab_open_scope(SymTab *t, StrId name, bool proc, const SrcPos *pos)
+uint32_t symtab_open_scope(SymTab *t, StrId name, SymScopeKind kind, const SrcPos *pos)
 {
     uint32_t parent = t->cur_scope;
     if (name != 0) {
@@ -328,7 +338,7 @@ uint32_t symtab_open_scope(SymTab *t, StrId name, bool proc, const SrcPos *pos)
     memset(sc, 0, sizeof *sc);
     sc->name = name;
     sc->parent = parent;
-    sc->proc = proc;
+    sc->kind = kind;
     sc->pos = *pos;
     if (name != 0) {
         grow_map(&t->scope_by_name, &t->nscope_by_name, name);
@@ -353,23 +363,81 @@ void symtab_close_scope(SymTab *t, Expr *size)
     s->expr = size;
     sc->closed = true;
     t->cur_scope = sc->parent;
-    t->cheap++; /* a new scope for cheap locals, as in ca65 */
+    /*
+     * A new scope for cheap locals, as in ca65, where closing a scope
+     * defines a symbol for its size; an enum has none.
+     */
+    if (sc->kind != SCOPE_ENUM)
+        t->cheap++;
 }
 
-uint32_t symtab_scope_size(SymTab *t, const SymPath *path, const SrcPos *pos)
+bool symtab_find_scope(SymTab *t, const SymPath *path, const SrcPos *pos, uint32_t *scope)
 {
-    uint32_t scope;
-    if (!path_scope(t, path, path->nparts, NULL, &scope)) {
-        StrBuf sb;
-        sb_init(&sb);
-        for (size_t j = 0; j < path->nparts; j++)
-            sb_printf(&sb, "%s%s", j || path->rooted ? "::" : "",
-                      strpool_str(t->pool, path->parts[j]));
-        diag_error(pos, "there is no scope '%s' to take the size of", sb_cstr(&sb));
-        sb_free(&sb);
+    return path_scope(t, path, path->nparts, pos, scope);
+}
+
+uint32_t symtab_add_size(SymTab *t, uint32_t handle)
+{
+    StrId name = symtab_get(t, handle)->name;
+    SrcPos pos = symtab_get(t, handle)->def_pos;
+    uint32_t size = new_symbol(t, name);
+    Symbol *s = symtab_get(t, size);
+    s->kind = SYM_EQUATE;
+    s->def_pos = pos;
+    s->hidden = true;
+    symtab_get(t, handle)->size_sym = size;
+    return size;
+}
+
+/*
+ * The size of the symbol `h` (0 for none), written `written` at `pos`;
+ * 0 after reporting an error if it has none.
+ */
+static uint32_t symbol_size(SymTab *t, uint32_t h, const char *written, const SrcPos *pos)
+{
+    const Symbol *s = h ? symtab_get(t, resolve(t, h)) : NULL;
+    if (!s) {
+        diag_error(pos, "there is no symbol or scope '%s' to take the size of", written);
         return 0;
     }
-    return t->scopes[scope].size;
+    if (s->kind == SYM_UNDEFINED) {
+        diag_error(pos, "'%s' isn't defined at this point, so its size isn't known", written);
+        return 0;
+    }
+    if (s->size_sym)
+        return s->size_sym;
+    if (s->kind == SYM_LABEL)
+        diag_error(pos, "the size of '%s' isn't known until the end of its line", written);
+    else
+        diag_error(pos, "'%s' has no size: only labels, structure members and scopes have one",
+                   written);
+    return 0;
+}
+
+uint32_t symtab_size_of(SymTab *t, const SymPath *path, const SrcPos *pos)
+{
+    StrBuf sb;
+    sb_init(&sb);
+    append_path(t, path, path->nparts, &sb);
+    const char *written = strpool_str(t->pool, strpool_intern(t->pool, sb_cstr(&sb)));
+    sb_free(&sb);
+
+    uint32_t scope;
+    if (path_scope(t, path, path->nparts, NULL, &scope)) {
+        if (t->scopes[scope].kind == SCOPE_ENUM) {
+            diag_error(pos, "'%s' is an enum, which has no size", written);
+            return 0;
+        }
+        return t->scopes[scope].size;
+    }
+    if (path->nparts > 1 && !path_scope(t, path, path->nparts - 1, pos, &scope))
+        return 0;
+    return symbol_size(t, symtab_find_path(t, path, pos), written, pos);
+}
+
+uint32_t symtab_local_size_of(SymTab *t, StrId name, const SrcPos *pos)
+{
+    return symbol_size(t, symtab_find_local(t, name), strpool_str(t->pool, name), pos);
 }
 
 /* The cheap local `name` in the current scope, created if need be; 0 if no scope. */
