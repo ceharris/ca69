@@ -2040,7 +2040,7 @@ Decisions for milestones 5 to 8 are under "Milestones 5 to 8".
 
 ## Current status
 
-*Updated 2026-11-18 (milestone 6 planned in #46). Update this section whenever a PR merges.*
+*Updated 2026-11-18 (milestone 6, task 1 merged in #47). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -2236,8 +2236,8 @@ What milestone 5 leaves for milestone 6:
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | Expansions: `.repeat`/`.endrepeat` (a counter, nesting, listed on the `.repeat` line), `.exitmacro` inside it; `.define`/`.undefine` (a layer between the input stack and the token reader, so defines are replaced everywhere, bodies included); `.definedmacro`, `.delmacro`. | next |
-| 2 | Token and string functions: `.concat`, `.left`, `.mid`, `.right`, `.string`, `.ident`, `.sprintf` (run in `asm_advance`, with constant expressions); `.strat`, `.tcount`, `.match`, `.xmatch`, `.ismnemonic`. | |
+| 1 | Expansions: `.repeat`/`.endrepeat` (a counter, nesting, listed on the `.repeat` line), `.exitmacro` inside it; `.define`/`.undefine` (a layer between the input stack and the token reader, so defines are replaced everywhere, bodies included); `.definedmacro`, `.delmacro`. | merged (#47) |
+| 2 | Token and string functions: `.concat`, `.left`, `.mid`, `.right`, `.string`, `.ident`, `.sprintf` (run in `asm_advance`, with constant expressions); `.strat`, `.tcount`, `.match`, `.xmatch`, `.ismnemonic`. | next |
 | 3 | Characters and how text is read: `.charmap`, `.pushcharmap`/`.popcharmap`, `.literal`, translation of strings and character constants; `.linecont`, `.localchar`, `.case` and `-i`; the text features (`string_escapes`, `c_comments`, ...). | |
 | 4 | Small directives: `.fatal`, `.end`, `.time`, `.version`, `.addrsize`, `.debuginfo`, `.pagelength` and `--pagelength`. Milestone 6 done. | |
 
@@ -2246,9 +2246,10 @@ tests for the 6809 sides (`.ismnemonic(ldq)` on each CPU, defines in
 operands, `.addrsize` of direct symbols). Task 2 needs task 1, since its
 results go back into the input as expansions and its tests use defines.
 Tasks 3 and 4 depend on nothing else in the milestone. Estimates are
-about 500, 450, 400 and 200 lines of non-test source.
+about 500, 450, 400 and 200 lines of non-test source. Task 1 came to
+about 720, of which `define.c` is about 330.
 
-**Next: milestone 6, task 1.**
+**Next: milestone 6, task 2.**
 
 ## Open questions
 
