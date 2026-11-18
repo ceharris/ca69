@@ -2161,7 +2161,7 @@ Decisions for milestones 5 to 8 are under "Milestones 5 to 8".
 
 ## Current status
 
-*Updated 2026-11-18 (milestone 6, task 3 merged in #49). Update this section whenever a PR merges.*
+*Updated 2026-11-18 (milestone 6, task 4 merged in #50; milestone 6 done). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -2352,15 +2352,16 @@ What milestone 5 leaves for milestone 6:
   6's directives, and "Text and tokens (milestone 6)" has its
   decisions.
 
-**Milestone 6 — in progress.** Planned in #46 as these tasks
-(decisions under "Text and tokens (milestone 6)"):
+**Milestone 6 — done.** Planned in #46 as these tasks (decisions
+under "Text and tokens (milestone 6)"); all merged (#47, #48, #49,
+#50):
 
 | Task | Work | Status |
 |---|---|---|
 | 1 | Expansions: `.repeat`/`.endrepeat` (a counter, nesting, listed on the `.repeat` line), `.exitmacro` inside it; `.define`/`.undefine` (a layer between the input stack and the token reader, so defines are replaced everywhere, bodies included); `.definedmacro`, `.delmacro`. | merged (#47) |
 | 2 | Token and string functions: `.concat`, `.left`, `.mid`, `.right`, `.string`, `.ident`, `.sprintf` (run in `asm_advance`, with constant expressions); `.strat`, `.tcount`, `.match`, `.xmatch`, `.ismnemonic`. | merged (#48) |
 | 3 | Characters and how text is read: `.charmap`, `.pushcharmap`/`.popcharmap`, `.literal`, translation of strings and character constants; `.linecont`, `.localchar`, `.case` and `-i`; the text features (`string_escapes`, `c_comments`, ...). | merged (#49) |
-| 4 | Small directives: `.fatal`, `.end`, `.time`, `.version`, `.addrsize`, `.debuginfo`, `.pagelength` and `--pagelength`. Milestone 6 done. | |
+| 4 | Small directives: `.fatal`, `.end`, `.time`, `.version`, `.addrsize`, `.debuginfo`, `.pagelength` and `--pagelength`. Milestone 6 done. | merged (#50) |
 
 Each task adds sources compared with ca65 to `tests/ca65/`, plus unit
 tests for the 6809 sides (`.ismnemonic(ldq)` on each CPU, defines in
@@ -2372,9 +2373,24 @@ about 720, of which `define.c` is about 330. Task 2 came to about 865,
 of which `tokfunc.c` is about 480 (largely `.sprintf` and error
 handling) and the expression functions about 210. Task 3 came to about
 500, mostly the scanner's options (about 260) and the directives that
-set them.
+set them. Task 4 came to about 260 (estimate 200). Each task's
+decisions are under its "as built" heading after "Text and tokens
+(milestone 6)".
 
-**Next: milestone 6, task 4.**
+What milestone 6 leaves for milestone 7:
+
+- ca69 has all of the ca65 directives the inventory under "Milestones 5
+  to 8" assigns to milestones 5 and 6; what is left of it is
+  `.forceimport` (milestone 7) and `.dbg` (milestone 8).
+- `tests/ca65/` holds sixteen sources compared with ca65, each one
+  module. Milestone 7's libraries are about linking several, so its
+  tests are more like those in `tests/link/` (the Mk2 ROM's modules
+  there are the acceptance test: see the milestone table).
+- "Libraries (milestone 7)" has the decisions so far; the library
+  format is to be specified in `docs/LIBRARY.md`, as the object format
+  is in `docs/OBJECT.md`.
+
+**Next: plan milestone 7 (split it into tasks).**
 
 ## Open questions
 
