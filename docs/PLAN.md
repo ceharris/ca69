@@ -1422,7 +1422,9 @@ and function names:
   `.feature`, the expression functions so far.
 - Milestone 5, scopes and symbols: `.proc`/`.endproc`,
   `.scope`/`.endscope`, `a::b` and `::name`, `.sizeof`, `.set`,
-  `.referenced` (`.ref`), `.ifref`, `.ifnref`.
+  `.referenced` (`.ref`), `.ifref`, `.ifnref`, and `.referto`
+  (`.refto`), which this inventory missed (added to task 4 by the
+  user's decision).
 - Milestone 5, data structures: `.struct`/`.endstruct`,
   `.union`/`.endunion`, `.enum`/`.endenum`, `.tag`.
 - Milestone 5, segment and CPU shortcuts: `.code`, `.rodata`, `.data`,
@@ -1596,6 +1598,48 @@ In `src/ca69/structs.c`:
   so is that of a symbol that isn't a label or member. Sizes are 0 for
   a line that switches segments or calls a macro (whose lines come
   after it), as in ca65.
+
+**Symbols and shortcuts as built (milestone 5, task 4).** Checked with
+ca65 2.19 and its source (`main.c` for `.set`, `symentry.c` `SymDef`
+and `SymRef`, `condasm.c`, `pseudo.c`); `tests/ca65/variables.s` and
+`segstack.s` compare the bytes.
+
+- **`.set`**, as ca65: `name .set value`, for a plain name, a cheap
+  local or a name with scopes; the value must be a constant known on its
+  line. Each use of a variable has its value at that point, and a use
+  before the first `.set` has the first value. In ca69 each `.set` after
+  the first makes a new symbol of that name in that scope
+  (`symtab_define_var`), which lookups find from then on, so expressions
+  keep the symbol they were given; an alias to a variable (a use from a
+  scope inside) follows to the latest one. A variable can't be defined
+  with `=` or as a label, nor a symbol so defined with `.set`; it can't
+  be exported or declared global (all errors in ca65 too). Each `.set`
+  starts a cheap-local scope, as every definition does in ca65.
+- **References**, as ca65's `SF_REFERENCED`: a symbol is referenced
+  once an assembled line uses it in an expression (`.assert` included),
+  names it in `.referto`/`.refto`, or exports it (`.export`, not
+  `.global` or `.import`). `.defined`, `.ifdef`, `.sizeof` and the tests
+  themselves don't count. `.referenced(name)` (`.ref`), `.ifref` and
+  `.ifnref` look the name up as `.defined` does, without making a
+  symbol. `.referto` of a name never defined is an error at the end, as
+  in ca65. A variable stays referenced when `.set` changes it.
+- **Differences from ca65 (decided in task 4), both from task 2's
+  lookup.** A use inside a scope of a name already defined around it
+  references that symbol, so `.referenced(outer)` after `.proc pr` /
+  `lda #outer` is 1; in ca65 the use makes an undefined `pr::outer`,
+  and `::outer` isn't referenced (0). And `v .set` in a scope after a
+  use there of a `v` from around it is an error, as for any definition;
+  ca65 makes a new `pr::v`, which the earlier use then refers to.
+- **Segments**: `.code`, `.rodata`, `.data` and `.bss` are `.segment`
+  with that name and no address size, so a segment used before keeps
+  its own (`.segment "BSS": direct` then `.bss` is direct).
+  `.pushseg`/`.popseg` save and restore the current segment, at most 16
+  deep, as ca65; since `.org` is per segment, the segment comes back in
+  the region it was in. `.pushcpu`/`.popcpu` save and restore the CPU
+  `.setcpu` selected, at most 8 deep. Popping an empty stack and
+  pushing a full one are errors. Stacks not empty at the end of the
+  input get a warning, as in ca65, but at the latest push left (ca65's
+  has no position), one for each stack.
 
 And for milestone 6: `.repeat 3, i` / `.byte i` makes 0, 1, 2, listed
 on the `.repeat` line as a macro call's bytes are. `.define TWICE(v)
