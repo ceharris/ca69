@@ -13,6 +13,8 @@ typedef enum CondKind {
     COND_IFNCONST, /* .ifnconst expr */
     COND_IFBLANK,  /* .ifblank tokens */
     COND_IFNBLANK, /* .ifnblank tokens */
+    COND_IFREF,    /* .ifref name */
+    COND_IFNREF,   /* .ifnref name */
     COND_ELSEIF,
     COND_ELSE,
     COND_ENDIF
@@ -25,6 +27,7 @@ static const struct {
     { ".if", COND_IF },           { ".ifdef", COND_IFDEF },   { ".ifndef", COND_IFNDEF },
     { ".ifconst", COND_IFCONST }, { ".ifnconst", COND_IFNCONST },
     { ".ifblank", COND_IFBLANK }, { ".ifnblank", COND_IFNBLANK },
+    { ".ifref", COND_IFREF },     { ".ifnref", COND_IFNREF },
     { ".elseif", COND_ELSEIF },   { ".else", COND_ELSE },     { ".endif", COND_ENDIF },
 };
 
@@ -100,6 +103,16 @@ static bool condition(Asm *a, CondKind kind, bool *result)
         *result = kind == COND_IFDEF ? def : !def;
         break;
     }
+    case COND_IFREF:
+    case COND_IFNREF: {
+        SrcPos pos = asm_cur(a)->pos;
+        SymRefSyntax ref;
+        if (!expr_parse_name(&a->ep, &ref))
+            return false;
+        bool r = asm_referenced(a, &ref, &pos);
+        *result = kind == COND_IFREF ? r : !r;
+        break;
+    }
     case COND_IFCONST:
     case COND_IFNCONST: {
         Expr *e = asm_parse_expr(a);
@@ -143,7 +156,7 @@ bool cond_directive(Asm *a)
         return false;
     asm_advance(a);
 
-    if (kind <= COND_IFNBLANK) {
+    if (kind < COND_ELSEIF) {
         bool outer = cond_active(a);
         a->conds = xgrow(a->conds, &a->conds_cap, a->nconds + 1, sizeof *a->conds);
         AsmCond *c = &a->conds[a->nconds++];

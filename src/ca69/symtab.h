@@ -40,6 +40,12 @@
  * trees store. A reference to a name not defined yet creates an undefined
  * symbol, which a later definition fills in.
  *
+ * A variable (`name .set value`) has a constant value, which another
+ * `.set` can change. Each `.set` after the first makes a new symbol of the
+ * same name in the same scope, which is the one found by name from then
+ * on, so each use of the name has the value it had there; a use before
+ * the first `.set` has the first value, as in ca65.
+ *
  * A constant whose expression can't be evaluated when it is defined (it
  * refers to symbols defined later) keeps the expression and is evaluated
  * when its value is first asked for.
@@ -93,6 +99,11 @@ typedef struct Symbol {
     SymKind kind;
     SrcPos def_pos; /* where it was defined (or imported) */
     SrcPos ref_pos; /* its first reference, if any */
+    bool referenced; /* used in an expression, named by .referto, or
+                        exported, so far (for .referenced, as in ca65) */
+    bool variable;  /* a SYM_EQUATE defined with .set, which .set can give
+                       a new value: a new symbol of the same name in the
+                       same scope (see symtab_define_var) */
     bool exported;
     SrcPos export_pos; /* its first .export */
     bool global;    /* declared .global (until the end of the input) */
@@ -241,6 +252,20 @@ Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos);
 
 /* As symtab_define, for a name written with its scopes (`a::b`, `::b`). */
 Symbol *symtab_define_path(SymTab *t, const SymPath *path, SymKind kind, const SrcPos *pos);
+
+/*
+ * `name .set value`: define the variable `name` in the current scope as
+ * symtab_define does, or if it is one already, make a new symbol for it
+ * (above). Returns the symbol, whose value the caller sets; NULL after
+ * reporting an error if `name` is defined otherwise, or exported.
+ */
+Symbol *symtab_define_var(SymTab *t, StrId name, const SrcPos *pos);
+
+/* As symtab_define_var, for a name written with its scopes. */
+Symbol *symtab_define_var_path(SymTab *t, const SymPath *path, const SrcPos *pos);
+
+/* As symtab_define_var, for a cheap local. */
+Symbol *symtab_define_var_local(SymTab *t, StrId name, const SrcPos *pos);
 
 /* The handle of a symbol, from its address in the table. */
 uint32_t symtab_handle(const SymTab *t, const Symbol *s);

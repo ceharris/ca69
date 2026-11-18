@@ -3,11 +3,11 @@
 
 /*
  * Conditional assembly (docs/PLAN.md, "Conditionals"): `.if`, `.ifdef`,
- * `.ifndef`, `.ifconst`, `.ifnconst`, `.ifblank`, `.ifnblank`, then
- * `.elseif`, `.else` and `.endif`. A condition must be decided when its line is read. Lines in a
- * branch that isn't assembled are skipped, except for these directives,
- * which keep track of nesting. A conditional must end in the file or
- * macro expansion it starts in.
+ * `.ifndef`, `.ifconst`, `.ifnconst`, `.ifblank`, `.ifnblank`, `.ifref`,
+ * `.ifnref`, then `.elseif`, `.else` and `.endif`. A condition must be
+ * decided when its line is read. Lines in a branch that isn't assembled
+ * are skipped, except for these directives, which keep track of nesting.
+ * A conditional must end in the file or macro expansion it starts in.
  */
 
 #include <stdbool.h>

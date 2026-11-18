@@ -20,8 +20,8 @@
  * `::name`, `@local`, unnamed references `:+` / `:--`), `*` (the program
  * counter), parenthesized expressions, and the functions .lobyte, .hibyte,
  * .bankbyte, .loword, .hiword, .min, .max, .strlen and .sizeof, and
- * .defined (.def), .const and .blank, which are decided when they are read
- * (a constant 0 or 1).
+ * .defined (.def), .referenced (.ref), .const and .blank, which are
+ * decided when they are read (a constant 0 or 1).
  *
  * Unary `<` and `>`: in byte mode (`.feature lt_gt_bytes`) they are ca65's
  * low-byte and high-byte operators. Otherwise they force operand sizes,
@@ -82,6 +82,11 @@ typedef struct ExprParser {
      * point. `e` remains the parser's. NULL if this can't be known.
      */
     bool (*is_const)(void *ctx, Expr *e);
+    /*
+     * .referenced(name): whether `name`, as for is_defined, has been
+     * referenced so far. NULL if symbols can't be used.
+     */
+    bool (*is_referenced)(void *ctx, const SymRefSyntax *ref, const SrcPos *pos);
 } ExprParser;
 
 /*

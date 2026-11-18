@@ -250,6 +250,19 @@ bool asm_at_end(Asm *a)
     return at_end_of_line(a);
 }
 
+bool asm_is_directive(Asm *a, const Token *t, const char *lower)
+{
+    if (t->kind != TOK_DOT_IDENT)
+        return false;
+    const char *text = strpool_str(&a->pool, t->str);
+    for (; *text && *lower; text++, lower++) {
+        char c = *text >= 'A' && *text <= 'Z' ? (char)(*text - 'A' + 'a') : *text;
+        if (c != *lower)
+            return false;
+    }
+    return *text == *lower;
+}
+
 void asm_expected(Asm *a, const char *what)
 {
     const Token *t = asm_cur(a);
@@ -407,19 +420,33 @@ bool asm_constant(Asm *a, const char *what, int32_t *value)
     return true;
 }
 
+/* The symbol `ref` names, without making a reference to it; 0 if none. */
+static uint32_t find_symbol(Asm *a, const SymRefSyntax *ref, const SrcPos *pos)
+{
+    if (ref->kind == SYMREF_CHEAP_LOCAL)
+        return symtab_find_local(&a->syms, ref->parts[0]);
+    SymPath path = { ref->rooted, ref->nparts, ref->parts };
+    return symtab_find_path(&a->syms, &path, pos);
+}
+
 bool asm_defined(Asm *a, const SymRefSyntax *ref, const SrcPos *pos)
 {
-    uint32_t h;
-    if (ref->kind == SYMREF_CHEAP_LOCAL) {
-        h = symtab_find_local(&a->syms, ref->parts[0]);
-    } else {
-        SymPath path = { ref->rooted, ref->nparts, ref->parts };
-        h = symtab_find_path(&a->syms, &path, pos);
-    }
+    uint32_t h = find_symbol(a, ref, pos);
     if (h == 0)
         return false;
     SymKind k = symtab_get(&a->syms, h)->kind;
     return k == SYM_LABEL || k == SYM_EQUATE;
+}
+
+bool asm_referenced(Asm *a, const SymRefSyntax *ref, const SrcPos *pos)
+{
+    uint32_t h = find_symbol(a, ref, pos);
+    return h != 0 && symtab_get(&a->syms, h)->referenced;
+}
+
+void asm_refer_to(Asm *a, const SymRefSyntax *ref, const SrcPos *pos)
+{
+    ref_symbol(a, ref, pos);
 }
 
 bool asm_is_const(Asm *a, Expr *e)
@@ -432,6 +459,11 @@ bool asm_is_const(Asm *a, Expr *e)
 static bool is_defined_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
 {
     return asm_defined(ctx, ref, pos);
+}
+
+static bool is_referenced_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
+{
+    return asm_referenced(ctx, ref, pos);
 }
 
 static uint32_t size_of_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
@@ -1262,6 +1294,30 @@ void asm_set_equate(Asm *a, Symbol *s, Expr *e)
     expr_free(e);
 }
 
+/*
+ * name .set value (the current token is the `.set`): the value must be a
+ * constant known now, as in ca65.
+ */
+static bool set_variable(Asm *a, const DefName *name)
+{
+    asm_advance(a);
+    int32_t value;
+    if (!asm_constant(a, "the value", &value))
+        return false;
+    Symbol *s;
+    if (name->path)
+        s = symtab_define_var_path(&a->syms, name->path, &name->pos);
+    else if (name->tok->kind == TOK_LOCAL_IDENT)
+        s = symtab_define_var_local(&a->syms, name->tok->str, &name->pos);
+    else
+        s = symtab_define_var(&a->syms, name->tok->str, &name->pos);
+    if (s) {
+        s->known = true;
+        s->value = value;
+    }
+    return true;
+}
+
 bool asm_assignment(Asm *a, const Token *name)
 {
     DefName n = { name, NULL, name->pos };
@@ -1364,7 +1420,9 @@ static bool scoped_definition(Asm *a)
     }
     if (next == TOK_EQ || next == TOK_ASSIGN)
         return assign(a, &name);
-    asm_expected(a, "':' or '=' after the symbol name");
+    if (asm_is_directive(a, asm_cur(a), ".set"))
+        return set_variable(a, &name);
+    asm_expected(a, "':', '=' or '.set' after the symbol name");
     return false;
 }
 
@@ -1527,9 +1585,13 @@ static void statement(Asm *a)
         } else if (next == TOK_EQ || next == TOK_ASSIGN) {
             asm_advance(a);
             ok = asm_assignment(a, &first);
+        } else if (asm_is_directive(a, asm_peek(a), ".set")) {
+            asm_advance(a);
+            DefName name = { &first, NULL, first.pos };
+            ok = set_variable(a, &name);
         } else if (first.kind == TOK_LOCAL_IDENT) {
             asm_advance(a);
-            asm_expected(a, "':' or '=' after a cheap local");
+            asm_expected(a, "':', '=' or '.set' after a cheap local");
             ok = false;
         } else {
             ok = instruction(a); /* reports the unknown instruction */
@@ -1587,7 +1649,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     input_push(&a->input, name, text, len);
     tokreader_init(&a->in, input_token_source, &a->input);
     ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a,
-                      is_defined_cb, size_of_cb, is_const_cb };
+                      is_defined_cb, size_of_cb, is_const_cb, is_referenced_cb };
     a->ep = ep;
 
     /* -D constants; they don't start a scope for cheap locals. */
@@ -1622,6 +1684,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     input_free(&a->input);
 
     struct_end_input(a);
+    directive_end_input(a);
     check_open_scopes(a);
     symtab_end_input(&a->syms);
     layout(a);

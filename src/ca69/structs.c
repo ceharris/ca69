@@ -22,25 +22,11 @@ static const struct {
     { ".dword", 4 },
 };
 
-/* Whether `t` is the directive `lower`, ignoring case. */
-static bool is_directive(Asm *a, const Token *t, const char *lower)
-{
-    if (t->kind != TOK_DOT_IDENT)
-        return false;
-    const char *text = strpool_str(&a->pool, t->str);
-    for (; *text && *lower; text++, lower++) {
-        char c = *text >= 'A' && *text <= 'Z' ? (char)(*text - 'A' + 'a') : *text;
-        if (c != *lower)
-            return false;
-    }
-    return *text == *lower;
-}
-
 /* The end directive `t` is, or -1 if none. */
 static int end_kind(Asm *a, const Token *t)
 {
     for (int k = FRAME_STRUCT; k <= FRAME_ENUM; k++) {
-        if (is_directive(a, t, end_names[k]))
+        if (asm_is_directive(a, t, end_names[k]))
             return k;
     }
     return -1;
@@ -258,14 +244,14 @@ static bool struct_member(Asm *a)
     SrcPos pos = t->pos;
     int64_t size = -1;
     for (size_t i = 0; i < sizeof storage / sizeof storage[0]; i++) {
-        if (is_directive(a, t, storage[i].name))
+        if (asm_is_directive(a, t, storage[i].name))
             size = storage[i].size;
     }
     bool ok = true;
     if (size > 0) {
         asm_advance(a);
         ok = member_count(a, &size);
-    } else if (is_directive(a, t, ".res")) {
+    } else if (asm_is_directive(a, t, ".res")) {
         asm_advance(a);
         size = 1;
         if (asm_at_end(a)) {
@@ -275,11 +261,11 @@ static bool struct_member(Asm *a)
         } else {
             ok = member_count(a, &size);
         }
-    } else if (is_directive(a, t, ".tag")) {
+    } else if (asm_is_directive(a, t, ".tag")) {
         asm_advance(a);
         size = 0;
         ok = tag_size(a, &size) && member_count(a, &size);
-    } else if (is_directive(a, t, ".org")) {
+    } else if (asm_is_directive(a, t, ".org")) {
         asm_advance(a);
         size = 0;
         int32_t v;
@@ -291,8 +277,8 @@ static bool struct_member(Asm *a)
         }
         if (ok)
             top(a)->offset = v;
-    } else if (is_directive(a, t, ".struct") || is_directive(a, t, ".union")) {
-        AsmFrameKind kind = is_directive(a, t, ".struct") ? FRAME_STRUCT : FRAME_UNION;
+    } else if (asm_is_directive(a, t, ".struct") || asm_is_directive(a, t, ".union")) {
+        AsmFrameKind kind = asm_is_directive(a, t, ".struct") ? FRAME_STRUCT : FRAME_UNION;
         asm_advance(a);
         push_frame(a, kind, member, &pos);
         return true;

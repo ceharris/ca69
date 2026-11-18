@@ -437,6 +437,89 @@ static bool dir_incbin(Asm *a)
     return ok;
 }
 
+/* .code, .rodata, .data, .bss: shortcuts for .segment */
+static bool shortcut(Asm *a, const char *name)
+{
+    return asm_switch_segment(a, strpool_intern(&a->pool, name), SYM_SIZE_NONE, &a->dir_pos);
+}
+
+static bool dir_code(Asm *a)
+{
+    return shortcut(a, "CODE");
+}
+
+static bool dir_rodata(Asm *a)
+{
+    return shortcut(a, "RODATA");
+}
+
+static bool dir_data(Asm *a)
+{
+    return shortcut(a, "DATA");
+}
+
+static bool dir_bss(Asm *a)
+{
+    return shortcut(a, "BSS");
+}
+
+/* .pushseg: save the current segment */
+static bool dir_pushseg(Asm *a)
+{
+    if (a->nseg_stack == ASM_SEG_STACK) {
+        diag_error(&a->dir_pos, "'.pushseg' can save at most %d segments", ASM_SEG_STACK);
+        return false;
+    }
+    AsmPushed *p = &a->seg_stack[a->nseg_stack++];
+    p->seg = a->cur_seg;
+    p->pos = a->dir_pos;
+    return true;
+}
+
+/* .popseg: continue in the segment the last .pushseg saved */
+static bool dir_popseg(Asm *a)
+{
+    if (a->nseg_stack == 0) {
+        diag_error(&a->dir_pos, "'.popseg' without '.pushseg'");
+        return false;
+    }
+    a->cur_seg = a->seg_stack[--a->nseg_stack].seg;
+    return true;
+}
+
+/* .pushcpu: save the CPU .setcpu selected */
+static bool dir_pushcpu(Asm *a)
+{
+    if (a->ncpu_stack == ASM_CPU_STACK) {
+        diag_error(&a->dir_pos, "'.pushcpu' can save at most %d CPUs", ASM_CPU_STACK);
+        return false;
+    }
+    AsmPushed *p = &a->cpu_stack[a->ncpu_stack++];
+    p->cpu = a->opt.cpu;
+    p->pos = a->dir_pos;
+    return true;
+}
+
+/* .popcpu: select the CPU the last .pushcpu saved */
+static bool dir_popcpu(Asm *a)
+{
+    if (a->ncpu_stack == 0) {
+        diag_error(&a->dir_pos, "'.popcpu' without '.pushcpu'");
+        return false;
+    }
+    a->opt.cpu = a->cpu_stack[--a->ncpu_stack].cpu;
+    return true;
+}
+
+void directive_end_input(Asm *a)
+{
+    /* Warnings, as in ca65: one for each stack, at its latest entry. */
+    if (a->nseg_stack > 0)
+        diag_warning(&a->seg_stack[a->nseg_stack - 1].pos, "this '.pushseg' has no '.popseg'");
+    if (a->ncpu_stack > 0)
+        diag_warning(&a->cpu_stack[a->ncpu_stack - 1].pos, "this '.pushcpu' has no '.popcpu'");
+}
+
 /* .setcpu "6809" or "6309" */
 static bool dir_setcpu(Asm *a)
 {
@@ -755,6 +838,17 @@ static bool dir_endscope(Asm *a)
     return asm_close_scope(a, false, &pos);
 }
 
+/* .referto name (.refto): count `name` as referenced, as a use would */
+static bool dir_referto(Asm *a)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    SymRefSyntax ref;
+    if (!expr_parse_name(&a->ep, &ref))
+        return false;
+    asm_refer_to(a, &ref, &pos);
+    return true;
+}
+
 /* ---- Structures (structs.c) ---- */
 
 static bool dir_struct(Asm *a)
@@ -795,8 +889,11 @@ static const struct {
     { ".align", dir_align },
     { ".asciiz", dir_asciiz },
     { ".assert", dir_assert },
+    { ".bss", dir_bss },
     { ".byt", dir_byte },
     { ".byte", dir_byte },
+    { ".code", dir_code },
+    { ".data", dir_data },
     { ".dbyt", dir_word },
     { ".dword", dir_dword },
     { ".endenum", dir_endenum },
@@ -828,9 +925,16 @@ static const struct {
     { ".macro", dir_macro },
     { ".org", dir_org },
     { ".out", dir_out },
+    { ".popcpu", dir_popcpu },
+    { ".popseg", dir_popseg },
     { ".proc", dir_proc },
+    { ".pushcpu", dir_pushcpu },
+    { ".pushseg", dir_pushseg },
+    { ".referto", dir_referto },
+    { ".refto", dir_referto },
     { ".reloc", dir_reloc },
     { ".res", dir_res },
+    { ".rodata", dir_rodata },
     { ".scope", dir_scope },
     { ".segment", dir_segment },
     { ".setcpu", dir_setcpu },
