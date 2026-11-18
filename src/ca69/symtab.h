@@ -126,19 +126,32 @@ typedef struct Symbol {
     uint32_t alias; /* SYM_ALIAS: the symbol it stands for (never an alias) */
     bool fixed;     /* named with its scope (`a::b`): not looked for in
                        the scopes around it */
-    bool hidden;    /* made by symtab_add_hidden or for a scope's size: not
-                       found by name, and not a label of the program */
+    bool hidden;    /* made by symtab_add_hidden or for a size: not found by
+                       name, and not a label of the program */
+    uint32_t size_sym; /* a hidden constant holding its size in bytes (for
+                          .sizeof): a label's is the bytes of its line, a
+                          structure member's the member's; 0 for none */
 } Symbol;
+
+/* What opened a scope. */
+typedef enum SymScopeKind {
+    SCOPE_FILE,   /* the file's (scope 0) */
+    SCOPE_PLAIN,  /* .scope */
+    SCOPE_PROC,   /* .proc */
+    SCOPE_STRUCT, /* .struct or .union */
+    SCOPE_ENUM    /* .enum */
+} SymScopeKind;
 
 typedef struct SymScope {
     StrId name;     /* 0 (the empty string) if it has none */
     uint32_t parent; /* the scope around it (the file's has none: 0) */
     uint32_t name_next; /* the scope made before it with the same name, or 0 */
-    bool proc;      /* opened by .proc */
+    SymScopeKind kind;
     bool closed;
     SrcPos pos;     /* where it was opened */
     uint32_t size;  /* a hidden constant: its size in bytes, set when it is
-                       closed (symtab_close_scope); 0 for the file's */
+                       closed (symtab_close_scope); 0 for the file's. An
+                       enum's has no value: an enum has no size. */
 } SymScope;
 
 typedef struct SymTab {
@@ -229,26 +242,50 @@ Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos);
 /* As symtab_define, for a name written with its scopes (`a::b`, `::b`). */
 Symbol *symtab_define_path(SymTab *t, const SymPath *path, SymKind kind, const SrcPos *pos);
 
+/* The handle of a symbol, from its address in the table. */
+uint32_t symtab_handle(const SymTab *t, const Symbol *s);
+
 /*
- * Open a scope inside the current one, at `pos`, called `name` (0 for an
- * anonymous one), for .proc if `proc`. A name already used by a scope
- * there is reported as an error; the scope is opened anyway, without a
- * name, so that its end still matches. Returns its index.
+ * Open a scope of kind `kind` (not SCOPE_FILE) inside the current one, at
+ * `pos`, called `name` (0 for an anonymous one). A name already used by a
+ * scope there is reported as an error; the scope is opened anyway,
+ * without a name, so that its end still matches. Returns its index.
  */
-uint32_t symtab_open_scope(SymTab *t, StrId name, bool proc, const SrcPos *pos);
+uint32_t symtab_open_scope(SymTab *t, StrId name, SymScopeKind kind, const SrcPos *pos);
 
 /*
  * Close the current scope (not the file's), whose size is `size` (owned
- * by the table from now on), and continue in the one around it.
+ * by the table from now on; NULL for an enum), and continue in the one
+ * around it.
  */
 void symtab_close_scope(SymTab *t, Expr *size);
 
 /*
- * The hidden constant holding the size of the scope that `path` names
- * (for .sizeof), set once it is closed; 0 after reporting an error if
- * there is no such scope.
+ * The scope that `path` names (all its parts are scope names), the first
+ * looked for from the current scope outwards unless the path is rooted.
+ * False after reporting an error if there is none.
  */
-uint32_t symtab_scope_size(SymTab *t, const SymPath *path, const SrcPos *pos);
+bool symtab_find_scope(SymTab *t, const SymPath *path, const SrcPos *pos, uint32_t *scope);
+
+/*
+ * Give the symbol `handle` a size: a new hidden constant, without a value
+ * yet, which the caller fills in. Returns its handle.
+ */
+uint32_t symtab_add_size(SymTab *t, uint32_t handle);
+
+/*
+ * .sizeof(path): the hidden constant holding the size of what `path`
+ * names, as in ca65: a scope of that name if there is one (looked for as
+ * symtab_find_scope does), and otherwise a symbol (as symtab_find_path).
+ * A scope's size is set once it is closed. 0 after reporting an error if
+ * there is no such scope or symbol, or it has no size: an enum, a symbol
+ * that isn't a label or structure member, or a label on the line being
+ * assembled.
+ */
+uint32_t symtab_size_of(SymTab *t, const SymPath *path, const SrcPos *pos);
+
+/* As symtab_size_of, for the cheap local `name` in the current scope. */
+uint32_t symtab_local_size_of(SymTab *t, StrId name, const SrcPos *pos);
 
 /*
  * A reference to the cheap local `name` (with its '@') in the current

@@ -126,7 +126,8 @@ tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
   (token stream with lookahead), `exprparse` (expression parser), `symtab` (symbol
   table and scopes), `asm` (statements, segments, fragments and layout, fixups), `insn`
   (instruction operands and encoding), `directive` (directives), `cond`
-  (conditional assembly), `macro` (macro definitions and expansions), `objout`
+  (conditional assembly), `macro` (macro definitions and expansions),
+  `structs` (`.struct`, `.union`, `.enum` and `.tag`), `objout`
   (the object file for an assembled source), `listing` (the lines read,
   and the listing written from them with `-l`).
   `ca69 --dump-tokens file` prints the token stream and

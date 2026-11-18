@@ -8,6 +8,7 @@
 #include "ca69/insn.h"
 #include "ca69/macro.h"
 #include "ca69/scanner.h"
+#include "ca69/structs.h"
 #include "common/diag.h"
 #include "common/mem.h"
 #include "common/strbuf.h"
@@ -210,6 +211,9 @@ void asm_free(Asm *a)
     free(a->setdp_segs);
     free(a->conds);
     free(a->open_scopes);
+    for (size_t i = 0; i < a->nframes; i++)
+        expr_free(a->frames[i].base);
+    free(a->frames);
     macro_free_all(a);
     input_free(&a->input);
     listing_free(&a->list);
@@ -239,6 +243,11 @@ static bool at_end_of_line(Asm *a)
 {
     TokenKind k = asm_cur(a)->kind;
     return k == TOK_EOL || k == TOK_EOF;
+}
+
+bool asm_at_end(Asm *a)
+{
+    return at_end_of_line(a);
 }
 
 void asm_expected(Asm *a, const char *what)
@@ -428,13 +437,10 @@ static bool is_defined_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
 static uint32_t size_of_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
 {
     Asm *a = ctx;
-    if (ref->kind != SYMREF_NAME) {
-        diag_error(pos, "there is no scope '%s' to take the size of",
-                   strpool_str(&a->pool, ref->parts[0]));
-        return 0;
-    }
+    if (ref->kind == SYMREF_CHEAP_LOCAL)
+        return symtab_local_size_of(&a->syms, ref->parts[0], pos);
     SymPath path = { ref->rooted, ref->nparts, ref->parts };
-    return symtab_scope_size(&a->syms, &path, pos);
+    return symtab_size_of(&a->syms, &path, pos);
 }
 
 static bool is_const_cb(void *ctx, Expr *e)
@@ -1235,6 +1241,12 @@ static bool assign(Asm *a, const DefName *name)
         expr_free(e);
         return true; /* the statement itself was well formed */
     }
+    asm_set_equate(a, s, e);
+    return true;
+}
+
+void asm_set_equate(Asm *a, Symbol *s, Expr *e)
+{
     /* A value that isn't a constant (yet) keeps its expression. */
     int32_t value;
     EvalStatus st = eval(a, e, true, &value);
@@ -1245,10 +1257,9 @@ static bool assign(Asm *a, const DefName *name)
         s->failed = true;
     } else {
         s->expr = e;
-        return true;
+        return;
     }
     expr_free(e);
-    return true;
 }
 
 bool asm_assignment(Asm *a, const Token *name)
@@ -1257,22 +1268,30 @@ bool asm_assignment(Asm *a, const Token *name)
     return assign(a, &n);
 }
 
-static void define_label(Asm *a, const DefName *name)
+/* Define a label at the statement; its handle, or 0 after reporting an error. */
+static uint32_t define_label(Asm *a, const DefName *name)
 {
     Symbol *s = define_name(a, name, SYM_LABEL);
-    if (s)
-        place_label(a, s);
+    if (!s)
+        return 0;
+    place_label(a, s);
+    return symtab_handle(&a->syms, s);
 }
 
 void asm_open_scope(Asm *a, StrId name, bool proc, const SrcPos *pos)
 {
+    uint32_t label = 0;
     if (proc) {
         Symbol *s = symtab_define(&a->syms, name, SYM_LABEL, pos);
-        if (s)
+        if (s) {
             place_label(a, s);
+            label = symtab_handle(&a->syms, s);
+        }
     }
     uint32_t start = label_at_end(a, a->cur_seg, proc ? ".proc" : ".scope", pos);
-    symtab_open_scope(&a->syms, name, proc, pos);
+    uint32_t scope = symtab_open_scope(&a->syms, name, proc ? SCOPE_PROC : SCOPE_PLAIN, pos);
+    if (label) /* the label's size is the scope's, as in ca65 */
+        symtab_get(&a->syms, label)->size_sym = a->syms.scopes[scope].size;
     a->open_scopes = xgrow(a->open_scopes, &a->open_scopes_cap, a->nopen_scopes + 1,
                            sizeof *a->open_scopes);
     AsmOpenScope *o = &a->open_scopes[a->nopen_scopes++];
@@ -1294,9 +1313,10 @@ bool asm_close_scope(Asm *a, bool proc, const SrcPos *pos)
         return false;
     }
     const SymScope *sc = &a->syms.scopes[a->syms.cur_scope];
-    if (sc->proc != proc) {
-        diag_error(pos, "'%s' can't end a '%s'", end, scope_directive(sc->proc));
-        diag_note(&sc->pos, "the '%s' was opened here", scope_directive(sc->proc));
+    bool is_proc = sc->kind == SCOPE_PROC;
+    if (is_proc != proc) {
+        diag_error(pos, "'%s' can't end a '%s'", end, scope_directive(is_proc));
+        diag_note(&sc->pos, "the '%s' was opened here", scope_directive(is_proc));
         return false;
     }
     AsmOpenScope *o = &a->open_scopes[--a->nopen_scopes];
@@ -1311,8 +1331,9 @@ static void check_open_scopes(Asm *a)
 {
     while (a->nopen_scopes > 0) {
         const SymScope *sc = &a->syms.scopes[a->syms.cur_scope];
-        const char *open = scope_directive(sc->proc);
-        const char *end = sc->proc ? ".endproc" : ".endscope";
+        bool is_proc = sc->kind == SCOPE_PROC;
+        const char *open = scope_directive(is_proc);
+        const char *end = is_proc ? ".endproc" : ".endscope";
         if (sc->name)
             diag_error(&sc->pos, "'%s %s' has no '%s'", open, strpool_str(&a->pool, sc->name),
                        end);
@@ -1337,7 +1358,7 @@ static bool scoped_definition(Asm *a)
     DefName name = { NULL, &path, pos };
     TokenKind next = asm_cur(a)->kind;
     if (next == TOK_COLON) {
-        define_label(a, &name);
+        a->stmt_label = define_label(a, &name);
         asm_advance(a);
         return instruction(a);
     }
@@ -1437,6 +1458,32 @@ static void line_read(void *ctx, const InputLine *line)
                  a->cur_seg, sg->cur_frag, sg->ncode);
 }
 
+/*
+ * Give the label `h`, defined by a statement that started in segment
+ * `seg` with `nfrags` fragments, `nvariable` of them variable, and
+ * `size` bytes, its size: the bytes the statement put there, as in ca65.
+ * A statement that switches segments or regions puts none.
+ */
+static void label_size(Asm *a, uint32_t h, size_t seg, size_t nfrags, size_t nvariable,
+                       uint32_t size)
+{
+    const AsmSegment *sg = &a->segs[seg];
+    bool moved = a->cur_seg != seg;
+    for (size_t i = nfrags; i < sg->nfrags && !moved; i++)
+        moved = sg->frags[i].region;
+    Symbol *s = symtab_get(&a->syms, symtab_add_size(&a->syms, h));
+    if (moved || sg->nvariable == nvariable) {
+        /* Known now: no fragment in it has a length that layout works out. */
+        s->known = true;
+        s->value = moved ? 0 : (int32_t)(sg->size - size);
+        return;
+    }
+    SrcPos pos = s->def_pos;
+    uint32_t end = label_at_end(a, seg, "end of line", &pos);
+    Expr *e = expr_binary(pos, OP_SUB, expr_symbol(pos, end), expr_symbol(pos, h));
+    asm_set_equate(a, symtab_get(&a->syms, symtab_get(&a->syms, h)->size_sym), e);
+}
+
 /* One line; the current token is its first. */
 static void statement(Asm *a)
 {
@@ -1444,12 +1491,21 @@ static void statement(Asm *a)
         skipped_line(a);
         return;
     }
+    if (a->nframes > 0) {
+        if (struct_line(a) && !at_end_of_line(a))
+            asm_expected(a, "end of line");
+        skip_line(a);
+        return;
+    }
     size_t line = a->list.target; /* before the next line is read */
     AsmSegment *sg = cur_seg(a);
     asm_mark_pc(a);
+    a->stmt_label = 0;
     size_t seg = a->cur_seg;
     size_t start = sg->ncode;
     size_t nfrags = sg->nfrags;
+    size_t nvariable = sg->nvariable;
+    uint32_t size = sg->size;
     Token first = *asm_cur(a);
     bool ok = true;
 
@@ -1464,7 +1520,7 @@ static void statement(Asm *a)
         TokenKind next = asm_peek(a)->kind;
         if (next == TOK_COLON) {
             DefName name = { &first, NULL, first.pos };
-            define_label(a, &name);
+            a->stmt_label = define_label(a, &name);
             asm_advance(a);
             asm_advance(a);
             ok = instruction(a);
@@ -1491,6 +1547,8 @@ static void statement(Asm *a)
     if (ok && !at_end_of_line(a))
         asm_expected(a, "end of line");
     skip_line(a);
+    if (a->stmt_label)
+        label_size(a, a->stmt_label, seg, nfrags, nvariable, size);
 
     /*
      * Record the statement's bytes; addresses are filled in after layout
@@ -1563,6 +1621,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     diag_set_context(NULL, NULL);
     input_free(&a->input);
 
+    struct_end_input(a);
     check_open_scopes(a);
     symtab_end_input(&a->syms);
     layout(a);

@@ -8,6 +8,7 @@
 #include "ca69/cond.h"
 #include "ca69/macro.h"
 #include "ca69/scanner.h"
+#include "ca69/structs.h"
 #include "common/diag.h"
 #include "common/fileio.h"
 #include "common/mem.h"
@@ -754,6 +755,38 @@ static bool dir_endscope(Asm *a)
     return asm_close_scope(a, false, &pos);
 }
 
+/* ---- Structures (structs.c) ---- */
+
+static bool dir_struct(Asm *a)
+{
+    return struct_open(a, FRAME_STRUCT);
+}
+
+static bool dir_union(Asm *a)
+{
+    return struct_open(a, FRAME_UNION);
+}
+
+static bool dir_enum(Asm *a)
+{
+    return struct_open(a, FRAME_ENUM);
+}
+
+static bool dir_endstruct(Asm *a)
+{
+    return struct_unexpected_end(a, FRAME_STRUCT);
+}
+
+static bool dir_endunion(Asm *a)
+{
+    return struct_unexpected_end(a, FRAME_UNION);
+}
+
+static bool dir_endenum(Asm *a)
+{
+    return struct_unexpected_end(a, FRAME_ENUM);
+}
+
 static const struct {
     const char *name; /* lower case */
     DirectiveFn fn;
@@ -766,10 +799,14 @@ static const struct {
     { ".byte", dir_byte },
     { ".dbyt", dir_word },
     { ".dword", dir_dword },
+    { ".endenum", dir_endenum },
     { ".endmac", dir_endmacro },
     { ".endproc", dir_endproc },
     { ".endscope", dir_endscope },
+    { ".endstruct", dir_endstruct },
+    { ".endunion", dir_endunion },
     { ".endmacro", dir_endmacro },
+    { ".enum", dir_enum },
     { ".error", dir_error },
     { ".exitmac", dir_exitmacro },
     { ".exitmacro", dir_exitmacro },
@@ -798,6 +835,9 @@ static const struct {
     { ".segment", dir_segment },
     { ".setcpu", dir_setcpu },
     { ".setdp", dir_setdp },
+    { ".struct", dir_struct },
+    { ".tag", struct_tag },
+    { ".union", dir_union },
     { ".warning", dir_warning },
     { ".word", dir_word },
 };
