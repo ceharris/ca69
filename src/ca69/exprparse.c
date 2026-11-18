@@ -2,10 +2,12 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "common/diag.h"
 #include "common/mem.h"
 #include "common/strbuf.h"
+#include "version.h"
 
 static Expr *parse_not(ExprParser *p);
 
@@ -204,6 +206,23 @@ static Expr *parse_sizeof(ExprParser *p, SrcPos pos)
     }
     uint32_t sym = p->size_of(p->ctx, &ref, &at);
     return sym ? expr_symbol(pos, sym) : NULL;
+}
+
+/* .addrsize(name): a constant 0, 1 or 2. */
+static Expr *parse_addrsize(ExprParser *p, SrcPos pos)
+{
+    if (!expect(p, TOK_LPAREN))
+        return NULL;
+    SrcPos at = cur(p)->pos;
+    SymRefSyntax ref;
+    if (!expr_parse_name(p, &ref) || !expect(p, TOK_RPAREN))
+        return NULL;
+    if (!p->addr_size) {
+        diag_error(&pos, "symbols are not allowed here");
+        return NULL;
+    }
+    int size = p->addr_size(p->ctx, &ref, &at);
+    return size < 0 ? NULL : expr_const(pos, size);
 }
 
 /* .const(expr): a constant 0 or 1. */
@@ -460,6 +479,18 @@ static Expr *parse_function(ExprParser *p)
     if (ieq(name, ".strlen")) {
         advance(p);
         return parse_strlen(p, pos);
+    }
+    if (ieq(name, ".time")) {
+        advance(p);
+        return expr_const(pos, expr_wrap((uint32_t)(long long)time(NULL)));
+    }
+    if (ieq(name, ".version")) {
+        advance(p);
+        return expr_const(pos, CA69_VERSION_MAJOR * 0x100 + CA69_VERSION_MINOR);
+    }
+    if (ieq(name, ".addrsize")) {
+        advance(p);
+        return parse_addrsize(p, pos);
     }
     if (ieq(name, ".defined") || ieq(name, ".def")) {
         advance(p);

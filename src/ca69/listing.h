@@ -19,6 +19,11 @@
  * line's limit. The columns before the line are 24 characters wide, as
  * in ca65, so that tabs in the line line up as they do in the source.
  *
+ * With `.pagelength` or --pagelength, the listing is split into pages as
+ * ca65 splits it: each page after the first starts with a form feed and
+ * the header again, which names the file of the page's last line before
+ * it (`Current file`).
+ *
  * By default, as in ca65, an expansion's lines aren't listed, and the
  * line that calls the macro shows the expansion's bytes. With
  * --list-expansions, the expansion's lines are listed after the call
@@ -38,6 +43,10 @@
 
 /* The default limit on the bytes listed for a line (ca65's). */
 #define LISTING_DEFAULT_BYTES 12
+
+/* The lines a page can have (ca65's limits). */
+#define LISTING_MIN_PAGE 32
+#define LISTING_MAX_PAGE 127
 
 typedef struct ListLine {
     SrcPos pos;       /* its file and line */
@@ -66,6 +75,8 @@ typedef struct Listing {
     bool expansions;  /* --list-expansions */
     int counter;      /* `.list`: lines are shown while it is above 0 */
     uint32_t limit;   /* `.listbytes`: for lines read from here on */
+    uint32_t page_length; /* lines a page, header included; 0 for no
+                             pages (the last `.pagelength` decides) */
     ListLine *lines;
     size_t nlines;
     size_t lines_cap;

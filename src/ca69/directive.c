@@ -770,6 +770,41 @@ static bool dir_warning(Asm *a)
     return msg != NULL;
 }
 
+/* .fatal "message": an error at the directive, after which nothing is read */
+static bool dir_fatal(Asm *a)
+{
+    SrcPos pos = asm_cur(a)->pos;
+    const char *msg = message_arg(a);
+    if (!msg)
+        return false;
+    diag_error(&pos, "%s", msg);
+    a->stop = ASM_STOP_FATAL;
+    return true;
+}
+
+/*
+ * .end: the input ends here, in a file it includes or a macro it calls
+ * too. As in ca65, the rest of the line is ignored (`.end start`, as
+ * other assemblers write it).
+ */
+static bool dir_end(Asm *a)
+{
+    while (!asm_at_end(a))
+        asm_advance(a);
+    a->stop = ASM_STOP_END;
+    return true;
+}
+
+/* .debuginfo [+|-|on|off]: as -g; the last one decides */
+static bool dir_debuginfo(Asm *a)
+{
+    bool on;
+    if (!on_off(a, &on))
+        return false;
+    a->opt.debug_info = on;
+    return true;
+}
+
 /*
  * .assert expr, action[, "message"], where the action is error, warning,
  * lderror or ldwarning, in any case.
@@ -882,6 +917,28 @@ static bool dir_listbytes(Asm *a)
         return false;
     }
     a->list.limit = (uint32_t)n;
+    return true;
+}
+
+/* .pagelength n (32 to 127) or .pagelength unlimited: the listing's pages */
+static bool dir_pagelength(Asm *a)
+{
+    const Token *t = asm_cur(a);
+    if (t->kind == TOK_IDENT && same_name(strpool_str(&a->pool, t->str), "unlimited")) {
+        asm_advance(a);
+        a->list.page_length = 0;
+        return true;
+    }
+    SrcPos pos = t->pos;
+    int32_t n;
+    if (!asm_constant(a, "the page length", &n))
+        return false;
+    if (n < LISTING_MIN_PAGE || n > LISTING_MAX_PAGE) {
+        diag_error(&pos, "the page length must be from %d to %d (or 'unlimited'), not %ld",
+                   LISTING_MIN_PAGE, LISTING_MAX_PAGE, (long)n);
+        return false;
+    }
+    a->list.page_length = (uint32_t)n;
     return true;
 }
 
@@ -1048,10 +1105,12 @@ static const struct {
     { ".code", dir_code },
     { ".data", dir_data },
     { ".dbyt", dir_word },
+    { ".debuginfo", dir_debuginfo },
     { ".define", dir_define },
     { ".delmac", dir_delmacro },
     { ".delmacro", dir_delmacro },
     { ".dword", dir_dword },
+    { ".end", dir_end },
     { ".endenum", dir_endenum },
     { ".endmac", dir_endmacro },
     { ".endproc", dir_endproc },
@@ -1067,6 +1126,7 @@ static const struct {
     { ".exitmacro", dir_exitmacro },
     { ".export", dir_export },
     { ".exportdp", dir_exportdp },
+    { ".fatal", dir_fatal },
     { ".feature", dir_feature },
     { ".global", dir_global },
     { ".globaldp", dir_globaldp },
@@ -1086,6 +1146,8 @@ static const struct {
     { ".macro", dir_macro },
     { ".org", dir_org },
     { ".out", dir_out },
+    { ".pagelen", dir_pagelength },
+    { ".pagelength", dir_pagelength },
     { ".popcharmap", dir_popcharmap },
     { ".popcpu", dir_popcpu },
     { ".popseg", dir_popseg },

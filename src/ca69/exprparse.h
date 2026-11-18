@@ -21,8 +21,10 @@
  * counter), parenthesized expressions, and the functions .lobyte, .hibyte,
  * .bankbyte, .loword, .hiword, .min, .max, .strlen and .sizeof, and
  * .defined (.def), .referenced (.ref), .const, .blank, .definedmacro,
- * .ismnemonic (.ismnem), .match, .xmatch, .tcount and .strat, which are
- * decided when they are read (a constant).
+ * .ismnemonic (.ismnem), .match, .xmatch, .tcount, .strat and .addrsize,
+ * which are decided when they are read (a constant). `.time` is the time
+ * (in seconds since 1970) and `.version` ca69's version (major * $100 +
+ * minor), as in ca65.
  *
  * Unary `<` and `>`: in byte mode (`.feature lt_gt_bytes`) they are ca65's
  * low-byte and high-byte operators. Otherwise they force operand sizes,
@@ -111,6 +113,13 @@ typedef struct ExprParser {
      */
     const uint8_t *charmap;
     bool loose_char_term; /* a one-character string is a character constant */
+
+    /*
+     * .addrsize(name): the address size of `name`, as for is_defined: 1
+     * (direct), 2 (absolute) or 0 (not known); -1 after the callback
+     * reports an error. NULL if symbols can't be used.
+     */
+    int (*addr_size)(void *ctx, const SymRefSyntax *ref, const SrcPos *pos);
 } ExprParser;
 
 /*

@@ -42,6 +42,8 @@ static void usage(FILE *out)
           "                   no limit (default 12)\n"
           "  --list-expansions\n"
           "                   List the lines of macro expansions\n"
+          "  --pagelength N   Split the listing into pages of N lines: 32 to 127,\n"
+          "                   or -1 for no pages (the default; .pagelength wins)\n"
           "  -h, --help       Show this help and exit\n"
           "  -V, --version    Show the version and exit\n"
           "\n"
@@ -149,6 +151,27 @@ static bool parse_list_bytes(const char *arg, uint32_t *n)
         v = v * 10 + (unsigned long)(*p - '0');
     }
     if (v != 0 && (v < 4 || v > 255))
+        return false;
+    *n = (uint32_t)v;
+    return true;
+}
+
+/* --pagelength's argument: 32 to 127, or -1 (as in ca65) for no pages, which is 0. */
+static bool parse_page_length(const char *arg, uint32_t *n)
+{
+    if (strcmp(arg, "-1") == 0) {
+        *n = 0;
+        return true;
+    }
+    unsigned long v = 0;
+    if (!*arg)
+        return false;
+    for (const char *p = arg; *p; p++) {
+        if (*p < '0' || *p > '9' || v > LISTING_MAX_PAGE)
+            return false;
+        v = v * 10 + (unsigned long)(*p - '0');
+    }
+    if (v < LISTING_MIN_PAGE || v > LISTING_MAX_PAGE)
         return false;
     *n = (uint32_t)v;
     return true;
@@ -329,6 +352,11 @@ int main(int argc, char **argv)
             const char *n = i + 1 < argc ? argv[++i] : NULL;
             if (!n || !parse_list_bytes(n, &opt.list_bytes))
                 diag_error(NULL, "--list-bytes needs a number from 4 to 255, or 0 for no limit");
+        } else if (strcmp(arg, "--pagelength") == 0) {
+            const char *n = i + 1 < argc ? argv[++i] : NULL;
+            if (!n || !parse_page_length(n, &opt.page_length))
+                diag_error(NULL, "--pagelength needs a number from %d to %d, or -1 for no pages",
+                           LISTING_MIN_PAGE, LISTING_MAX_PAGE);
         } else if (strcmp(arg, "--list-expansions") == 0) {
             opt.list_expansions = true;
         } else if (strcmp(arg, "--dump-code") == 0) {
