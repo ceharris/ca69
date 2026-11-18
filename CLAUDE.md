@@ -123,11 +123,13 @@ tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
   library so unit tests can link it: `scanner` (tokens), `input` (the
   stack of files and macro expansions being read, and finding included
   files), `tokreader`
-  (token stream with lookahead), `exprparse` (expression parser), `symtab` (symbol
+  (token stream with lookahead and a filter), `exprparse` (expression parser), `symtab` (symbol
   table and scopes), `asm` (statements, segments, fragments and layout, fixups), `insn`
   (instruction operands and encoding), `directive` (directives), `cond`
   (conditional assembly), `macro` (macro definitions and expansions,
   `.repeat`), `define` (`.define`, replaced as tokens are read),
+  `tokfunc` (the token functions `.concat`, `.left`, `.sprintf`, ...,
+  run as tokens become current),
   `structs` (`.struct`, `.union`, `.enum` and `.tag`), `objout`
   (the object file for an assembled source), `listing` (the lines read,
   and the listing written from them with `-l`).
