@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "ca69/cond.h"
+#include "ca69/define.h"
 #include "ca69/directive.h"
 #include "ca69/insn.h"
 #include "ca69/macro.h"
@@ -215,6 +216,7 @@ void asm_free(Asm *a)
         expr_free(a->frames[i].base);
     free(a->frames);
     macro_free_all(a);
+    define_free_all(a);
     input_free(&a->input);
     listing_free(&a->list);
     symtab_free(&a->syms);
@@ -464,6 +466,11 @@ static bool is_defined_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
 static bool is_referenced_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
 {
     return asm_referenced(ctx, ref, pos);
+}
+
+static bool is_macro_cb(void *ctx, StrId name)
+{
+    return macro_find(ctx, name) != NULL;
 }
 
 static uint32_t size_of_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos)
@@ -1496,14 +1503,26 @@ static void skipped_line(Asm *a)
     skip_line(a);
 }
 
-/* Diagnostics in a macro expansion get a note at each call they are in. */
+/* Diagnostics in an expansion get a note at each call they are in. */
 static void expansion_notes(void *ctx)
 {
     Asm *a = ctx;
     for (size_t i = a->input.depth; i-- > 0;) {
         const InputSource *s = &a->input.srcs[i];
-        if (!s->is_file)
-            diag_note(&s->call, "in a call of macro '%s'", strpool_str(&a->pool, s->macro));
+        const char *name = s->macro ? strpool_str(&a->pool, s->macro) : "";
+        switch (s->kind) {
+        case INPUT_MACRO:
+            diag_note(&s->call, "in a call of macro '%s'", name);
+            break;
+        case INPUT_REPEAT:
+            diag_note(&s->call, "in pass %lu of this '.repeat'", (unsigned long)s->pass + 1);
+            break;
+        case INPUT_DEFINE:
+            diag_note(&s->call, "in the replacement of '%s'", name);
+            break;
+        case INPUT_FILE:
+            break;
+        }
     }
 }
 
@@ -1647,9 +1666,9 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
         a->input.line_ctx = a;
     }
     input_push(&a->input, name, text, len);
-    tokreader_init(&a->in, input_token_source, &a->input);
+    tokreader_init(&a->in, define_token_source, a);
     ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a,
-                      is_defined_cb, size_of_cb, is_const_cb, is_referenced_cb };
+                      is_defined_cb, size_of_cb, is_const_cb, is_referenced_cb, is_macro_cb };
     a->ep = ep;
 
     /* -D constants; they don't start a scope for cheap locals. */
@@ -1666,7 +1685,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
 
     /*
      * Each file or expansion ends with its own TOK_EOF; then the source
-     * around it goes on.
+     * around it goes on (`.define` replacements excepted: define.h).
      */
     diag_set_context(expansion_notes, a);
     for (;;) {
@@ -1675,6 +1694,10 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
             continue;
         }
         cond_end_file(a);
+        if (input_next_pass(&a->input)) {
+            asm_advance(a);
+            continue;
+        }
         if (a->input.depth == 1)
             break;
         input_pop(&a->input);

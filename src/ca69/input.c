@@ -16,14 +16,17 @@ void input_init(InputStack *in, StrPool *pool)
 void input_pop(InputStack *in)
 {
     InputSource *s = &in->srcs[--in->depth];
-    if (s->is_file) {
+    if (s->kind == INPUT_FILE) {
         in->nfiles--;
         sb_free(&s->text);
         free(s->dir);
     } else {
         in->nexpansions--;
+        if (s->kind == INPUT_DEFINE)
+            in->ndefines--;
         free(s->toks);
         free(s->starts);
+        free(s->body);
     }
 }
 
@@ -73,7 +76,7 @@ void input_push(InputStack *in, const char *name, const char *text, size_t len)
     in->srcs = xgrow(in->srcs, &in->cap, in->depth + 1, sizeof *in->srcs);
     InputSource *f = &in->srcs[in->depth++];
     memset(f, 0, sizeof *f);
-    f->is_file = true;
+    f->kind = INPUT_FILE;
     in->nfiles++;
     sb_init(&f->text);
     sb_appendn(&f->text, text, len);
@@ -81,19 +84,83 @@ void input_push(InputStack *in, const char *name, const char *text, size_t len)
     scanner_init(&f->scanner, in->pool, srcfile_add(name), sb_cstr(&f->text), f->text.len);
 }
 
-void input_push_tokens(InputStack *in, StrId macro, const SrcPos *call, Token *toks,
-                       size_t ntoks, InputLineStart *starts, size_t nstarts)
+/* A new expansion of `kind`, innermost. */
+static InputSource *push_expansion(InputStack *in, InputKind kind, const SrcPos *call)
 {
     in->srcs = xgrow(in->srcs, &in->cap, in->depth + 1, sizeof *in->srcs);
     InputSource *s = &in->srcs[in->depth++];
     memset(s, 0, sizeof *s);
+    s->kind = kind;
+    s->call = *call;
+    in->nexpansions++;
+    return s;
+}
+
+void input_push_tokens(InputStack *in, StrId macro, const SrcPos *call, Token *toks,
+                       size_t ntoks, InputLineStart *starts, size_t nstarts)
+{
+    InputSource *s = push_expansion(in, INPUT_MACRO, call);
     s->toks = toks;
     s->ntoks = ntoks;
     s->macro = macro;
-    s->call = *call;
     s->starts = starts;
     s->nstarts = nstarts;
-    in->nexpansions++;
+}
+
+/* Make the tokens of the current pass of `.repeat` `s` from its body. */
+static void fill_pass(InputSource *s)
+{
+    for (size_t i = 0; i < s->ntoks; i++) {
+        Token *t = &s->toks[i];
+        *t = s->body[i];
+        if (s->counter && t->kind == TOK_IDENT && t->str == s->counter) {
+            t->kind = TOK_INT;
+            t->str = 0;
+            t->value = s->pass;
+        }
+    }
+    s->next = 0;
+    s->next_start = 0;
+}
+
+void input_push_repeat(InputStack *in, const SrcPos *pos, Token *body, size_t ntoks,
+                       InputLineStart *starts, size_t nstarts, StrId counter,
+                       uint32_t passes)
+{
+    InputSource *s = push_expansion(in, INPUT_REPEAT, pos);
+    s->body = body;
+    s->toks = xcalloc(ntoks ? ntoks : 1, sizeof *s->toks);
+    s->ntoks = ntoks;
+    s->starts = starts;
+    s->nstarts = nstarts;
+    s->counter = counter;
+    s->passes = passes;
+    fill_pass(s);
+}
+
+bool input_next_pass(InputStack *in)
+{
+    InputSource *s = input_top(in);
+    if (!s || s->kind != INPUT_REPEAT || s->pass + 1 >= s->passes)
+        return false;
+    s->pass++;
+    fill_pass(s);
+    return true;
+}
+
+void input_push_define(InputStack *in, StrId name, const SrcPos *call, Token *toks,
+                       size_t ntoks)
+{
+    InputSource *s = push_expansion(in, INPUT_DEFINE, call);
+    s->toks = toks;
+    s->ntoks = ntoks;
+    s->macro = name;
+    in->ndefines++;
+}
+
+size_t input_level(const InputStack *in)
+{
+    return in->depth - in->ndefines;
 }
 
 /* Report the line of file `f` that starts with `tok`, and step past its text. */
@@ -117,7 +184,7 @@ void input_token_source(void *stack, Token *tok)
 {
     InputStack *in = stack;
     InputSource *s = &in->srcs[in->depth - 1];
-    if (s->is_file) {
+    if (s->kind == INPUT_FILE) {
         scanner_next(&s->scanner, tok);
         if (in->on_line && tok->kind != TOK_EOF && tok->pos.line > s->nlines)
             file_line(in, s, tok);
@@ -154,7 +221,7 @@ char *input_find(const InputStack *in, const char *const *dirs, size_t ndirs, co
     if (is_absolute(name))
         return file_exists(name) ? xstrdup(name) : NULL;
     for (size_t i = in->depth; i-- > 0;) {
-        if (!in->srcs[i].is_file)
+        if (in->srcs[i].kind != INPUT_FILE)
             continue;
         char *path = try_path(in->srcs[i].dir, name);
         if (path)

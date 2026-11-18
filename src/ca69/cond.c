@@ -134,6 +134,19 @@ static bool condition(Asm *a, CondKind kind, bool *result)
     return end_of_line(a);
 }
 
+/* What the innermost source is called in messages. */
+static const char *source_name(Asm *a)
+{
+    switch (input_top(&a->input)->kind) {
+    case INPUT_FILE:
+        return "file";
+    case INPUT_REPEAT:
+        return "'.repeat'";
+    default:
+        return "macro";
+    }
+}
+
 /*
  * The innermost conditional, if it is in the current file; otherwise
  * reports that `name` has no `.if` and returns NULL.
@@ -141,10 +154,13 @@ static bool condition(Asm *a, CondKind kind, bool *result)
 static AsmCond *current(Asm *a, const Token *name)
 {
     AsmCond *c = a->nconds ? &a->conds[a->nconds - 1] : NULL;
-    if (c && c->depth == a->input.depth)
+    if (c && c->depth == input_level(&a->input))
         return c;
-    diag_error(&name->pos, "'%s' without '.if'%s", strpool_str(&a->pool, name->str),
-               !c ? "" : input_top(&a->input)->is_file ? " in this file" : " in this macro");
+    if (c)
+        diag_error(&name->pos, "'%s' without '.if' in this %s", strpool_str(&a->pool, name->str),
+                   source_name(a));
+    else
+        diag_error(&name->pos, "'%s' without '.if'", strpool_str(&a->pool, name->str));
     return NULL;
 }
 
@@ -163,7 +179,7 @@ bool cond_directive(Asm *a)
         memset(c, 0, sizeof *c);
         c->pos = name.pos;
         c->name = name.str;
-        c->depth = a->input.depth;
+        c->depth = input_level(&a->input);
         c->parent_active = outer;
         c->taken = !outer; /* nothing in it is assembled */
         if (!outer)
@@ -210,10 +226,9 @@ bool cond_directive(Asm *a)
 
 void cond_end_file(Asm *a)
 {
-    const InputSource *s = input_top(&a->input);
-    while (a->nconds && a->conds[a->nconds - 1].depth == a->input.depth) {
+    while (a->nconds && a->conds[a->nconds - 1].depth == input_level(&a->input)) {
         const AsmCond *c = &a->conds[--a->nconds];
         diag_error(&c->pos, "'%s' has no '.endif' in this %s", strpool_str(&a->pool, c->name),
-                   s->is_file ? "file" : "macro");
+                   source_name(a));
     }
 }

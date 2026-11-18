@@ -171,6 +171,22 @@ static Expr *parse_defined(ExprParser *p, SrcPos pos,
     return expr_const(pos, test(p->ctx, &ref, &at) ? 1 : 0);
 }
 
+/* .definedmacro(name): a constant 0 or 1. */
+static Expr *parse_definedmacro(ExprParser *p, SrcPos pos)
+{
+    if (!expect(p, TOK_LPAREN))
+        return NULL;
+    if (cur(p)->kind != TOK_IDENT) {
+        expected(p, "the name of a macro");
+        return NULL;
+    }
+    StrId name = cur(p)->str;
+    advance(p);
+    if (!expect(p, TOK_RPAREN))
+        return NULL;
+    return expr_const(pos, p->is_macro && p->is_macro(p->ctx, name) ? 1 : 0);
+}
+
 /* .sizeof(scope): the scope's size, a hidden constant. */
 static Expr *parse_sizeof(ExprParser *p, SrcPos pos)
 {
@@ -257,6 +273,10 @@ static Expr *parse_function(ExprParser *p)
     if (ieq(name, ".referenced") || ieq(name, ".ref")) {
         advance(p);
         return parse_defined(p, pos, p->is_referenced);
+    }
+    if (ieq(name, ".definedmacro")) {
+        advance(p);
+        return parse_definedmacro(p, pos);
     }
     if (ieq(name, ".sizeof")) {
         advance(p);

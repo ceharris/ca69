@@ -2,11 +2,12 @@
 #define CA69_INPUT_H
 
 /*
- * The sources being read: the main file, the files it includes and the
- * macro expansions it calls, innermost last. Tokens come from the
- * innermost source, ending with its TOK_EOF; the reader then calls
- * input_pop to go on in the source around it (so it can check what must
- * end with the source first). A macro expansion replays a list of tokens.
+ * The sources being read: the main file, the files it includes, and the
+ * expansions of macros, `.repeat`s and `.define`s, innermost last. Tokens
+ * come from the innermost source, ending with its TOK_EOF; the reader then
+ * calls input_pop to go on in the source around it (so it can check what
+ * must end with the source first), or for a `.repeat`, input_next_pass.
+ * An expansion replays a list of tokens.
  *
  * Included files are found as ca65 finds them (checked with 2.19): in the
  * directory of each file being read, innermost first, then in each
@@ -32,6 +33,14 @@
 #define INPUT_MAX_FILES 32
 #define INPUT_MAX_EXPANSIONS 256
 
+/* What a source is. */
+typedef enum InputKind {
+    INPUT_FILE,
+    INPUT_MACRO,  /* a macro's expansion */
+    INPUT_REPEAT, /* a `.repeat`'s body, replayed once for each pass */
+    INPUT_DEFINE  /* a `.define`'s replacement, inside a line */
+} InputKind;
+
 /* A line the stack has started reading (InputStack.on_line). */
 typedef struct InputLine {
     SrcPos pos;       /* its file and line (col 0); in an expansion, the
@@ -50,22 +59,27 @@ typedef struct InputLineStart {
 } InputLineStart;
 
 typedef struct InputSource {
-    bool is_file;
+    InputKind kind;
     /* A file: */
     Scanner scanner;
     StrBuf text;    /* the file's contents */
     char *dir;      /* its directory, ending in a separator, or "" */
     size_t line_off; /* the offset of the next line's text */
     uint32_t nlines; /* lines started so far */
-    /* A macro expansion: */
+    /* An expansion: */
     Token *toks;    /* owned */
     size_t ntoks;
     size_t next;    /* the next token to read */
-    StrId macro;    /* the macro's name */
-    SrcPos call;    /* where it was called */
+    StrId macro;    /* the macro's or define's name */
+    SrcPos call;    /* where it was called (a `.repeat`: the directive) */
     InputLineStart *starts; /* where each line starts; owned */
     size_t nstarts;
     size_t next_start;
+    /* A `.repeat`: */
+    Token *body;    /* the body, which toks is made from; owned */
+    StrId counter;  /* the counter's name, or 0 */
+    uint32_t pass;  /* the pass being read, from 0 */
+    uint32_t passes;
 } InputSource;
 
 typedef struct InputStack {
@@ -75,6 +89,7 @@ typedef struct InputStack {
     size_t cap;
     size_t nfiles;  /* how many of them are files */
     size_t nexpansions;
+    size_t ndefines; /* how many are `.define` replacements */
     InputLineFn on_line; /* if set, called as each line is started */
     void *line_ctx;
 } InputStack;
@@ -97,6 +112,35 @@ void input_push(InputStack *in, const char *name, const char *text, size_t len);
  */
 void input_push_tokens(InputStack *in, StrId macro, const SrcPos *call, Token *toks,
                        size_t ntoks, InputLineStart *starts, size_t nstarts);
+
+/*
+ * Start reading `passes` (at least 1) passes of a `.repeat` at `pos`
+ * whose body is the `ntoks` tokens of `body`, with lines starting as
+ * `starts` says. In each pass, an identifier `counter` (if not 0) is the
+ * pass's number. Takes over `body` and `starts`.
+ */
+void input_push_repeat(InputStack *in, const SrcPos *pos, Token *body, size_t ntoks,
+                       InputLineStart *starts, size_t nstarts, StrId counter,
+                       uint32_t passes);
+
+/*
+ * If the innermost source is a `.repeat` with passes left, start its next
+ * pass and return true.
+ */
+bool input_next_pass(InputStack *in);
+
+/*
+ * Start reading the replacement of `.define` `name` used at `call`: the
+ * `ntoks` tokens of `toks`, which it takes over.
+ */
+void input_push_define(InputStack *in, StrId name, const SrcPos *call, Token *toks,
+                       size_t ntoks);
+
+/*
+ * How deep the sources being read are, not counting `.define`
+ * replacements, which come and go inside a line.
+ */
+size_t input_level(const InputStack *in);
 
 /* The innermost source. */
 InputSource *input_top(InputStack *in);

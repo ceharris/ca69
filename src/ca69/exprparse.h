@@ -87,6 +87,11 @@ typedef struct ExprParser {
      * referenced so far. NULL if symbols can't be used.
      */
     bool (*is_referenced)(void *ctx, const SymRefSyntax *ref, const SrcPos *pos);
+    /*
+     * .definedmacro(name): whether `name` is a macro (one defined with
+     * `.macro`). NULL if there are none.
+     */
+    bool (*is_macro)(void *ctx, StrId name);
 } ExprParser;
 
 /*
