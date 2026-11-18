@@ -1162,10 +1162,9 @@ Current file: a.s
   and without `-l` the argument is checked but the counter isn't (no
   error for more `off`s than `on`s).
 - The listing is written only if assembly succeeds (as ca65's), along
-  with the object file. No pages: ca65's `.pagelength` and
-  `--pagelength` aren't supported. Unlike ca65, no line is listed for
-  the end of the file (ca65 lists an empty one with the final
-  address).
+  with the object file. Pages (`.pagelength`, `--pagelength`) came in
+  milestone 6, task 4. Unlike ca65, no line is listed for the end of
+  the file (ca65 lists an empty one with the final address).
 
 **Macro expansions in the listing.** Both ca65's style and lwasm's,
 because listing every expansion can make a listing very large:
@@ -1818,8 +1817,9 @@ and its source (`repeat.c`, `macro.c`, `nexttok.c`, `scanner.c`,
   - `.version` (decided) is ca69's own version, by ca65's formula of
     major × $100 + minor: $0001 for 0.1. ca65 2.19 gives $0213.
   - `.addrsize(name)` is 1 for a direct symbol, 2 for an absolute one,
-    and 0 if the size isn't known. The name must be defined or imported
-    at that point.
+    and 0 if the size isn't known. As in ca65, a name not seen before
+    is an error, and one only referenced so far is 0 with a warning
+    (see "Small directives as built").
   - `.debuginfo +|-` is `-g`. As in ca65, the last one in the source
     decides for the whole object.
   - `.pagelength n|unlimited` (and `--pagelength n`), n from 32 to 127:
@@ -1923,6 +1923,40 @@ compares the bytes with ca65's.
   `.byte`, `.asciiz` and `.literal` emit strings (`.literal` without
   the map); in `.byte`, a string is a string first, so `.byte "a" + 1`
   is an error, as in ca65.
+
+**Small directives as built (milestone 6, task 4).** `tests/ca65/small.s`
+compares the bytes with ca65's, apart from `.version` and `.fatal`.
+
+- `.end` and `.fatal` set `Asm.stop`. The statement then leaves the
+  input at its end of line, so the next line isn't read (not listed,
+  and no errors from it). After `.end`, each open file and expansion is
+  closed, from the innermost, with the usual end-of-file checks, so an
+  `.if` left open is an error, as in ca65. As in ca65, the rest of the
+  line after `.end` is ignored (`.end start`, as other assemblers write
+  it). After `.fatal`, nothing more is checked: no errors for open
+  scopes or undefined symbols. ca65 prints its fatal error without a
+  position; ca69's has one.
+- `.addrsize(name)` (checked with ca65 2.19): a name never seen is an
+  error; one only referenced so far, or whose value isn't known yet,
+  is 0 with a warning, as in ca65. An import's size is the one
+  declared (absolute if none); a label in a relocatable segment has its
+  segment's (as ca65's labels do); any other symbol's is its value's
+  (`symtab_value_size`: a constant from 0 to 255 is direct, and any
+  other is absolute, where ca65 would give 3 or 4 above $FFFF).
+- `.time` is read each time it is used (`time()`), as in ca65.
+  `.version` comes from the project version (`CA69_VERSION_MAJOR` and
+  `_MINOR` in `version.h`).
+- `.debuginfo` sets `AsmOptions.debug_info`, which the object writer
+  reads at the end, so the last one decides, whatever `-g` says.
+- Pages: `Listing.page_length` (from `--pagelength`, then each
+  `.pagelength`) is used when the listing is written, so the last one
+  decides, as in ca65. A page has that many lines, the header's 4
+  included; the next starts with a form feed and the header again, once
+  there is another line to write, and the header names the file of the
+  line before it. Checked with ca65: pages break at the same rows, except
+  that ca65 lists an empty line at the end of each file and ca69
+  doesn't. `--pagelength` takes 32 to 127, or -1 for no pages, as ca65's
+  does.
 
 **Scoped names outside the assembler.** Inside the assembler, names
 follow ca65. In the map, exports are by name only (an export's name is
