@@ -1414,7 +1414,7 @@ static void test_cheap_locals(void)
                          "which it belongs to");
     CHECK_ASM("lda #@x\ng:", "error: cheap local '@x' must come after a label or constant");
     CHECK_ASM("g:\n@x: nop\n@x: nop", "error: '@x' is already defined");
-    CHECK_ASM("g:\n@x nop", "error: expected ':' or '=' after a cheap local");
+    CHECK_ASM("g:\n@x nop", "error: expected ':', '=' or '.set' after a cheap local");
     CHECK_ASM("g:\n.export @x\n@x:", "error: cheap local '@x' can't be exported");
     CHECK_ASM("g:\n.import f, @x", "error: cheap local '@x' can't be imported");
 }
@@ -1796,7 +1796,7 @@ static void test_scopes(void)
     CHECK_ASM(".scope sc\n.endscope\nlda #sc::k", "error: undefined symbol 'sc::k'");
     CHECK_ASM(".proc pr\nlda nope\n.endproc", "error: undefined symbol 'pr::nope'");
     CHECK_ASM("nope::k = 1", "error: there is no scope 'nope'");
-    CHECK_ASM("sc::k nop", "error: expected ':' or '=' after the symbol name");
+    CHECK_ASM("sc::k nop", "error: expected ':', '=' or '.set' after the symbol name");
 
     /* Opening and closing. */
     CHECK_ASM(".scope sc\n.endscope\n.scope sc\n.endscope",
@@ -2016,6 +2016,133 @@ static void test_label_sizes(void)
     CHECK_ASM(".import im\n.byte .sizeof(im)", "error: 'im' has no size");
 }
 
+static void test_variables(void)
+{
+    AsmOptions r;
+    asm_default_options(&r);
+
+    /* Each use has the value at that point; one before the first .set has
+       the first (as in ca65). */
+    CHECK_ASM("v .set 1\nlda #v\nv .set v + 1\nlda #v\nV .SET 9", "86 01 86 02");
+    CHECK_ASM("lda #v\nv .set 3\nv .set 4\nlda #v", "86 03 86 04");
+    CHECK_ASM("lda v\nv .set $1234\nv .set 5", "b6 12 34");
+    CHECK_ASM(".macro count\ncnt .set cnt + 1\n.endmacro\ncnt .set 0\ncount\ncount\n.byte cnt",
+              "02");
+    CHECK_ASM("v .set 1\n.byte .defined(v)\n.ifdef v\nnop\n.endif", "01 12");
+    /* Cheap locals and names with scopes. */
+    CHECK_ASM("g: nop\n@v .set 1\n.byte @v\n@v .set 2\n.byte @v", "12 01 02");
+    CHECK_ASM(".scope sc\n.endscope\nsc::v .set 4\n.byte sc::v\nsc::v .set 5\n.byte sc::v",
+              "04 05");
+    CHECK_ASM("cnt .set 0\n.proc pr\n::cnt .set ::cnt + 1\n.byte ::cnt\n.endproc\n.byte cnt",
+              "01 01");
+    /* A use from a scope inside has the value .set gave last. */
+    CHECK_ASM("v .set 1\n.proc pr\nlda #v\n::v .set 2\nlda #v\n.endproc", "86 01 86 02");
+    /* A new value starts a cheap-local scope, as any definition does. */
+    CHECK_ASM("v .set 1\n@l: nop\nv .set 2\nbra @l", "error: undefined symbol '@l'");
+
+    CHECK_ASM("v = 1\nv .set 2", "error: 'v' is defined, and not with .set, so .set can't "
+                                 "change it");
+    CHECK_ASM("v .set 1\nv = 2", "error: 'v' was defined with .set, so only .set can change it");
+    CHECK_ASM("v .set 1\nv: nop", "error: 'v' was defined with .set, so only .set can change it");
+    CHECK_ASM(".export v\nv .set 1", "error: 'v' is exported, so it can't be defined with .set");
+    CHECK_ASM("v .set 1\n.export v", "error: 'v' was defined with .set, so it can't be exported");
+    CHECK_ASM("v .set 1\n.global v",
+              "error: 'v' was defined with .set, so it can't be declared global");
+    CHECK_ASM(".import v\nv .set 1", "error: 'v' is imported, so it can't be defined here");
+    CHECK_ASM_OPT("v .set lbl\nlbl: nop", &r,
+                  "error: the value must be a constant known at this point");
+    CHECK_ASM("v .set fwd\nfwd = 1", "error: the value must be a constant known at this point");
+    /* As for any name (task 2's rule; ca65 would make a new pr::v here). */
+    CHECK_ASM("v .set 1\n.proc pr\n.byte v\nv .set 2\n.endproc",
+              "error: 'v' can't be defined in this scope after a use of '::v'");
+    CHECK_ASM(".set 1", "error: unknown or unsupported directive '.set'");
+}
+
+static void test_referenced(void)
+{
+    /* Used in an expression, or exported (not .global or .import), so far. */
+    CHECK_ASM(".byte .referenced(fn), .ref(nope)\n.export fn\n.byte .referenced(fn)\n"
+              ".byte .referenced(f2)\n.global f2\n.import f3\n"
+              ".byte .referenced(f2), .referenced(f3)\nfn: nop\nf2: nop",
+              "00 00 01 00 00 00 12 12");
+    CHECK_ASM(".byte .referenced(x1)\nlda x1\n.byte .referenced(x1)\nx1 = 1",
+              "00 96 01 01");
+    CHECK_ASM(".ifref x1\nnop\n.endif\n.ifnref x1\nswi\n.endif\nlda #x1\n"
+              ".ifref x1\nnop\n.endif\n.ifnref x1\nswi\n.endif\nx1 = 1",
+              "3f 86 01 12");
+    /* Not by .defined, .ifdef, .sizeof, or a line not assembled. */
+    CHECK_ASM("l1: nop\n.byte .defined(l1), .sizeof(l1)\n.ifdef l1\n.endif\n.if 0\nlda l1\n"
+              ".endif\n.byte .referenced(l1)",
+              "12 01 01 00");
+    /* In .assert, and in its own line. */
+    CHECK_ASM("l1: nop\n.assert l1 = 0, error\n.byte .referenced(l1)", "12 01");
+    CHECK_ASM("g: nop\n@lc: .byte @lc, .referenced(@lc)", "12 01 01");
+    CHECK_ASM(".scope sc\nin = 1\n.endscope\n.byte .referenced(sc::in), sc::in, "
+              ".referenced(sc::in)",
+              "00 01 01");
+    /* A variable stays referenced when .set changes it. */
+    CHECK_ASM("v .set 1\n.byte v\nv .set 2\n.byte .referenced(v)", "01 01");
+    /* A use in a scope of a name defined around it references that one
+       (task 2's lookup; ca65 references an undefined pr::outer instead). */
+    CHECK_ASM("outer = 1\n.proc pr\nlda #outer\n.endproc\n.byte .referenced(outer)",
+              "86 01 01");
+    /* Not yet defined: the use is pr::later's until the end, as in ca65. */
+    CHECK_ASM(".proc pr\nlda #later\n.endproc\n.byte .referenced(later)\nlater = 1",
+              "86 01 00");
+
+    /* .referto (.refto) counts as a use. */
+    CHECK_ASM(".referto later\n.ifref later\nnop\n.endif\n.refto ::l2\n"
+              ".byte .referenced(l2)\nlater = 1\nl2 = 2",
+              "12 01");
+    CHECK_ASM(".referto never", "error: undefined symbol 'never'");
+    CHECK_ASM(".referto :+\n:", "error: expected symbol name, found ':'");
+    CHECK_ASM(".ifref 1\n.endif", "error: expected symbol name, found integer 1");
+}
+
+static void test_segment_stacks(void)
+{
+    AsmOptions r;
+    asm_default_options(&r);
+
+    /* Shortcuts for .segment. */
+    CHECK_ASM_OPT(".rodata\n.byte 1\n.data\n.byte 2\n.bss\n.res 1\n.code\nnop", &r,
+                  "12 | RODATA: 01 | DATA: 02 | BSS: --");
+    CHECK_ASM_OPT(".segment \"BSS\": direct\nv: .res 1\n.code\nlda v\n.bss\nw: .res 1", &r,
+                  "96 .. | BSS: -- --");
+    CHECK_ASM_OPT(".segment \"BSS\": direct\n.code\n.segment \"BSS\": absolute", &r,
+                  "error: segment 'BSS' is direct, so it can't be absolute");
+
+    /* .pushseg and .popseg, each segment keeping its .org region. */
+    CHECK_ASM_OPT("nop\n.pushseg\n.data\n.byte 1\n.pushseg\n.rodata\n.byte 2\n.popseg\n"
+                  ".byte 3\n.popseg\nswi",
+                  &r, "12 3f | DATA: 01 03 | RODATA: 02");
+    CHECK_ASM_OPT(".data\n.org $2000\n.pushseg\n.code\nnop\n.popseg\nl1: lda #.hibyte(l1)",
+                  &r, "12 | DATA: 86 20");
+    CHECK_ASM(".popseg", "error: '.popseg' without '.pushseg'");
+    CHECK_ASM(".pushseg\n.pushseg\n.pushseg\n.pushseg\n.pushseg\n.pushseg\n.pushseg\n.pushseg\n"
+              ".pushseg\n.pushseg\n.pushseg\n.pushseg\n.pushseg\n.pushseg\n.pushseg\n.pushseg\n"
+              ".pushseg",
+              "error: '.pushseg' can save at most 16 segments");
+    CHECK_ASM(".pushseg\nnop\n.pushseg", "12");
+    CHECK_INT_EQ(warnings, 1);
+    CHECK_STR_EQ(first_warning, "this '.pushseg' has no '.popseg'");
+
+    /* .pushcpu and .popcpu. */
+    CHECK_ASM(".pushcpu\n.setcpu \"6309\"\nldq #1\n.popcpu\nnop",
+              "cd 00 00 00 01 12");
+    CHECK_ASM(".pushcpu\n.setcpu \"6309\"\n.popcpu\nldq #1",
+              "error: 'ldq' is a 6309 instruction");
+    CHECK_ASM(".setcpu \"6309\"\n.pushcpu\n.setcpu \"6809\"\n.popcpu\nldq #1",
+              "cd 00 00 00 01");
+    CHECK_ASM(".popcpu", "error: '.popcpu' without '.pushcpu'");
+    CHECK_ASM(".pushcpu\n.pushcpu\n.pushcpu\n.pushcpu\n.pushcpu\n.pushcpu\n.pushcpu\n.pushcpu\n"
+              ".pushcpu",
+              "error: '.pushcpu' can save at most 8 CPUs");
+    CHECK_ASM(".pushcpu\nnop", "12");
+    CHECK_INT_EQ(warnings, 1);
+    CHECK_STR_EQ(first_warning, "this '.pushcpu' has no '.popcpu'");
+}
+
 static void test_scoped_symbols(void)
 {
     AsmOptions r;
@@ -2124,6 +2251,9 @@ int main(void)
     RUN_TEST(test_sizeof);
     RUN_TEST(test_structs);
     RUN_TEST(test_label_sizes);
+    RUN_TEST(test_variables);
+    RUN_TEST(test_referenced);
+    RUN_TEST(test_segment_stacks);
     RUN_TEST(test_scoped_symbols);
     free(first_error);
     free(first_warning);
