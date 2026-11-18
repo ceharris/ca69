@@ -2127,7 +2127,7 @@ Decisions for milestones 5 to 8 are under "Milestones 5 to 8".
 
 ## Current status
 
-*Updated 2026-11-18 (milestone 6, task 2 merged in #48). Update this section whenever a PR merges.*
+*Updated 2026-11-18 (milestone 6, task 3 merged in #49). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -2325,7 +2325,7 @@ What milestone 5 leaves for milestone 6:
 |---|---|---|
 | 1 | Expansions: `.repeat`/`.endrepeat` (a counter, nesting, listed on the `.repeat` line), `.exitmacro` inside it; `.define`/`.undefine` (a layer between the input stack and the token reader, so defines are replaced everywhere, bodies included); `.definedmacro`, `.delmacro`. | merged (#47) |
 | 2 | Token and string functions: `.concat`, `.left`, `.mid`, `.right`, `.string`, `.ident`, `.sprintf` (run in `asm_advance`, with constant expressions); `.strat`, `.tcount`, `.match`, `.xmatch`, `.ismnemonic`. | merged (#48) |
-| 3 | Characters and how text is read: `.charmap`, `.pushcharmap`/`.popcharmap`, `.literal`, translation of strings and character constants; `.linecont`, `.localchar`, `.case` and `-i`; the text features (`string_escapes`, `c_comments`, ...). | |
+| 3 | Characters and how text is read: `.charmap`, `.pushcharmap`/`.popcharmap`, `.literal`, translation of strings and character constants; `.linecont`, `.localchar`, `.case` and `-i`; the text features (`string_escapes`, `c_comments`, ...). | merged (#49) |
 | 4 | Small directives: `.fatal`, `.end`, `.time`, `.version`, `.addrsize`, `.debuginfo`, `.pagelength` and `--pagelength`. Milestone 6 done. | |
 
 Each task adds sources compared with ca65 to `tests/ca65/`, plus unit
@@ -2336,9 +2336,11 @@ Tasks 3 and 4 depend on nothing else in the milestone. Estimates are
 about 500, 450, 400 and 200 lines of non-test source. Task 1 came to
 about 720, of which `define.c` is about 330. Task 2 came to about 865,
 of which `tokfunc.c` is about 480 (largely `.sprintf` and error
-handling) and the expression functions about 210.
+handling) and the expression functions about 210. Task 3 came to about
+500, mostly the scanner's options (about 260) and the directives that
+set them.
 
-**Next: milestone 6, task 3.**
+**Next: milestone 6, task 4.**
 
 ## Open questions
 
