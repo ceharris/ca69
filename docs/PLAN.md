@@ -1434,7 +1434,16 @@ and function names:
   `.left`, `.mid`, `.right`, `.string`, `.ident`, `.sprintf`, `.strat`,
   `.tcount`, `.match`, `.xmatch`, `.ismnemonic`, `.charmap`,
   `.pushcharmap`/`.popcharmap`, `.literal`, `.linecont`, `.localchar`,
-  `.case`, `.fatal`, `.end`, `.time`, `.version`.
+  `.case`, `.fatal`, `.end`, `.time`, `.version`; and `.addrsize`,
+  `.debuginfo` and `.pagelength`, which this inventory missed (added
+  when milestone 6 was planned, by the user's decision). Also ca65's
+  `.feature`s that change only how text is read (decided then):
+  `string_escapes`, `c_comments`, `underline_in_numbers`,
+  `loose_string_term`, `loose_char_term`, `missing_char_term`,
+  `at_in_identifiers`, `dollar_in_identifiers`,
+  `leading_dot_in_identifiers`, `line_continuations` (`.linecont`), and
+  `addrsize` (accepted and ignored, as in ca65 2.19, where `.addrsize`
+  works without it).
 - Linking: `.forceimport` (milestone 7), `.dbg` (with `--dbgfile`,
   milestone 8).
 - Not implemented: the 6502-only `.a16`/`.a8`, `.i16`/`.i8`, `.asize`,
@@ -1451,6 +1460,13 @@ and function names:
   out. So are `.condes`, `.constructor`, `.destructor` and
   `.interruptor`, with ld65's `CONDES` feature (tables of routines the
   linker gathers, which cc65's C runtime uses), unless a use appears.
+  Of ca65's `.feature`s, the 6502-only `bracket_as_indirect` and
+  `long_jsr_jmp_rts` are left out, and so (decided when milestone 6 was
+  planned) are those that change statements rather than text:
+  `labels_without_colons`, `dollar_is_pc`, `pc_assignment`,
+  `ubiquitous_idents` and `force_range`. They mostly serve sources
+  written for other assemblers, which the planned translator (below)
+  is for. ca65's `.null` names a token that no directive uses.
 
 **When a milestone is done; tests compared with ca65.** ca65 assembles
 only 6502 code, but data directives, symbols, structures, `.repeat`,
@@ -1641,10 +1657,154 @@ and `SymRef`, `condasm.c`, `pseudo.c`); `tests/ca65/variables.s` and
   input get a warning, as in ca65, but at the latest push left (ca65's
   has no position), one for each stack.
 
-And for milestone 6: `.repeat 3, i` / `.byte i` makes 0, 1, 2, listed
-on the `.repeat` line as a macro call's bytes are. `.define TWICE(v)
-(v*2)` works in expressions. `.charmap 'A', $C1` maps both `"A"` in
-strings and the character constant `'A'`.
+**Text and tokens (milestone 6).** Checked with ca65 2.19, its manual
+and its source (`repeat.c`, `macro.c`, `nexttok.c`, `scanner.c`,
+`pseudo.c`, `expr.c`, `feature.c`, `listing.c`,
+`common/tgttrans.c`). As ca65, except where marked as decided.
+
+- **Where each works.** ca65 handles these at three levels, and ca69
+  does the same:
+  - `.define` names are replaced as tokens are read (in ca65's
+    scanner), so everywhere. That includes skipped lines, and bodies
+    being stored by `.macro`, `.define` and `.repeat`: a body stores a
+    define's tokens as they are then, so `.byte ONE` in a macro still
+    gives 1 after `.undefine ONE` / `.define ONE 7`. Only the name after
+    `.define` and `.undefine` isn't replaced. In ca69 this is a layer
+    between the input stack and the token reader. The reader's lookahead
+    must not read the name after `.define` before replacement is turned
+    off.
+  - The token functions `.concat`, `.left`, `.mid`, `.right`,
+    `.string`, `.ident` and `.sprintf` run when the parser reaches them
+    (ca65's `NextTok`). They don't run while a body is stored or a line
+    is skipped. Some take constant expressions, parsed on the spot
+    (`.left(.tcount(x)-1, x)`), so in ca69 they run in `asm_advance`,
+    above the token reader. Their results go back into the input as a
+    short expansion.
+  - The rest are expression functions (`.strat`, `.tcount`, `.match`,
+    `.xmatch`, `.ismnemonic`, `.definedmacro`, `.addrsize`, `.time`,
+    `.version`) or directives.
+- **`.repeat count[, name]` ... `.endrepeat` (`.endrep`).**
+  - The count must be a constant known on its line, and at least 0.
+  - The body is stored like a macro's, nested `.repeat`s included, and
+    replayed `count` times. Each identifier `name` in it is replaced by
+    the number of the pass, from 0. Only identifiers are replaced:
+    `.strlen("i")` stays as it is.
+  - Nested repeats work: `.repeat 2, i` / `.repeat 2, j` /
+    `.byte i*16+j` gives 00 01 10 11. An inner repeat or a label named
+    like an outer counter is an error, because the name has already
+    been replaced by a number.
+  - A count of 0, or an empty body, does nothing.
+  - A repeat's bytes are listed on the `.repeat` line, as a macro
+    call's are.
+- **`.exitmacro` in a `.repeat` (decided).** Inside a macro, it ends
+  the macro's expansion and the repeats inside it at once, as the
+  manual says ("abort a macro expansion immediately"). ca65 2.19 runs
+  the remaining repeats to the end, and skips only the macro's lines
+  after them. With `.repeat n, q` / `.if q = 1` / `.exitmacro` /
+  `.endif` / `.byte $50+q`, `m 3` gives 50 51 52 in ca65 and 50 in
+  ca69. Outside a macro, `.exitmacro` is an error, even in a `.repeat`.
+- **`.define name[(params)] tokens`.**
+  - The body is the rest of the line. A `(` straight after the name
+    always starts the parameter list, so `.define SP (9)` is an error.
+  - A call takes its arguments **without** parentheses, as the manual
+    says. They are separated by commas, and the last one runs to the
+    end of the line. Each may be wrapped in `{}`, which isn't kept and
+    ends it. There must be as many arguments as parameters ("Macro
+    parameter #2 is empty").
+  - So with `.define TWICE(v) (v*2)`: `TWICE 3` is 6; `TWICE(3)+1` is 5,
+    because the argument is `(3)+1`, giving `((3)+1*2)`; and
+    `TWICE {3}+1` is 7.
+  - A define that uses its own name is an error ("Cannot expand an
+    incomplete macro").
+  - Names are case-sensitive and share the namespace with `.macro`
+    ("A macro named 'mm' is already defined").
+  - Replacement works on tokens, so even `.define EQU =` works.
+  - `.undefine` (`.undef`) removes a define.
+- **`.definedmacro(name)` and `.delmacro`.** `.definedmacro` is 1 for a
+  `.macro` name. A define's name is replaced before the function sees
+  it. `.delmacro name` (`.delmac`) deletes a `.macro`. It is an error
+  for a define, and during the macro's own expansion ("Cannot delete a
+  macro that is currently expanded").
+- **Token functions.**
+  - `.concat("ab", "cd", "")` makes one string.
+  - `.left(n, tokens)`, `.right(n, tokens)` and `.mid(start, n,
+    tokens)` take tokens, optionally in `{}`, so that they can include
+    commas: `.left(3, {1, 2, 3})` is `1 , 2`. Negative counts are taken
+    as 0. A `.mid` start outside 0 to 100 is silently taken as 0.
+  - `.string(x)` turns into a string: a name, with its scopes as
+    written (`::sc::nm`); a cheap local, with its `@`; or a constant
+    expression, in decimal.
+  - `.ident("lab")` turns a string into a name (or a cheap local). It
+    is an error if the string isn't a valid name.
+  - `.sprintf(format, ...)` takes `%%`, the flags `-+ #0`, a width and
+    a precision in digits, and the conversions `d i o u x X` (constant
+    expressions), `s` (strings) and `c` (1 to 255).
+- **Expression functions.**
+  - `.strat("hello", 1)` is `'e'`, put through the character map. An
+    index outside the string is a range error.
+  - `.tcount(tokens)` counts the tokens. Braces around them aren't
+    counted, and `.tcount()` is 0.
+  - `.match(a, b)` is 1 when the two lists have the same kinds of token
+    (`.match(1 2, 3 4)` is 1, an identifier and a string 0). `.xmatch`
+    also compares their values.
+  - `.ismnemonic(name)` (`.ismnem`) is 1 for an instruction of the
+    current CPU, so `.ismnemonic(ldq)` is 1 only on the 6309.
+- **Character maps.**
+  - `.charmap index, code`: both are constants from 0 to 255. The map
+    starts as the identity.
+  - These are put through the map:
+    - strings in `.byte` and `.asciiz`;
+    - `.strat`'s result;
+    - every character constant in an expression, wherever it is:
+      `'A'`, `.dbyt 'A'`, `.if 'A' = $C1`, and `.charmap`'s own index.
+      So after `.charmap 'A', $C1`, `.charmap 'A', $11` maps $C1.
+  - These aren't:
+    - strings in `.literal` (its character constants are expressions,
+      so they are);
+    - strings in `.out`, `.error` and the token functions. A string
+      `.sprintf` makes is translated when `.byte` uses it.
+  - `.pushcharmap`/`.popcharmap` save and restore the map, at most 16
+    deep. A stack not empty at the end gets a warning, as the segment
+    and CPU stacks do.
+- **How text is read.**
+  - `.linecont +|-` is the same as `.feature line_continuations`: a
+    backslash at the end of a line, outside a comment, joins the next
+    line to it.
+  - `.localchar '@'|'?'` sets the character that starts cheap locals
+    (`?loc`).
+  - `.case -` (and ca65's `-i`, `--ignore-case`) makes names
+    case-insensitive. ca65 does this by upper-casing them, so they are
+    upper-case in objects, maps and label files too (`.export lowup`
+    exports `LOWUP`). `.case +` switches back.
+  - The text features (`--feature` sets each from the start):
+    - `string_escapes`: `\\ \' \" \t \r \n \xNN` in strings, put
+      through the map like other characters.
+    - `c_comments`: `/* ... */`, not nested.
+    - `underline_in_numbers`: `$FF_FF`.
+    - `loose_string_term`: strings in `'`. `loose_char_term`: character
+      constants in `"`.
+    - `missing_char_term`: `'a` without its closing quote. It doesn't
+      work together with `loose_string_term`.
+    - `at_in_identifiers` and `dollar_in_identifiers`: `@` or `$` in a
+      name, but not first.
+    - `leading_dot_in_identifiers`: `.name` is a name when it isn't a
+      directive.
+- **Small directives.**
+  - `.fatal "message"` is an error, and assembly stops.
+  - `.end` ends the input: nothing after it is read, not even the rest
+    of the files that included this one. In a macro expansion, ca65
+    2.19 fails an internal check; ca69 ends there as anywhere else.
+  - `.time` is the time of assembly, in seconds since 1970.
+  - `.version` (decided) is ca69's own version, by ca65's formula of
+    major × $100 + minor: $0001 for 0.1. ca65 2.19 gives $0213.
+  - `.addrsize(name)` is 1 for a direct symbol, 2 for an absolute one,
+    and 0 if the size isn't known. The name must be defined or imported
+    at that point.
+  - `.debuginfo +|-` is `-g`. As in ca65, the last one in the source
+    decides for the whole object.
+  - `.pagelength n|unlimited` (and `--pagelength n`), n from 32 to 127:
+    a form feed and the listing's header again every n lines, as ca65.
+    ca69's header is already ca65's.
 
 **Scoped names outside the assembler.** Inside the assembler, names
 follow ca65. In the map, exports are by name only (an export's name is
@@ -1841,7 +2001,7 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 3 | Core ca65 features: segment attributes and direct segments, `.importdp`/`.exportdp`/`.globaldp`/`.global`, `.org`, data directives, `.include`/`.incbin`, `.setcpu`, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, `.setdp`, `.assert`; `bss` segments in `ld69` | Real programs build (**done**) |
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator (**done**) |
 | 5 | Scopes and data structures: `.proc`/`.scope` and qualified names, `.struct`/`.union`/`.enum`/`.tag`/`.sizeof`, `.set`, `.referenced`, segment and CPU shortcuts; tests compared with ca65 | Each feature gives the symbol values and bytes ca65 2.19 gives (**done**) |
-| 6 | Text and tokens: `.repeat`, `.define`, token and string functions, `.match`, `.charmap`, and the small directives (`.fatal`, `.end`, `.time`, ...) | Likewise |
+| 6 | Text and tokens: `.repeat`, `.define`, token and string functions, `.match`, `.charmap`, ca65's text features, and the small directives (`.fatal`, `.end`, `.time`, ...) | Likewise |
 | 7 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects |
 | 8 | Linker features and debug information: `SYMBOLS` and `ld69 -D`, a start address (`-S`), `run`/`offset`/`align_load`/segment `fillval`, `--dbgfile` with line tables, other label-file formats (VICE's) | Each as ld65 2.19, where ld65 has it |
 
@@ -1849,7 +2009,7 @@ Decisions for milestones 5 to 8 are under "Milestones 5 to 8".
 
 ## Current status
 
-*Updated 2026-11-18 (milestone 5, task 4 merged in #45; milestone 5 done). Update this section whenever a PR merges.*
+*Updated 2026-11-18 (milestone 6 planned). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -2036,13 +2196,28 @@ What milestone 5 leaves for milestone 6:
   character constants.
 - Expression functions are parsed in `exprparse.c` (`parse_function`),
   where `.strat`, `.tcount`, `.match` and the like join `.strlen`.
-- Notes already checked with ca65 for milestone 6 are under "Scopes,
-  structures and the rest of milestone 5" ("And for milestone 6"); the
-  directive inventory under "Milestones 5 to 8" lists its directives.
+- The directive inventory under "Milestones 5 to 8" lists milestone
+  6's directives, and "Text and tokens (milestone 6)" has its
+  decisions.
 
-**Next: plan milestone 6** (text and tokens): split it into tasks, as
-#41 did for milestone 5, checking each feature with ca65 2.19 and its
-source, and asking the user where ca65 and the plan disagree.
+**Milestone 6 — planned** (decisions under "Text and tokens
+(milestone 6)"), as these tasks:
+
+| Task | Work | Status |
+|---|---|---|
+| 1 | Expansions: `.repeat`/`.endrepeat` (a counter, nesting, listed on the `.repeat` line), `.exitmacro` inside it; `.define`/`.undefine` (a layer between the input stack and the token reader, so defines are replaced everywhere, bodies included); `.definedmacro`, `.delmacro`. | next |
+| 2 | Token and string functions: `.concat`, `.left`, `.mid`, `.right`, `.string`, `.ident`, `.sprintf` (run in `asm_advance`, with constant expressions); `.strat`, `.tcount`, `.match`, `.xmatch`, `.ismnemonic`. | |
+| 3 | Characters and how text is read: `.charmap`, `.pushcharmap`/`.popcharmap`, `.literal`, translation of strings and character constants; `.linecont`, `.localchar`, `.case` and `-i`; the text features (`string_escapes`, `c_comments`, ...). | |
+| 4 | Small directives: `.fatal`, `.end`, `.time`, `.version`, `.addrsize`, `.debuginfo`, `.pagelength` and `--pagelength`. Milestone 6 done. | |
+
+Each task adds sources compared with ca65 to `tests/ca65/`, plus unit
+tests for the 6809 sides (`.ismnemonic(ldq)` on each CPU, defines in
+operands, `.addrsize` of direct symbols). Task 2 needs task 1, since its
+results go back into the input as expansions and its tests use defines.
+Tasks 3 and 4 depend on nothing else in the milestone. Estimates are
+about 500, 450, 400 and 200 lines of non-test source.
+
+**Next: milestone 6, task 1.**
 
 ## Open questions
 
