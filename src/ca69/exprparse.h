@@ -20,8 +20,9 @@
  * `::name`, `@local`, unnamed references `:+` / `:--`), `*` (the program
  * counter), parenthesized expressions, and the functions .lobyte, .hibyte,
  * .bankbyte, .loword, .hiword, .min, .max, .strlen and .sizeof, and
- * .defined (.def), .referenced (.ref), .const and .blank, which are
- * decided when they are read (a constant 0 or 1).
+ * .defined (.def), .referenced (.ref), .const, .blank, .definedmacro,
+ * .ismnemonic (.ismnem), .match, .xmatch, .tcount and .strat, which are
+ * decided when they are read (a constant).
  *
  * Unary `<` and `>`: in byte mode (`.feature lt_gt_bytes`) they are ca65's
  * low-byte and high-byte operators. Otherwise they force operand sizes,
@@ -92,6 +93,17 @@ typedef struct ExprParser {
      * `.macro`). NULL if there are none.
      */
     bool (*is_macro)(void *ctx, StrId name);
+    /*
+     * .ismnemonic(name): whether `name` is an instruction of the current
+     * CPU. NULL if there are none.
+     */
+    bool (*is_mnemonic)(void *ctx, StrId name);
+    /*
+     * The value of `e`, if it is a constant known at this point (for
+     * .strat's index); false, without reporting it, if it isn't. `e`
+     * remains the parser's. NULL if this can't be known.
+     */
+    bool (*value_of)(void *ctx, Expr *e, int32_t *value);
 } ExprParser;
 
 /*

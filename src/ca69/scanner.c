@@ -16,6 +16,17 @@ static bool is_ident_char(int c)
     return is_ident_start(c) || (c >= '0' && c <= '9');
 }
 
+bool scanner_is_name(const char *text, size_t len)
+{
+    if (len == 0 || !is_ident_start((unsigned char)text[0]))
+        return false;
+    for (size_t i = 1; i < len; i++) {
+        if (!is_ident_char((unsigned char)text[i]))
+            return false;
+    }
+    return true;
+}
+
 static bool is_digit(int c)
 {
     return c >= '0' && c <= '9';

@@ -173,8 +173,8 @@ void define_token_source(void *asm_, Token *tok)
     for (;;) {
         input_token_source(&a->input, tok);
         if (tok->kind == TOK_EOF) {
-            /* A replacement ends without a token of its own. */
-            if (input_top(&a->input)->kind == INPUT_DEFINE) {
+            /* A replacement (or a function's result) ends without a token of its own. */
+            if (input_kind_inline(input_top(&a->input)->kind)) {
                 input_pop(&a->input);
                 continue;
             }
@@ -197,7 +197,19 @@ static bool at_end_of_line(Asm *a)
     return ends_line(asm_cur(a));
 }
 
+static bool read_define(Asm *a);
+
 bool define_define(Asm *a)
+{
+    /* Token functions in the body run where it is used, as in ca65. */
+    a->funcs_off++;
+    bool ok = read_define(a);
+    a->funcs_off--;
+    return ok;
+}
+
+/* define_define, with token functions off. */
+static bool read_define(Asm *a)
 {
     const Token *t = asm_cur(a);
     if (t->kind != TOK_IDENT) {

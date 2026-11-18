@@ -1740,6 +1740,21 @@ and its source (`repeat.c`, `macro.c`, `nexttok.c`, `scanner.c`,
   - `.sprintf(format, ...)` takes `%%`, the flags `-+ #0`, a width and
     a precision in digits, and the conversions `d i o u x X` (constant
     expressions), `s` (strings) and `c` (1 to 255).
+  - **`.sprintf`'s formatting (decided): C's rules, on 32-bit values.**
+    ca65 2.19 formats with its own printf, which differs from C: it
+    pads `%5s` and `%3c` on the wrong side (`ab   ` for `%5s`, `   ab`
+    for `%-5s`), takes `%x` as signed (`-1` for -1), and gives `%X`,
+    `%u` and `%o` of a negative value as 64 bits (`%u` of -1 is
+    18446744073709551615). ca69 does as C's printf does with ca69's
+    32-bit values: `   ab`, `ab   `, `ffffffff`, 4294967295.
+  - **A define's arguments (decided: a known difference).** ca65 runs
+    the token functions while it reads a `.define`'s arguments, so with
+    two parameters, `SUM .concat("a", "b"), 3` passes `"ab"` and 3.
+    ca69 reads a define's arguments below the layer where the functions
+    run, so they are passed unrun, and that argument ends at the comma
+    inside `.concat`'s parentheses (an error). In braces it works as in
+    ca65: `SUM {.concat("a", "b")}, 3`. One-parameter defines, and
+    arguments without commas, give the same results as ca65.
 - **Expression functions.**
   - `.strat("hello", 1)` is `'e'`, put through the character map. An
     index outside the string is a range error.
@@ -1747,7 +1762,11 @@ and its source (`repeat.c`, `macro.c`, `nexttok.c`, `scanner.c`,
     counted, and `.tcount()` is 0.
   - `.match(a, b)` is 1 when the two lists have the same kinds of token
     (`.match(1 2, 3 4)` is 1, an identifier and a string 0). `.xmatch`
-    also compares their values.
+    also compares their values. Each directive and function is its own
+    kind of token, as in ca65 (`.match(.byte, .res)` is 0), with ca65's
+    aliases the same (`.xmatch(.def, .defined)` is 1); an operator's
+    spellings are the same token (`.xmatch(.and, &&)` is 1). Names are
+    compared with their case.
   - `.ismnemonic(name)` (`.ismnem`) is 1 for an instruction of the
     current CPU, so `.ismnemonic(ldq)` is 1 only on the 6309.
 - **Character maps.**
@@ -1836,6 +1855,38 @@ and `define.s` compare the bytes with ca65's.
 - `.definedmacro` and `.delmacro` are for `.macro` names, as in ca65.
   Deleting a macro while it is being expanded is an error, as in ca65,
   though ca69's expansions copy their tokens.
+
+**Token functions as built (milestone 6, task 2).** `tests/ca65/tokfunc.s`
+compares the bytes with ca65's.
+
+- The token reader takes a filter (`tokreader_set_filter`), called as
+  each token becomes current; `tokfunc.c` is the Asm's. When the
+  current token is `.concat`, `.ident`, `.left`, `.mid`, `.right`,
+  `.sprintf` or `.string`, it reads the arguments (running the
+  functions in them as they become current, as ca65's `NextTok` does)
+  and leaves the result current. A string or name replaces the `)`;
+  the tokens of `.left`, `.mid` and `.right` are an input source
+  (`INPUT_RESULT`), followed by the token after the `)`, that comes and
+  goes inside a line as a define's replacement does. Tokens a parser
+  has peeked at are filtered only when they become current.
+- `Asm.funcs_off` turns them off while a body is stored (`.macro`,
+  `.repeat`, `.define`: ca65's raw token mode), and they don't run
+  where `cond_active` is false. An `.elseif` whose condition is to be
+  read makes its branch active before reading it, so that they run in
+  it, as in ca65.
+- As ca65, `(` and `)` don't nest in their token lists: the first `)`
+  ends one (`.left(1, (2))` takes `( 2`), so lists with `)` go in `{}`.
+  `.string` of something starting with a name takes the name
+  (`.string(n+0)` is an error; `.string(0+n)` isn't).
+- After an error the rest of the line is skipped without running the
+  functions in it, and a TOK_INVALID (already reported) is left before
+  the line's end, so a line gets one message.
+- `.strat`, `.tcount`, `.match`, `.xmatch` and `.ismnemonic` are
+  expression functions in `exprparse.c`; the parser's `value_of` and
+  `is_mnemonic` callbacks give `.strat`'s index and the current CPU's
+  instructions. `.ident` takes `@` for a cheap local, and `.strat`
+  gives the character as it is; task 3 brings `.localchar` and the
+  character map to them.
 
 **Scoped names outside the assembler.** Inside the assembler, names
 follow ca65. In the map, exports are by name only (an export's name is

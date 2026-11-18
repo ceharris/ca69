@@ -1821,6 +1821,70 @@ static void test_macro_names(void)
               "error: 'm' can't be deleted while it is being expanded");
 }
 
+static void test_token_functions(void)
+{
+    CHECK_ASM(".byte .concat(\"a\", \"\", \"b\")", "61 62");
+    CHECK_ASM(".byte .string(nm), .string(@l), .string(2*3)", "6e 6d 40 6c 36");
+    /* .ident makes a label, a cheap local, an instruction, an operand. */
+    CHECK_ASM(".ident(\"lab\"): nop\nbra .ident(\"lab\")", "12 20 fd");
+    CHECK_ASM("g:\n.ident(\"@l\"): nop\nbra @l", "12 20 fd");
+    CHECK_ASM(".ident(.concat(\"ld\", \"a\")) #1", "86 01");
+    CHECK_ASM(".ident(\"1ab\") = 1", "error: \"1ab\" isn't a name, so '.ident' can't make one of it");
+    /* .left, .mid and .right, in an operand. */
+    CHECK_ASM("lda .mid(2, 3, {b c 5,x d})", "a6 05");
+    CHECK_ASM("lda .left(1, 6),x\nlda .right(2, {b ,y})", "a6 06 a6 a4");
+    CHECK_ASM(".byte .left(1, .right(2, 4 5 6)), .left(0, 7) 8", "05 08");
+    CHECK_ASM(".byte .left(1, 2 3", "error: expected ')', found end of line");
+    CHECK_ASM(".byte .left(n, 2)", "error: the count must be a constant known at this point");
+
+    /* .sprintf follows C's rules on 32-bit values (decided; ca65 differs). */
+    CHECK_ASM(".byte .sprintf(\"%3s|%-3s|%3c\", \"a\", \"b\", 'c')",
+              "20 20 61 7c 62 20 20 7c 20 20 63");
+    CHECK_ASM(".byte .sprintf(\"%x\", -1)", "66 66 66 66 66 66 66 66");
+    CHECK_ASM(".byte .sprintf(\"%u\", -1)", "34 32 39 34 39 36 37 32 39 35");
+    CHECK_ASM(".byte .sprintf(\"%#o|%#x|%+.2d|% d\", 0, 0, 3, -4)", "30 7c 30 7c 2b 30 33 7c 2d 34");
+    CHECK_ASM(".byte .strlen(.sprintf(\"%.0d\", 0))", "00");
+    CHECK_ASM(".byte .sprintf(\"%q\", 1)", "error: '.sprintf' has no conversion 'q'");
+    CHECK_ASM(".byte .sprintf(\"%5\", 1)", "error: the format ends inside a conversion");
+    CHECK_ASM(".byte .sprintf(\"%c\", 0)", "error: the character must be from 1 to 255, not 0");
+    CHECK_ASM(".byte .sprintf(\"%d\")", "error: expected ',' and an argument, found ')'");
+    CHECK_ASM(".byte .sprintf(\"%d\", 1, 2)", "error: expected ')', found ','");
+
+    /* An error ends the line, with one message. */
+    CHECK_ASM(".byte .left(1, .concat(1)), 5\nnop", "error: expected a string, found integer 1");
+    CHECK_INT_EQ(errors, 1);
+
+    /* In stored bodies they run where the body is used. */
+    CHECK_ASM("n .set 1\n.define S .string(0+n)\nn .set 2\n.byte S", "32");
+    CHECK_ASM(".macro m\n.byte .string(0+n)\n.endmacro\nn .set 3\nm", "33");
+    CHECK_ASM(".repeat 2, i\n.byte .string(i)\n.endrep", "30 31");
+    /* Not in a branch that isn't assembled; but in an .elseif being decided. */
+    CHECK_ASM(".if 0\n.byte .concat(1)\n.endif\nnop", "12");
+    CHECK_ASM(".if 0\n.elseif .xmatch(.left(1, b c), b)\nnop\n.endif", "12");
+    CHECK_ASM(".if 1\nnop\n.elseif .concat(1)\n.endif", "12");
+    /* A define's arguments are passed unrun; braces keep a comma in one. */
+    CHECK_ASM(".define SUM(p, q) p+q\n.byte SUM {.left(1, 2 3)}, 4", "06");
+}
+
+static void test_token_tests(void)
+{
+    CHECK_ASM(".byte .tcount(), .tcount(b c), .tcount({1, 2}), .tcount({})", "00 02 03 00");
+    CHECK_ASM(".byte .match(1 2, 3 4), .match(b, \"s\"), .xmatch(b 2, b 2), .xmatch(b, B)",
+              "01 00 01 00");
+    /* Operators by kind, directives by name, with ca65's aliases. */
+    CHECK_ASM(".byte .xmatch(.and, &&), .match(+, -), .match(.byte, .res), .xmatch(.byt, .BYTE)",
+              "01 00 00 01");
+    CHECK_ASM(".byte .match({b, c}, {d, e}), .match(, ), .match(b, b c), .match(b c, b)",
+              "01 01 00 00");
+    CHECK_ASM(".byte .match(1 2)", "error: expected ',', found end of line");
+    CHECK_ASM(".byte .strat(\"AB\", 1), .ismnem(LDA), .ismnemonic(foo)", "42 01 00");
+    CHECK_ASM(".byte .strat(\"AB\", 2)",
+              "error: the index 2 is outside the string, whose length is 2");
+    CHECK_ASM(".byte .strat(\"AB\", n)", "error: the index must be a constant known at this point");
+    /* .ismnemonic is for the current CPU. */
+    CHECK_ASM(".byte .ismnemonic(ldq)\n.setcpu \"6309\"\n.byte .ismnemonic(ldq)", "00 01");
+}
+
 /*
  * Assemble `text` for a listing (listing expansions if `expansions`) and
  * describe the lines recorded: "line[+...]=text@addr" for each, then
@@ -2358,6 +2422,8 @@ int main(void)
     RUN_TEST(test_repeat);
     RUN_TEST(test_define);
     RUN_TEST(test_macro_names);
+    RUN_TEST(test_token_functions);
+    RUN_TEST(test_token_tests);
     RUN_TEST(test_listing_lines);
     RUN_TEST(test_scopes);
     RUN_TEST(test_sizeof);

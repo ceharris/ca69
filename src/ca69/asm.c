@@ -10,6 +10,7 @@
 #include "ca69/macro.h"
 #include "ca69/scanner.h"
 #include "ca69/structs.h"
+#include "ca69/tokfunc.h"
 #include "common/diag.h"
 #include "common/mem.h"
 #include "common/strbuf.h"
@@ -485,6 +486,19 @@ static uint32_t size_of_cb(void *ctx, const SymRefSyntax *ref, const SrcPos *pos
 static bool is_const_cb(void *ctx, Expr *e)
 {
     return asm_is_const(ctx, e);
+}
+
+static bool value_of_cb(void *ctx, Expr *e, int32_t *value)
+{
+    return asm_eval(ctx, e, value) == EVAL_OK;
+}
+
+/* Whether `name` is an instruction of the current CPU. */
+static bool is_mnemonic_cb(void *ctx, StrId name)
+{
+    Asm *a = ctx;
+    const Opcode *op = opcode_find(strpool_str(&a->pool, name));
+    return op && op->cpu <= a->opt.cpu;
 }
 
 /*
@@ -1474,8 +1488,7 @@ static bool instruction(Asm *a)
  */
 static bool is_mnemonic(Asm *a, const Token *t)
 {
-    const Opcode *op = opcode_find(strpool_str(&a->pool, t->str));
-    return op && op->cpu <= a->opt.cpu;
+    return is_mnemonic_cb(a, t->str);
 }
 
 void asm_mark_pc(Asm *a)
@@ -1520,6 +1533,7 @@ static void expansion_notes(void *ctx)
         case INPUT_DEFINE:
             diag_note(&s->call, "in the replacement of '%s'", name);
             break;
+        case INPUT_RESULT: /* its tokens are from the line it is in */
         case INPUT_FILE:
             break;
         }
@@ -1668,7 +1682,8 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
     input_push(&a->input, name, text, len);
     tokreader_init(&a->in, define_token_source, a);
     ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a,
-                      is_defined_cb, size_of_cb, is_const_cb, is_referenced_cb, is_macro_cb };
+                      is_defined_cb, size_of_cb, is_const_cb, is_referenced_cb, is_macro_cb,
+                      is_mnemonic_cb, value_of_cb };
     a->ep = ep;
 
     /* -D constants; they don't start a scope for cheap locals. */
@@ -1682,6 +1697,7 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
         }
     }
     a->syms.cheap = 0;
+    tokreader_set_filter(&a->in, tokfunc_filter, a);
 
     /*
      * Each file or expansion ends with its own TOK_EOF; then the source
