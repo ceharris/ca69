@@ -2,8 +2,8 @@
 #define CA69_DIRECTIVE_H
 
 /*
- * Directives (ca65 syntax). So far: .segment "NAME", .import and .export
- * (name lists only). Directive names are case-insensitive.
+ * Directives (ca65 syntax), other than conditionals (cond.h) and those
+ * inside structures (structs.h). Directive names are case-insensitive.
  */
 
 #include <stdbool.h>
@@ -15,5 +15,8 @@
  * after reporting an error; the caller skips the rest of the line.
  */
 bool directive_assemble(Asm *a);
+
+/* At the end of the input: warn of `.pushseg` and `.pushcpu` not popped. */
+void directive_end_input(Asm *a);
 
 #endif

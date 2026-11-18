@@ -155,7 +155,8 @@ static Expr *parse_strlen(ExprParser *p, SrcPos pos)
 }
 
 /* .defined(name) or .def(name): a constant 0 or 1. */
-static Expr *parse_defined(ExprParser *p, SrcPos pos)
+static Expr *parse_defined(ExprParser *p, SrcPos pos,
+                           bool (*test)(void *ctx, const SymRefSyntax *ref, const SrcPos *pos))
 {
     if (!expect(p, TOK_LPAREN))
         return NULL;
@@ -163,11 +164,11 @@ static Expr *parse_defined(ExprParser *p, SrcPos pos)
     SymRefSyntax ref;
     if (!expr_parse_name(p, &ref) || !expect(p, TOK_RPAREN))
         return NULL;
-    if (!p->is_defined) {
+    if (!test) {
         diag_error(&pos, "symbols are not allowed here");
         return NULL;
     }
-    return expr_const(pos, p->is_defined(p->ctx, &ref, &at) ? 1 : 0);
+    return expr_const(pos, test(p->ctx, &ref, &at) ? 1 : 0);
 }
 
 /* .sizeof(scope): the scope's size, a hidden constant. */
@@ -251,7 +252,11 @@ static Expr *parse_function(ExprParser *p)
     }
     if (ieq(name, ".defined") || ieq(name, ".def")) {
         advance(p);
-        return parse_defined(p, pos);
+        return parse_defined(p, pos, p->is_defined);
+    }
+    if (ieq(name, ".referenced") || ieq(name, ".ref")) {
+        advance(p);
+        return parse_defined(p, pos, p->is_referenced);
     }
     if (ieq(name, ".sizeof")) {
         advance(p);

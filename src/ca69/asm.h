@@ -340,6 +340,17 @@ typedef struct AsmFrame {
     int32_t count;   /* an enum: the members since then */
 } AsmFrame;
 
+/* Entries on the .pushseg and .pushcpu stacks at most, as in ca65. */
+#define ASM_SEG_STACK 16
+#define ASM_CPU_STACK 8
+
+/* A `.pushseg` or `.pushcpu` not popped yet: what it saved. */
+typedef struct AsmPushed {
+    size_t seg;  /* .pushseg: the segment */
+    Cpu cpu;     /* .pushcpu: the CPU */
+    SrcPos pos;  /* of the directive */
+} AsmPushed;
+
 typedef struct Asm {
     AsmOptions opt;
     StrPool pool;
@@ -384,6 +395,10 @@ typedef struct Asm {
                          their members (structs.h) */
     size_t nframes;
     size_t frames_cap;
+    AsmPushed seg_stack[ASM_SEG_STACK]; /* .pushseg, the latest last */
+    size_t nseg_stack;
+    AsmPushed cpu_stack[ASM_CPU_STACK]; /* .pushcpu, the latest last */
+    size_t ncpu_stack;
     AsmCond *conds;   /* open conditionals, innermost last */
     size_t nconds;
     size_t conds_cap;
@@ -510,6 +525,9 @@ void asm_expected(Asm *a, const char *what);
 /* Whether the current token ends the statement. */
 bool asm_at_end(Asm *a);
 
+/* Whether `t` is the directive `lower` (with its '.'), in any case. */
+bool asm_is_directive(Asm *a, const Token *t, const char *lower);
+
 /*
  * Parse an expression; references to '*' become the statement's address
  * (a hidden label if that isn't known until layout).
@@ -535,6 +553,15 @@ bool asm_constant(Asm *a, const char *what, int32_t *value);
  * not an import. Makes no reference to it.
  */
 bool asm_defined(Asm *a, const SymRefSyntax *ref, const SrcPos *pos);
+
+/*
+ * Whether the symbol `ref` (as for asm_defined) has been referenced so far:
+ * used in an expression, named by .referto, or exported (as in ca65).
+ */
+bool asm_referenced(Asm *a, const SymRefSyntax *ref, const SrcPos *pos);
+
+/* `.referto name`: count `ref` as referenced, as a use of it would. */
+void asm_refer_to(Asm *a, const SymRefSyntax *ref, const SrcPos *pos);
 
 /* Whether the value of `e` is a constant known at this point. */
 bool asm_is_const(Asm *a, Expr *e);

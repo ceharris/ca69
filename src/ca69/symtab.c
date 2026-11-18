@@ -43,10 +43,16 @@ uint32_t symtab_find(const SymTab *t, StrId name)
     return find_in(t, 0, name);
 }
 
-/* The symbol an alias stands for; any other symbol itself. */
+/*
+ * The symbol an alias stands for (if that is a variable, the one of its
+ * name that .set made last); any other symbol itself.
+ */
 static uint32_t resolve(const SymTab *t, uint32_t h)
 {
-    return h && t->syms[h - 1].kind == SYM_ALIAS ? t->syms[h - 1].alias : h;
+    if (!h || t->syms[h - 1].kind != SYM_ALIAS)
+        return h;
+    const Symbol *to = &t->syms[t->syms[h - 1].alias - 1];
+    return to->variable ? find_in(t, to->owner, to->name) : t->syms[h - 1].alias;
 }
 
 static uint32_t new_symbol(SymTab *t, StrId name)
@@ -94,6 +100,7 @@ static uint32_t symbol_in(SymTab *t, uint32_t scope, StrId name)
 static void note_ref(SymTab *t, uint32_t h, const SrcPos *pos)
 {
     Symbol *s = symtab_get(t, h);
+    s->referenced = true;
     if (s->ref_pos.line == 0)
         s->ref_pos = *pos;
 }
@@ -292,6 +299,11 @@ static Symbol *define(SymTab *t, uint32_t h, SymKind kind, const SrcPos *pos)
         diag_note(&s->def_pos, "'%s' was imported here", n);
         return NULL;
     }
+    if (s->variable) {
+        diag_error(pos, "'%s' was defined with .set, so only .set can change it", n);
+        diag_note(&s->def_pos, "'%s' was defined here", n);
+        return NULL;
+    }
     if (s->kind != SYM_UNDEFINED) {
         diag_error(pos, "'%s' is already defined", n);
         if (s->def_pos.line)
@@ -318,6 +330,67 @@ Symbol *symtab_define_path(SymTab *t, const SymPath *path, SymKind kind, const S
     if (!path_scope(t, path, path->nparts - 1, pos, &scope))
         return NULL;
     return define(t, symbol_in(t, scope, path->parts[path->nparts - 1]), kind, pos);
+}
+
+/*
+ * Define the symbol `h` as a variable, or if it is one, make a new symbol
+ * for its new value: in its scope, or a cheap local's scope.
+ */
+static Symbol *define_var(SymTab *t, uint32_t h, const SrcPos *pos)
+{
+    Symbol *s = symtab_get(t, h);
+    const char *n = symtab_qualified_name(t, h);
+    if (s->variable) {
+        uint32_t nh;
+        if (s->cheap) {
+            nh = new_symbol(t, s->name);
+            symtab_get(t, nh)->cheap = t->syms[h - 1].cheap;
+            symtab_get(t, nh)->owner = t->syms[h - 1].owner;
+            t->local_by_name[t->syms[h - 1].name] = nh;
+        } else {
+            nh = add_symbol(t, t->syms[h - 1].owner, t->syms[h - 1].name);
+        }
+        Symbol *old = symtab_get(t, h);
+        Symbol *ns = symtab_get(t, nh);
+        ns->kind = SYM_EQUATE;
+        ns->variable = true;
+        ns->def_pos = *pos;
+        ns->referenced = old->referenced;
+        ns->ref_pos = old->ref_pos;
+        return ns;
+    }
+    if (s->kind == SYM_LABEL || s->kind == SYM_EQUATE) {
+        diag_error(pos, "'%s' is defined, and not with .set, so .set can't change it", n);
+        if (s->def_pos.line)
+            diag_note(&s->def_pos, "'%s' was defined here", n);
+        else
+            diag_note(NULL, "'%s' was defined on the command line", n);
+        return NULL;
+    }
+    if (s->kind == SYM_UNDEFINED && (s->exported || s->global)) {
+        diag_error(pos, "'%s' is exported, so it can't be defined with .set", n);
+        diag_note(s->exported ? &s->export_pos : &s->global_pos, "'%s' was exported here", n);
+        return NULL;
+    }
+    s = define(t, h, SYM_EQUATE, pos);
+    if (s)
+        s->variable = true;
+    return s;
+}
+
+Symbol *symtab_define_var(SymTab *t, StrId name, const SrcPos *pos)
+{
+    t->cheap++;
+    return define_var(t, symbol_in(t, t->cur_scope, name), pos);
+}
+
+Symbol *symtab_define_var_path(SymTab *t, const SymPath *path, const SrcPos *pos)
+{
+    t->cheap++;
+    uint32_t scope;
+    if (!path_scope(t, path, path->nparts - 1, pos, &scope))
+        return NULL;
+    return define_var(t, symbol_in(t, scope, path->parts[path->nparts - 1]), pos);
 }
 
 uint32_t symtab_open_scope(SymTab *t, StrId name, SymScopeKind kind, const SrcPos *pos)
@@ -468,11 +541,8 @@ uint32_t symtab_find_local(const SymTab *t, StrId name)
 uint32_t symtab_ref_local(SymTab *t, StrId name, const SrcPos *pos)
 {
     uint32_t h = local_symbol(t, name, pos);
-    if (h) {
-        Symbol *s = symtab_get(t, h);
-        if (s->ref_pos.line == 0)
-            s->ref_pos = *pos;
-    }
+    if (h)
+        note_ref(t, h, pos);
     return h;
 }
 
@@ -480,6 +550,12 @@ Symbol *symtab_define_local(SymTab *t, StrId name, SymKind kind, const SrcPos *p
 {
     uint32_t h = local_symbol(t, name, pos);
     return h ? define(t, h, kind, pos) : NULL;
+}
+
+Symbol *symtab_define_var_local(SymTab *t, StrId name, const SrcPos *pos)
+{
+    uint32_t h = local_symbol(t, name, pos);
+    return h ? define_var(t, h, pos) : NULL;
 }
 
 /* Unnamed label `i` (0 for the first), created if need be. */
@@ -584,9 +660,13 @@ void symtab_export(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
     uint32_t h = resolve(t, symbol_in(t, t->cur_scope, name));
     Symbol *s = symtab_get(t, h);
     const char *n = strpool_str(t->pool, name);
+    s->referenced = true; /* as in ca65 */
     if (s->kind == SYM_IMPORT) {
         diag_error(pos, "'%s' is imported, so it can't be exported", n);
         diag_note(&s->def_pos, "'%s' was imported here", n);
+    } else if (s->variable) {
+        diag_error(pos, "'%s' was defined with .set, so it can't be exported", n);
+        diag_note(&s->def_pos, "'%s' was defined here", n);
     } else if (declare_size(t, s, size, pos) && !s->exported) {
         s->exported = true;
         s->export_pos = *pos;
@@ -597,6 +677,12 @@ void symtab_global(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
 {
     uint32_t h = resolve(t, symbol_in(t, t->cur_scope, name));
     Symbol *s = symtab_get(t, h);
+    if (s->variable) {
+        const char *n = strpool_str(t->pool, name);
+        diag_error(pos, "'%s' was defined with .set, so it can't be declared global", n);
+        diag_note(&s->def_pos, "'%s' was defined here", n);
+        return;
+    }
     if (declare_size(t, s, size, pos) && !s->global) {
         s->global = true;
         s->global_pos = *pos;
