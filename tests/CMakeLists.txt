@@ -164,9 +164,20 @@ add_test(NAME ca69_feature_option
     COMMAND ca69 --feature lt_gt_bytes --dump-code ${CMAKE_CURRENT_SOURCE_DIR}/data/feature.s)
 set_tests_properties(ca69_feature_option PROPERTIES
     PASS_REGULAR_EXPRESSION "^2: CODE 0000 86 34\r?\n$")
-add_test(NAME ca69_feature_unknown COMMAND ca69 --feature dollar_in_identifiers x.s)
+# -i and a --feature that changes how text is read, in --dump-code and --dump-tokens.
+add_test(NAME ca69_text_options
+    COMMAND ca69 -i --feature string_escapes --dump-code
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/text-options.s)
+set_tests_properties(ca69_text_options PROPERTIES
+    PASS_REGULAR_EXPRESSION "^3: CODE 0000 01 41\r?\n$")
+add_test(NAME ca69_text_options_tokens
+    COMMAND ca69 --ignore-case --feature string_escapes --dump-tokens
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/text-options.s)
+set_tests_properties(ca69_text_options_tokens PROPERTIES
+    PASS_REGULAR_EXPRESSION "2:1 identifier 'LO'.*3:21 string \"A\"")
+add_test(NAME ca69_feature_unknown COMMAND ca69 --feature labels_without_colons x.s)
 set_tests_properties(ca69_feature_unknown PROPERTIES
-    PASS_REGULAR_EXPRESSION "feature 'dollar_in_identifiers' is not supported")
+    PASS_REGULAR_EXPRESSION "ca69 has no feature 'labels_without_colons'")
 
 # --cpu selects the 6309.
 add_test(NAME ca69_cpu_6309

@@ -30,8 +30,8 @@ static void capture_sink(const Diag *d, void *ctx)
     current->last_error = xstrdup(d->message);
 }
 
-/* Scan all of `text`, up to and including TOK_EOF. */
-static void scan(Scan *sc, const char *text)
+/* Scan all of `text` with options `opts`, up to and including TOK_EOF. */
+static void scan_opts(Scan *sc, const ScanOptions *opts, const char *text)
 {
     memset(sc, 0, sizeof *sc);
     strpool_init(&sc->pool);
@@ -40,6 +40,7 @@ static void scan(Scan *sc, const char *text)
 
     Scanner s;
     scanner_init(&s, &sc->pool, srcfile_add("<test>"), text, strlen(text));
+    scanner_set_options(&s, opts);
     do {
         if (sc->n == MAX_TOKENS) {
             test_fail_(__FILE__, __LINE__, "too many tokens");
@@ -49,6 +50,12 @@ static void scan(Scan *sc, const char *text)
     } while (sc->toks[sc->n++].kind != TOK_EOF);
 
     diag_set_sink(NULL, NULL);
+}
+
+/* Scan with ca65's defaults. */
+static void scan(Scan *sc, const char *text)
+{
+    scan_opts(sc, NULL, text);
 }
 
 static void scan_free(Scan *sc)
@@ -324,6 +331,138 @@ static void test_eof_repeats(void)
     strpool_free(&pool);
 }
 
+static void test_text_options(void)
+{
+    Scan sc;
+    ScanOptions o;
+
+    /* Each line with an option on, then the same with it off. */
+    scan_options_init(&o);
+    o.string_escapes = true;
+    scan_opts(&sc, &o, "\"\\\\\\'\\\"\\t\\r\\n\\x41\\x7e\"");
+    CHECK_KINDS(&sc, TOK_STRING, TOK_EOL);
+    CHECK_STR_EQ(str_of(&sc, 0), "\\'\"\t\r\nA~");
+    scan_free(&sc);
+    scan_opts(&sc, &o, "\"\\q\" \"\\x4\"");
+    CHECK_KINDS(&sc, TOK_INVALID, TOK_INVALID, TOK_EOL);
+    CHECK_STR_EQ(sc.last_error, "a string can't have the escape sequence '\\x' (it can have "
+                                "\\\\ \\' \\\" \\t \\r \\n \\xNN)");
+    scan_free(&sc);
+    scan_opts(&sc, &o, "\"ab\\");
+    CHECK_INT_EQ(sc.errors, 1);
+    CHECK_STR_EQ(sc.last_error, "unterminated string");
+    scan_free(&sc);
+    scan(&sc, "\"\\t\"");
+    CHECK_STR_EQ(str_of(&sc, 0), "\\t");
+    scan_free(&sc);
+
+    /* C comments may span lines; lines in them have no tokens. */
+    scan_options_init(&o);
+    o.c_comments = true;
+    scan_opts(&sc, &o, "a /* b\nc */ d /**/e\nf/*");
+    CHECK_KINDS(&sc, TOK_IDENT, TOK_IDENT, TOK_IDENT, TOK_EOL, TOK_IDENT, TOK_EOL);
+    CHECK_INT_EQ(sc.toks[1].pos.line, 2);
+    CHECK_INT_EQ(sc.toks[1].pos.col, 6);
+    CHECK_STR_EQ(str_of(&sc, 2), "e");
+    CHECK_INT_EQ(sc.toks[4].pos.line, 3);
+    CHECK_STR_EQ(sc.last_error, "unterminated comment");
+    scan_free(&sc);
+    scan(&sc, "a /* b");
+    CHECK_KINDS(&sc, TOK_IDENT, TOK_SLASH, TOK_STAR, TOK_IDENT, TOK_EOL);
+    scan_free(&sc);
+
+    /* A backslash ending a line continues it. */
+    scan_options_init(&o);
+    o.line_continuations = true;
+    scan_opts(&sc, &o, "a \\\r\n  b ; \\\nc \\ d");
+    CHECK_KINDS(&sc, TOK_IDENT, TOK_IDENT, TOK_EOL, TOK_IDENT, TOK_IDENT, TOK_EOL);
+    CHECK_INT_EQ(sc.toks[1].pos.line, 2);
+    CHECK_INT_EQ(sc.errors, 1);
+    CHECK_STR_EQ(sc.last_error, "a '\\' that continues a line must end it");
+    scan_free(&sc);
+
+    /* Underlines between digits. */
+    scan_options_init(&o);
+    o.underline_in_numbers = true;
+    scan_opts(&sc, &o, "$FF_FF %1010_0101 1__000 0F_Fh $_1 1_ 1_h");
+    CHECK_KINDS(&sc, TOK_INT, TOK_INT, TOK_INT, TOK_INT, TOK_INVALID, TOK_INVALID, TOK_INVALID,
+                TOK_EOL);
+    CHECK_INT_EQ(sc.toks[0].value, 0xFFFF);
+    CHECK_INT_EQ(sc.toks[1].value, 0xA5);
+    CHECK_INT_EQ(sc.toks[2].value, 1000);
+    CHECK_INT_EQ(sc.toks[3].value, 0xFF);
+    CHECK_STR_EQ(sc.last_error, "invalid number '1_h'");
+    scan_free(&sc);
+    scan(&sc, "$FF_FF");
+    CHECK_KINDS(&sc, TOK_INVALID, TOK_EOL);
+    scan_free(&sc);
+
+    /* Strings in '' too; one character is a character constant. */
+    scan_options_init(&o);
+    o.loose_string_term = true;
+    scan_opts(&sc, &o, "'ab' 'c' '' '\"'");
+    CHECK_KINDS(&sc, TOK_STRING, TOK_CHAR, TOK_STRING, TOK_CHAR, TOK_EOL);
+    CHECK_STR_EQ(str_of(&sc, 0), "ab");
+    CHECK_INT_EQ(sc.toks[1].value, 'c');
+    CHECK_STR_EQ(str_of(&sc, 2), "");
+    CHECK_INT_EQ(sc.toks[3].value, '"');
+    scan_free(&sc);
+
+    /* A character constant's closing quote may be left out. */
+    scan_options_init(&o);
+    o.missing_char_term = true;
+    scan_opts(&sc, &o, "'a,'b' 'c");
+    CHECK_KINDS(&sc, TOK_CHAR, TOK_COMMA, TOK_CHAR, TOK_CHAR, TOK_EOL);
+    CHECK_INT_EQ(sc.toks[0].value, 'a');
+    CHECK_INT_EQ(sc.toks[2].value, 'b');
+    CHECK_INT_EQ(sc.toks[3].value, 'c');
+    scan_free(&sc);
+
+    /* '@' and '$' in names, but not first. */
+    scan_options_init(&o);
+    o.at_in_identifiers = true;
+    o.dollar_in_identifiers = true;
+    scan_opts(&sc, &o, "a@b c$d @e@f $10");
+    CHECK_KINDS(&sc, TOK_IDENT, TOK_IDENT, TOK_LOCAL_IDENT, TOK_INT, TOK_EOL);
+    CHECK_STR_EQ(str_of(&sc, 0), "a@b");
+    CHECK_STR_EQ(str_of(&sc, 1), "c$d");
+    CHECK_STR_EQ(str_of(&sc, 2), "@e@f");
+    scan_free(&sc);
+
+    /* .name is a name if it isn't a keyword (of ca65 or ca69). */
+    scan_options_init(&o);
+    o.leading_dot_in_identifiers = true;
+    scan_opts(&sc, &o, ".lab .byte .BYTE .setdp .and .a8");
+    CHECK_KINDS(&sc, TOK_IDENT, TOK_DOT_IDENT, TOK_DOT_IDENT, TOK_DOT_IDENT, TOK_AND,
+                TOK_DOT_IDENT, TOK_EOL);
+    CHECK_STR_EQ(str_of(&sc, 0), ".lab");
+    scan_free(&sc);
+    CHECK(scanner_is_keyword(".ZEROPAGE", 9));
+    CHECK(!scanner_is_keyword(".zeropages", 10));
+
+    /* Names upper-cased; cheap locals with '?', or a digit after the '@'. */
+    scan_options_init(&o);
+    o.ignore_case = true;
+    o.local_char = '?';
+    scan_opts(&sc, &o, "lda ?loc .byte @x");
+    CHECK_KINDS(&sc, TOK_IDENT, TOK_LOCAL_IDENT, TOK_DOT_IDENT, TOK_INVALID, TOK_IDENT, TOK_EOL);
+    CHECK_STR_EQ(str_of(&sc, 0), "LDA");
+    CHECK_STR_EQ(str_of(&sc, 1), "?LOC");
+    CHECK_STR_EQ(str_of(&sc, 2), ".byte");
+    scan_free(&sc);
+    scan(&sc, "@1 ?x");
+    CHECK_KINDS(&sc, TOK_LOCAL_IDENT, TOK_INVALID, TOK_IDENT, TOK_EOL);
+    CHECK_STR_EQ(str_of(&sc, 0), "@1");
+    scan_free(&sc);
+
+    scan_options_init(&o);
+    CHECK(scanner_is_name(&o, "a_1", 3));
+    CHECK(!scanner_is_name(&o, "a@1", 3));
+    o.at_in_identifiers = true;
+    CHECK(scanner_is_name(&o, "a@1", 3));
+    CHECK(!scanner_is_name(&o, "@a", 2));
+}
+
 static void test_describe(void)
 {
     Scan sc;
@@ -367,6 +506,7 @@ int main(void)
     RUN_TEST(test_space_before);
     RUN_TEST(test_invalid_characters);
     RUN_TEST(test_eof_repeats);
+    RUN_TEST(test_text_options);
     RUN_TEST(test_describe);
     return test_finish();
 }

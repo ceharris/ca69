@@ -185,6 +185,14 @@ static void test_org(void)
     got = object_of("", &opt); /* nothing to write */
     CHECK_STR_EQ(got, "");
     free(got);
+
+    /* With -i (.case -), names are upper-case in the object, as in ca65. */
+    asm_default_options(&opt);
+    opt.scan.ignore_case = true;
+    got = object_of(".export lowUp\nLowup = 1\n.case +\n.export Mixed\nMixed = 2", &opt);
+    CHECK_STR_EQ(got, "export LOWUP: direct constant = 1  at t.s:2:1\n"
+                      "export Mixed: direct constant = 2  at t.s:5:1\n");
+    free(got);
 }
 
 static void test_address_sizes(void)
