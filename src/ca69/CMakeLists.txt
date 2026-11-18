@@ -13,6 +13,7 @@ add_library(ca69asm STATIC
     scanner.c
     structs.c
     symtab.c
+    tokfunc.c
     tokreader.c)
 target_link_libraries(ca69asm PUBLIC ca69common PRIVATE ca69_warnings)
 

@@ -396,6 +396,8 @@ typedef struct Asm {
     size_t ndefs;
     size_t defs_cap;
     bool defs_off;     /* `.define` names aren't replaced (define.h) */
+    unsigned funcs_off; /* if not 0, token functions don't run (tokfunc.h):
+                           a body is being stored */
     AsmAssert *asserts;
     size_t nasserts;
     size_t asserts_cap;

@@ -22,8 +22,8 @@ void input_pop(InputStack *in)
         free(s->dir);
     } else {
         in->nexpansions--;
-        if (s->kind == INPUT_DEFINE)
-            in->ndefines--;
+        if (input_kind_inline(s->kind))
+            in->ninline--;
         free(s->toks);
         free(s->starts);
         free(s->body);
@@ -148,19 +148,36 @@ bool input_next_pass(InputStack *in)
     return true;
 }
 
-void input_push_define(InputStack *in, StrId name, const SrcPos *call, Token *toks,
-                       size_t ntoks)
+bool input_kind_inline(InputKind kind)
 {
-    InputSource *s = push_expansion(in, INPUT_DEFINE, call);
+    return kind == INPUT_DEFINE || kind == INPUT_RESULT;
+}
+
+static void push_inline(InputStack *in, InputKind kind, StrId name, const SrcPos *call,
+                        Token *toks, size_t ntoks)
+{
+    InputSource *s = push_expansion(in, kind, call);
     s->toks = toks;
     s->ntoks = ntoks;
     s->macro = name;
-    in->ndefines++;
+    in->ninline++;
+}
+
+void input_push_define(InputStack *in, StrId name, const SrcPos *call, Token *toks,
+                       size_t ntoks)
+{
+    push_inline(in, INPUT_DEFINE, name, call, toks, ntoks);
+}
+
+void input_push_result(InputStack *in, StrId name, const SrcPos *call, Token *toks,
+                       size_t ntoks)
+{
+    push_inline(in, INPUT_RESULT, name, call, toks, ntoks);
 }
 
 size_t input_level(const InputStack *in)
 {
-    return in->depth - in->ndefines;
+    return in->depth - in->ninline;
 }
 
 /* Report the line of file `f` that starts with `tok`, and step past its text. */

@@ -124,8 +124,10 @@ bool macro_define(Asm *a, const SrcPos *pos)
     /*
      * The body, line by line, through `.endmacro`, which is left as the
      * current token's line. `.local` lines are taken out; their names
-     * apply to the whole body, as in ca65.
+     * apply to the whole body, as in ca65. Token functions in it run when
+     * it is expanded.
      */
+    a->funcs_off++;
     for (;;) {
         if (asm_cur(a)->kind == TOK_EOF) {
             diag_error(pos, "'.macro' has no '.endmacro'");
@@ -164,6 +166,7 @@ bool macro_define(Asm *a, const SrcPos *pos)
             asm_advance(a);
         }
     }
+    a->funcs_off--;
 
     if (!ok || m.name == 0) {
         free(m.params);
@@ -354,7 +357,8 @@ bool macro_exit(Asm *a, const SrcPos *pos)
     /* The innermost macro expansion, inside which only repeats may be. */
     InputStack *in = &a->input;
     size_t i = in->depth;
-    while (i > 0 && (in->srcs[i - 1].kind == INPUT_REPEAT || in->srcs[i - 1].kind == INPUT_DEFINE))
+    while (i > 0 &&
+           (in->srcs[i - 1].kind == INPUT_REPEAT || input_kind_inline(in->srcs[i - 1].kind)))
         i--;
     if (i == 0 || in->srcs[i - 1].kind != INPUT_MACRO) {
         diag_error(pos, "'.exitmacro' outside of a macro");
@@ -363,7 +367,7 @@ bool macro_exit(Asm *a, const SrcPos *pos)
     /* Conditionals opened in it end with it. */
     size_t level = 0;
     for (size_t j = 0; j < i; j++)
-        level += in->srcs[j].kind != INPUT_DEFINE;
+        level += !input_kind_inline(in->srcs[j].kind);
     while (a->nconds && a->conds[a->nconds - 1].depth >= level)
         a->nconds--;
     /* It and the repeats inside it end at once (decided: ca65 finishes the repeats). */
@@ -441,11 +445,13 @@ bool macro_repeat(Asm *a, const SrcPos *pos)
     InputLineStart *starts = NULL;
     size_t nstarts = 0, starts_cap = 0;
     int depth = 0;
+    a->funcs_off++; /* they run in each pass */
     if (asm_cur(a)->kind == TOK_EOL)
         asm_advance(a);
     for (;;) {
         const Token *t = asm_cur(a);
         if (t->kind == TOK_EOF) {
+            a->funcs_off--;
             diag_error(pos, "'.repeat' has no '.endrepeat'");
             free(body.toks);
             free(starts);
@@ -467,6 +473,7 @@ bool macro_repeat(Asm *a, const SrcPos *pos)
         add_token(&body, t);
         asm_advance(a);
     }
+    a->funcs_off--;
     asm_advance(a); /* the `.endrepeat` */
     if (!at_end_of_line(a)) {
         asm_expected(a, "end of line");

@@ -1,8 +1,10 @@
 #include "ca69/exprparse.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "common/diag.h"
+#include "common/mem.h"
 #include "common/strbuf.h"
 
 static Expr *parse_not(ExprParser *p);
@@ -255,6 +257,194 @@ static Expr *parse_blank(ExprParser *p, SrcPos pos)
     return expr_const(pos, blank ? 1 : 0);
 }
 
+static bool ends_line(const Token *t)
+{
+    return t->kind == TOK_EOL || t->kind == TOK_EOF;
+}
+
+/* .ismnemonic(name) or .ismnem(name): a constant 0 or 1. */
+static Expr *parse_ismnemonic(ExprParser *p, SrcPos pos)
+{
+    if (!expect(p, TOK_LPAREN))
+        return NULL;
+    if (cur(p)->kind != TOK_IDENT) {
+        expected(p, "an instruction name");
+        return NULL;
+    }
+    StrId name = cur(p)->str;
+    advance(p);
+    if (!expect(p, TOK_RPAREN))
+        return NULL;
+    return expr_const(pos, p->is_mnemonic && p->is_mnemonic(p->ctx, name) ? 1 : 0);
+}
+
+/* .strat(string, index): the character at `index`, from 0. */
+static Expr *parse_strat(ExprParser *p, SrcPos pos)
+{
+    if (!expect(p, TOK_LPAREN))
+        return NULL;
+    if (cur(p)->kind != TOK_STRING) {
+        expected(p, "a string");
+        return NULL;
+    }
+    StrId str = cur(p)->str;
+    advance(p);
+    if (!expect(p, TOK_COMMA))
+        return NULL;
+    SrcPos at = cur(p)->pos;
+    Expr *e = parse_not(p);
+    if (!e)
+        return NULL;
+    int32_t index = 0;
+    bool known = p->value_of && p->value_of(p->ctx, e, &index);
+    expr_free(e);
+    if (!known) {
+        diag_error(&at, "the index must be a constant known at this point");
+        return NULL;
+    }
+    if (!expect(p, TOK_RPAREN))
+        return NULL;
+    size_t len = strpool_len(p->pool, str);
+    if (index < 0 || (size_t)index >= len) {
+        diag_error(&at, "the index %ld is outside the string, whose length is %lu", (long)index,
+                   (unsigned long)len);
+        return NULL;
+    }
+    /* Milestone 6, task 3 puts it through the character map. */
+    return expr_const(pos, (unsigned char)strpool_str(p->pool, str)[index]);
+}
+
+/*
+ * Start reading a list of tokens that ends at `term`, or if it starts
+ * with '{', at '}' (which is skipped). Returns the token that ends it.
+ */
+static TokenKind list_start(ExprParser *p, TokenKind term)
+{
+    if (cur(p)->kind == TOK_LBRACE) {
+        advance(p);
+        return TOK_RBRACE;
+    }
+    return term;
+}
+
+/* .tcount(tokens): how many tokens there are (in '{}' if they include ')'). */
+static Expr *parse_tcount(ExprParser *p, SrcPos pos)
+{
+    if (!expect(p, TOK_LPAREN))
+        return NULL;
+    TokenKind term = list_start(p, TOK_RPAREN);
+    int32_t count = 0;
+    while (cur(p)->kind != term && !ends_line(cur(p))) {
+        if (cur(p)->kind == TOK_INVALID)
+            return NULL;
+        count++;
+        advance(p);
+    }
+    if (term == TOK_RBRACE && !expect(p, TOK_RBRACE))
+        return NULL;
+    if (!expect(p, TOK_RPAREN))
+        return NULL;
+    return expr_const(pos, count);
+}
+
+/* A directive's or function's name in lower case, its aliases as one, for .match. */
+static const char *dot_name(ExprParser *p, StrId str, char *buf, size_t size)
+{
+    static const char *const aliases[][2] = {
+        { ".byt", ".byte" },         { ".def", ".defined" },     { ".delmac", ".delmacro" },
+        { ".endmac", ".endmacro" },  { ".endrep", ".endrepeat" }, { ".exitmac", ".exitmacro" },
+        { ".fopt", ".fileopt" },     { ".ismnem", ".ismnemonic" }, { ".mac", ".macro" },
+        { ".pagelen", ".pagelength" }, { ".ref", ".referenced" }, { ".refto", ".referto" },
+        { ".undef", ".undefine" },
+    };
+    const char *name = strpool_str(p->pool, str);
+    size_t i = 0;
+    for (; name[i] && i + 1 < size; i++)
+        buf[i] = (name[i] >= 'A' && name[i] <= 'Z') ? (char)(name[i] - 'A' + 'a') : name[i];
+    buf[i] = '\0';
+    for (size_t j = 0; j < sizeof aliases / sizeof aliases[0]; j++) {
+        if (strcmp(buf, aliases[j][0]) == 0)
+            return aliases[j][1];
+    }
+    return buf;
+}
+
+/*
+ * Whether tokens `x` and `y` match: they are the same kind of token (as
+ * ca65 has them: each directive is its own), and if `exact`, have the
+ * same name or value as well.
+ */
+static bool tokens_match(ExprParser *p, const Token *x, const Token *y, bool exact)
+{
+    if (x->kind != y->kind)
+        return false;
+    switch (x->kind) {
+    case TOK_DOT_IDENT: {
+        char bx[32], by[32];
+        return strcmp(dot_name(p, x->str, bx, sizeof bx), dot_name(p, y->str, by, sizeof by)) ==
+               0;
+    }
+    case TOK_IDENT:
+    case TOK_LOCAL_IDENT:
+    case TOK_STRING:
+        return !exact || x->str == y->str;
+    case TOK_INT:
+    case TOK_CHAR:
+        return !exact || x->value == y->value;
+    default:
+        return true;
+    }
+}
+
+/*
+ * .match(tokens, tokens) and .xmatch: 1 if the two lists of tokens match
+ * (tokens_match). Each list may be in '{}'; the first must be if it
+ * includes a comma, and the second if it includes ')'.
+ */
+static Expr *parse_match(ExprParser *p, SrcPos pos, bool exact)
+{
+    if (!expect(p, TOK_LPAREN))
+        return NULL;
+    Token *first = NULL;
+    size_t n = 0, cap = 0;
+    TokenKind term = list_start(p, TOK_COMMA);
+    while (cur(p)->kind != term) {
+        if (cur(p)->kind == TOK_INVALID || ends_line(cur(p))) {
+            expected(p, term == TOK_RBRACE ? "'}'" : "','");
+            free(first);
+            return NULL;
+        }
+        first = xgrow(first, &cap, n + 1, sizeof *first);
+        first[n++] = *cur(p);
+        advance(p);
+    }
+    advance(p);
+    if (term == TOK_RBRACE && !expect(p, TOK_COMMA)) {
+        free(first);
+        return NULL;
+    }
+    bool match = true;
+    size_t i = 0;
+    term = list_start(p, TOK_RPAREN);
+    while (cur(p)->kind != term) {
+        if (cur(p)->kind == TOK_INVALID || ends_line(cur(p))) {
+            expected(p, term == TOK_RBRACE ? "'}'" : "')'");
+            free(first);
+            return NULL;
+        }
+        if (i >= n || !tokens_match(p, &first[i], cur(p), exact))
+            match = false;
+        i++;
+        advance(p);
+    }
+    free(first);
+    if (term == TOK_RBRACE)
+        advance(p);
+    if (!expect(p, TOK_RPAREN))
+        return NULL;
+    return expr_const(pos, match && i == n ? 1 : 0);
+}
+
 /* A function call (the current token is TOK_DOT_IDENT). */
 static Expr *parse_function(ExprParser *p)
 {
@@ -277,6 +467,23 @@ static Expr *parse_function(ExprParser *p)
     if (ieq(name, ".definedmacro")) {
         advance(p);
         return parse_definedmacro(p, pos);
+    }
+    if (ieq(name, ".ismnemonic") || ieq(name, ".ismnem")) {
+        advance(p);
+        return parse_ismnemonic(p, pos);
+    }
+    if (ieq(name, ".strat")) {
+        advance(p);
+        return parse_strat(p, pos);
+    }
+    if (ieq(name, ".tcount")) {
+        advance(p);
+        return parse_tcount(p, pos);
+    }
+    if (ieq(name, ".match") || ieq(name, ".xmatch")) {
+        bool exact = ieq(name, ".xmatch");
+        advance(p);
+        return parse_match(p, pos, exact);
     }
     if (ieq(name, ".sizeof")) {
         advance(p);

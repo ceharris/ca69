@@ -38,8 +38,15 @@ typedef enum InputKind {
     INPUT_FILE,
     INPUT_MACRO,  /* a macro's expansion */
     INPUT_REPEAT, /* a `.repeat`'s body, replayed once for each pass */
-    INPUT_DEFINE  /* a `.define`'s replacement, inside a line */
+    INPUT_DEFINE, /* a `.define`'s replacement, inside a line */
+    INPUT_RESULT  /* the result of a token function (tokfunc.h), likewise */
 } InputKind;
+
+/*
+ * Whether a source of `kind` comes and goes inside a line: it ends
+ * without a TOK_EOF of its own, and conditionals don't count it.
+ */
+bool input_kind_inline(InputKind kind);
 
 /* A line the stack has started reading (InputStack.on_line). */
 typedef struct InputLine {
@@ -70,7 +77,7 @@ typedef struct InputSource {
     Token *toks;    /* owned */
     size_t ntoks;
     size_t next;    /* the next token to read */
-    StrId macro;    /* the macro's or define's name */
+    StrId macro;    /* the macro's, define's or token function's name */
     SrcPos call;    /* where it was called (a `.repeat`: the directive) */
     InputLineStart *starts; /* where each line starts; owned */
     size_t nstarts;
@@ -89,7 +96,7 @@ typedef struct InputStack {
     size_t cap;
     size_t nfiles;  /* how many of them are files */
     size_t nexpansions;
-    size_t ndefines; /* how many are `.define` replacements */
+    size_t ninline; /* how many come and go inside a line (input_kind_inline) */
     InputLineFn on_line; /* if set, called as each line is started */
     void *line_ctx;
 } InputStack;
@@ -136,9 +143,13 @@ bool input_next_pass(InputStack *in);
 void input_push_define(InputStack *in, StrId name, const SrcPos *call, Token *toks,
                        size_t ntoks);
 
+/* Likewise, the result of token function `name` (".left") called at `call`. */
+void input_push_result(InputStack *in, StrId name, const SrcPos *call, Token *toks,
+                       size_t ntoks);
+
 /*
- * How deep the sources being read are, not counting `.define`
- * replacements, which come and go inside a line.
+ * How deep the sources being read are, not counting those that come and
+ * go inside a line.
  */
 size_t input_level(const InputStack *in);
 

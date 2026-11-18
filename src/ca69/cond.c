@@ -170,6 +170,15 @@ bool cond_directive(Asm *a)
     CondKind kind;
     if (!find(a, &name, &kind))
         return false;
+    if (kind == COND_ELSEIF && a->nconds) {
+        /*
+         * If its condition is to be read, it is read as part of an active
+         * branch, so that token functions run in it (tokfunc.h), as in ca65.
+         */
+        AsmCond *c = &a->conds[a->nconds - 1];
+        if (c->depth == input_level(&a->input) && !c->seen_else)
+            c->active = !c->taken;
+    }
     asm_advance(a);
 
     if (kind < COND_ELSEIF) {
@@ -210,8 +219,8 @@ bool cond_directive(Asm *a)
         return end_of_line(a);
     }
     /* .elseif: decided only if no branch has been taken; otherwise not read. */
-    c->active = false;
     if (c->taken) {
+        c->active = false;
         while (asm_cur(a)->kind != TOK_EOL && asm_cur(a)->kind != TOK_EOF)
             asm_advance(a);
         return true;

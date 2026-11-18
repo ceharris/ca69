@@ -115,6 +115,9 @@ void scanner_next(Scanner *s, Token *tok);
 /* scanner_next with a TokenSourceFn signature; `scanner` is a Scanner *. */
 void scanner_token_source(void *scanner, Token *tok);
 
+/* Whether the `len` bytes at `text` make a name (an identifier). */
+bool scanner_is_name(const char *text, size_t len);
+
 /* A short description for diagnostics, e.g. "identifier" or "'+'". */
 const char *token_kind_name(TokenKind kind);
 
