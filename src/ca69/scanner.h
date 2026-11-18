@@ -22,6 +22,10 @@
  *
  * Every line ends with TOK_EOL, including a last line without a newline,
  * and the input ends with TOK_EOF.
+ *
+ * How text is read can change as it is read (ScanOptions): `.feature`,
+ * `.case`, `.linecont` and `.localchar` change the options a scanner
+ * points to, and each change applies from the next token it scans.
  */
 
 #include <stdbool.h>
@@ -38,7 +42,8 @@ typedef enum TokenKind {
     TOK_INVALID, /* malformed input; an error has already been reported */
 
     TOK_IDENT,       /* foo */
-    TOK_LOCAL_IDENT, /* @foo: cheap local label (str includes the '@') */
+    TOK_LOCAL_IDENT, /* @foo: cheap local label (str includes the '@', or
+                        the local character in use) */
     TOK_DOT_IDENT,   /* .byte, .lobyte: directive or pseudo-function
                         (str includes the '.') */
     TOK_INT,         /* 123, $7f, %1010, 0FFh */
@@ -84,6 +89,29 @@ typedef enum TokenKind {
     TOK_COUNT
 } TokenKind;
 
+/*
+ * How text is read (docs/PLAN.md, "How text is read"). By default, as in
+ * ca65, all are off and local_char is '@'.
+ */
+typedef struct ScanOptions {
+    char local_char;            /* starts a cheap local: '@' or '?' (.localchar) */
+    bool ignore_case;           /* names are upper-cased (.case -, -i) */
+    bool line_continuations;    /* a backslash ending a line joins the next to it */
+    bool string_escapes;        /* \\ \' \" \t \r \n \xNN in strings */
+    bool c_comments;            /* C comments, which may span lines */
+    bool underline_in_numbers;  /* '_' between a number's digits */
+    bool loose_string_term;     /* strings in '' too; one character is a character constant */
+    bool loose_char_term;       /* a one-character string is a character constant
+                                   (in expressions: the parser's, not the scanner's) */
+    bool missing_char_term;     /* 'a without its closing quote */
+    bool at_in_identifiers;     /* '@' in names, not first */
+    bool dollar_in_identifiers; /* '$' likewise */
+    bool leading_dot_in_identifiers; /* .name is a name if it isn't a keyword */
+} ScanOptions;
+
+/* Set `o` to ca65's defaults. */
+void scan_options_init(ScanOptions *o);
+
 typedef struct Token {
     TokenKind kind;
     SrcPos pos;
@@ -101,13 +129,21 @@ typedef struct Scanner {
     uint32_t file;
     uint32_t line;
     StrPool *pool;
+    const ScanOptions *opts; /* never NULL */
 } Scanner;
 
 /*
  * Prepare to scan `len` bytes at `buf`, which must stay valid while
- * scanning. `file` is the source file id used in token positions.
+ * scanning. `file` is the source file id used in token positions. The
+ * options are ca65's defaults until scanner_set_options.
  */
 void scanner_init(Scanner *s, StrPool *pool, uint32_t file, const char *buf, size_t len);
+
+/*
+ * Scan with the options at `opts` (which must stay valid), as they are
+ * when each token is scanned.
+ */
+void scanner_set_options(Scanner *s, const ScanOptions *opts);
 
 /* Scan the next token. After TOK_EOF, keeps returning TOK_EOF. */
 void scanner_next(Scanner *s, Token *tok);
@@ -115,8 +151,15 @@ void scanner_next(Scanner *s, Token *tok);
 /* scanner_next with a TokenSourceFn signature; `scanner` is a Scanner *. */
 void scanner_token_source(void *scanner, Token *tok);
 
-/* Whether the `len` bytes at `text` make a name (an identifier). */
-bool scanner_is_name(const char *text, size_t len);
+/* Whether the `len` bytes at `text` make a name (an identifier) with options `opts`. */
+bool scanner_is_name(const ScanOptions *opts, const char *text, size_t len);
+
+/*
+ * Whether `text` (with its '.') is a keyword: one of ca65's directives,
+ * functions and operators, or one of ca69's own. With
+ * leading_dot_in_identifiers, other words with a leading dot are names.
+ */
+bool scanner_is_keyword(const char *text, size_t len);
 
 /* A short description for diagnostics, e.g. "identifier" or "'+'". */
 const char *token_kind_name(TokenKind kind);

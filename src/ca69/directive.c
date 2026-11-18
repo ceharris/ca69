@@ -182,27 +182,34 @@ static bool dir_globaldp(Asm *a)
 
 /* ---- Data ---- */
 
-/* Emit the bytes of a string, as written. */
-static void emit_string(Asm *a, StrId str)
+/* Emit the bytes of a string, put through the character map if `map`. */
+static void emit_string(Asm *a, StrId str, bool map)
 {
     const char *s = strpool_str(&a->pool, str);
     size_t len = strpool_len(&a->pool, str);
     for (size_t i = 0; i < len; i++)
-        asm_emit_byte(a, (uint8_t)s[i]);
+        asm_emit_byte(a, map ? a->charmap[(uint8_t)s[i]] : (uint8_t)s[i]);
 }
+
+/* What a value_list takes besides values. */
+typedef enum ValueStrings {
+    NO_STRINGS,
+    STRINGS,        /* strings, put through the character map */
+    LITERAL_STRINGS /* strings as they are */
+} ValueStrings;
 
 /*
  * value[, value...]: emit each value as an operand of `size`, after
- * applying the unary operator `op` (OP_COUNT for none). If `strings`, a
- * value can also be a string, which gives its characters' bytes.
+ * applying the unary operator `op` (OP_COUNT for none). A value can also
+ * be a string, as `strings` says, which gives its characters' bytes.
  */
-static bool value_list(Asm *a, OperandSize size, ExprOp op, bool strings)
+static bool value_list(Asm *a, OperandSize size, ExprOp op, ValueStrings strings)
 {
     for (;;) {
         asm_mark_pc(a);
         const Token *t = asm_cur(a);
-        if (strings && t->kind == TOK_STRING) {
-            emit_string(a, t->str);
+        if (strings != NO_STRINGS && t->kind == TOK_STRING) {
+            emit_string(a, t->str, strings == STRINGS);
             asm_advance(a);
         } else {
             SrcPos pos = t->pos;
@@ -222,31 +229,37 @@ static bool value_list(Asm *a, OperandSize size, ExprOp op, bool strings)
 /* .byte (.byt) value-or-string[, ...]: bytes, -128 to 255 */
 static bool dir_byte(Asm *a)
 {
-    return value_list(a, OSIZE_BYTE, OP_COUNT, true);
+    return value_list(a, OSIZE_BYTE, OP_COUNT, STRINGS);
+}
+
+/* .literal value-or-string[, ...]: as .byte, with strings not put through the map */
+static bool dir_literal(Asm *a)
+{
+    return value_list(a, OSIZE_BYTE, OP_COUNT, LITERAL_STRINGS);
 }
 
 /* .word, .addr, .dbyt value[, ...]: 16-bit big-endian words */
 static bool dir_word(Asm *a)
 {
-    return value_list(a, OSIZE_WORD, OP_COUNT, false);
+    return value_list(a, OSIZE_WORD, OP_COUNT, NO_STRINGS);
 }
 
 /* .dword value[, ...]: 32-bit big-endian values */
 static bool dir_dword(Asm *a)
 {
-    return value_list(a, OSIZE_LONG, OP_COUNT, false);
+    return value_list(a, OSIZE_LONG, OP_COUNT, NO_STRINGS);
 }
 
 /* .lobytes value[, ...]: the low byte of each */
 static bool dir_lobytes(Asm *a)
 {
-    return value_list(a, OSIZE_BYTE, OP_LOBYTE, false);
+    return value_list(a, OSIZE_BYTE, OP_LOBYTE, NO_STRINGS);
 }
 
 /* .hibytes value[, ...]: the high byte of each */
 static bool dir_hibytes(Asm *a)
 {
-    return value_list(a, OSIZE_BYTE, OP_HIBYTE, false);
+    return value_list(a, OSIZE_BYTE, OP_HIBYTE, NO_STRINGS);
 }
 
 /* .asciiz string[, ...]: the strings' bytes, then a 0 */
@@ -258,7 +271,7 @@ static bool dir_asciiz(Asm *a)
             asm_expected(a, "string");
             return false;
         }
-        emit_string(a, t->str);
+        emit_string(a, t->str, true);
         asm_advance(a);
         if (asm_cur(a)->kind != TOK_COMMA)
             break;
@@ -519,6 +532,9 @@ void directive_end_input(Asm *a)
         diag_warning(&a->seg_stack[a->nseg_stack - 1].pos, "this '.pushseg' has no '.popseg'");
     if (a->ncpu_stack > 0)
         diag_warning(&a->cpu_stack[a->ncpu_stack - 1].pos, "this '.pushcpu' has no '.popcpu'");
+    if (a->ncharmap_stack > 0)
+        diag_warning(&a->charmap_stack[a->ncharmap_stack - 1].pos,
+                     "this '.pushcharmap' has no '.popcharmap'");
 }
 
 /* .setcpu "6809" or "6309" */
@@ -543,9 +559,30 @@ static bool dir_setcpu(Asm *a)
 }
 
 /*
- * .feature name [+|-][, ...]: lt_gt_bytes, and org_per_seg, which is
- * always on
+ * An option's setting: `+`, `-`, `on` or `off`, or (at the end of the
+ * line or before a comma) nothing, which is on. False after reporting
+ * anything else.
  */
+static bool on_off(Asm *a, bool *on)
+{
+    const Token *t = asm_cur(a);
+    *on = true;
+    if (t->kind == TOK_PLUS || t->kind == TOK_MINUS) {
+        *on = t->kind == TOK_PLUS;
+    } else if (t->kind == TOK_IDENT && (same_name(strpool_str(&a->pool, t->str), "on") ||
+                                        same_name(strpool_str(&a->pool, t->str), "off"))) {
+        *on = same_name(strpool_str(&a->pool, t->str), "on");
+    } else if (asm_at_end(a) || t->kind == TOK_COMMA) {
+        return true;
+    } else {
+        asm_expected(a, "'+', '-', 'on' or 'off'");
+        return false;
+    }
+    asm_advance(a);
+    return true;
+}
+
+/* .feature name [+|-|on|off][, ...]: see asm_set_feature */
 static bool dir_feature(Asm *a)
 {
     for (;;) {
@@ -555,32 +592,115 @@ static bool dir_feature(Asm *a)
             return false;
         }
         const char *name = strpool_str(&a->pool, t->str);
-        bool per_seg = same_name(name, "org_per_seg");
-        if (!per_seg && !same_name(name, "lt_gt_bytes")) {
-            diag_error(&t->pos, "feature '%s' is not supported (only lt_gt_bytes is)", name);
-            return false;
-        }
         SrcPos pos = t->pos;
         asm_advance(a);
-        bool on = true;
-        if (asm_cur(a)->kind == TOK_PLUS || asm_cur(a)->kind == TOK_MINUS) {
-            on = asm_cur(a)->kind == TOK_PLUS;
-            asm_advance(a);
+        bool on;
+        if (!on_off(a, &on))
+            return false;
+        switch (asm_set_feature(&a->opt, name, on)) {
+        case ASM_FEATURE_SET:
+            break;
+        case ASM_FEATURE_UNKNOWN:
+            diag_error(&pos, "ca69 has no feature '%s'", name);
+            return false;
+        case ASM_FEATURE_FIXED:
+            diag_error(&pos, "org_per_seg can't be turned off: each segment has its own "
+                       "'.org'");
+            return false;
+        case ASM_FEATURE_IGNORED:
+            diag_warning(&pos, "the feature addrsize does nothing: '.addrsize' always works");
+            break;
         }
-        if (per_seg) {
-            if (!on) {
-                diag_error(&pos, "org_per_seg can't be turned off: each segment has its own "
-                           "'.org'");
-                return false;
-            }
-        } else {
-            a->opt.lt_gt_bytes = on;
-            a->ep.lt_gt_bytes = on;
-        }
+        a->ep.lt_gt_bytes = a->opt.lt_gt_bytes;
+        a->ep.loose_char_term = a->opt.scan.loose_char_term;
         if (asm_cur(a)->kind != TOK_COMMA)
             return true;
         asm_advance(a);
     }
+}
+
+/* .case [+|-|on|off]: whether names are case-sensitive (on); off upper-cases them */
+static bool dir_case(Asm *a)
+{
+    bool on;
+    if (!on_off(a, &on))
+        return false;
+    a->opt.scan.ignore_case = !on;
+    return true;
+}
+
+/* .linecont [+|-|on|off]: the feature line_continuations */
+static bool dir_linecont(Asm *a)
+{
+    return on_off(a, &a->opt.scan.line_continuations);
+}
+
+/* .localchar '@' or '?': the character that starts cheap locals */
+static bool dir_localchar(Asm *a)
+{
+    const Token *t = asm_cur(a);
+    if (t->kind != TOK_CHAR) {
+        asm_expected(a, "character constant ('@' or '?')");
+        return false;
+    }
+    if (t->value != '@' && t->value != '?') {
+        diag_error(&t->pos, "cheap locals can start only with '@' or '?'");
+        return false;
+    }
+    a->opt.scan.local_char = (char)t->value;
+    asm_advance(a);
+    return true;
+}
+
+/* ---- The character map ---- */
+
+/* .charmap index, code: strings and character constants give `code` for character `index` */
+static bool dir_charmap(Asm *a)
+{
+    int32_t v[2];
+    for (int i = 0; i < 2; i++) {
+        if (i == 1) {
+            if (asm_cur(a)->kind != TOK_COMMA) {
+                asm_expected(a, "','");
+                return false;
+            }
+            asm_advance(a);
+        }
+        SrcPos pos = asm_cur(a)->pos;
+        if (!asm_constant(a, i == 0 ? "the character" : "its code", &v[i]))
+            return false;
+        if (v[i] < 0 || v[i] > 255) {
+            diag_error(&pos, "%s %ld isn't from 0 to 255", i == 0 ? "the character" : "the code",
+                       (long)v[i]);
+            return false;
+        }
+    }
+    a->charmap[v[0]] = (uint8_t)v[1];
+    return true;
+}
+
+/* .pushcharmap: save the character map */
+static bool dir_pushcharmap(Asm *a)
+{
+    if (a->ncharmap_stack == ASM_CHARMAP_STACK) {
+        diag_error(&a->dir_pos, "'.pushcharmap' can save at most %d maps", ASM_CHARMAP_STACK);
+        return false;
+    }
+    AsmCharmap *p = &a->charmap_stack[a->ncharmap_stack++];
+    memcpy(p->map, a->charmap, sizeof p->map);
+    p->pos = a->dir_pos;
+    return true;
+}
+
+/* .popcharmap: restore the map the last .pushcharmap saved */
+static bool dir_popcharmap(Asm *a)
+{
+    if (a->ncharmap_stack == 0) {
+        diag_error(&a->dir_pos, "'.popcharmap' without '.pushcharmap'");
+        return false;
+    }
+    memcpy(a->charmap, a->charmap_stack[--a->ncharmap_stack].map, sizeof a->charmap);
+    return true;
 }
 
 /* ---- The direct page ---- */
@@ -923,6 +1043,8 @@ static const struct {
     { ".bss", dir_bss },
     { ".byt", dir_byte },
     { ".byte", dir_byte },
+    { ".case", dir_case },
+    { ".charmap", dir_charmap },
     { ".code", dir_code },
     { ".data", dir_data },
     { ".dbyt", dir_word },
@@ -953,17 +1075,22 @@ static const struct {
     { ".importdp", dir_importdp },
     { ".incbin", dir_incbin },
     { ".include", dir_include },
+    { ".linecont", dir_linecont },
     { ".list", dir_list },
     { ".listbytes", dir_listbytes },
+    { ".literal", dir_literal },
     { ".lobytes", dir_lobytes },
     { ".local", dir_local },
+    { ".localchar", dir_localchar },
     { ".mac", dir_macro },
     { ".macro", dir_macro },
     { ".org", dir_org },
     { ".out", dir_out },
+    { ".popcharmap", dir_popcharmap },
     { ".popcpu", dir_popcpu },
     { ".popseg", dir_popseg },
     { ".proc", dir_proc },
+    { ".pushcharmap", dir_pushcharmap },
     { ".pushcpu", dir_pushcpu },
     { ".pushseg", dir_pushseg },
     { ".referto", dir_referto },

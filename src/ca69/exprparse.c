@@ -278,7 +278,13 @@ static Expr *parse_ismnemonic(ExprParser *p, SrcPos pos)
     return expr_const(pos, p->is_mnemonic && p->is_mnemonic(p->ctx, name) ? 1 : 0);
 }
 
-/* .strat(string, index): the character at `index`, from 0. */
+/* The code of character `c` in the character map. */
+static int32_t char_code(const ExprParser *p, unsigned c)
+{
+    return p->charmap ? p->charmap[c & 0xFF] : (int32_t)c;
+}
+
+/* .strat(string, index): the character at `index`, from 0, put through the map. */
 static Expr *parse_strat(ExprParser *p, SrcPos pos)
 {
     if (!expect(p, TOK_LPAREN))
@@ -310,8 +316,7 @@ static Expr *parse_strat(ExprParser *p, SrcPos pos)
                    (unsigned long)len);
         return NULL;
     }
-    /* Milestone 6, task 3 puts it through the character map. */
-    return expr_const(pos, (unsigned char)strpool_str(p->pool, str)[index]);
+    return expr_const(pos, char_code(p, (unsigned char)strpool_str(p->pool, str)[index]));
 }
 
 /*
@@ -540,9 +545,13 @@ static Expr *parse_primary(ExprParser *p)
     const Token *t = cur(p);
     SrcPos pos = t->pos;
     switch (t->kind) {
-    case TOK_INT:
-    case TOK_CHAR: {
+    case TOK_INT: {
         int32_t v = expr_wrap(t->value); /* e.g. $FFFFFFFF is -1 */
+        advance(p);
+        return expr_const(pos, v);
+    }
+    case TOK_CHAR: {
+        int32_t v = char_code(p, t->value);
         advance(p);
         return expr_const(pos, v);
     }
@@ -574,6 +583,11 @@ static Expr *parse_primary(ExprParser *p)
         return e;
     }
     case TOK_STRING:
+        if (p->loose_char_term && strpool_len(p->pool, t->str) == 1) {
+            int32_t v = char_code(p, (unsigned char)strpool_str(p->pool, t->str)[0]);
+            advance(p);
+            return expr_const(pos, v);
+        }
         diag_error(&pos, "a string can't be used as a number here");
         advance(p);
         return NULL;

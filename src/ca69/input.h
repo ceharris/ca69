@@ -97,6 +97,7 @@ typedef struct InputStack {
     size_t nfiles;  /* how many of them are files */
     size_t nexpansions;
     size_t ninline; /* how many come and go inside a line (input_kind_inline) */
+    const ScanOptions *scan; /* how files are read; NULL for the defaults */
     InputLineFn on_line; /* if set, called as each line is started */
     void *line_ctx;
 } InputStack;

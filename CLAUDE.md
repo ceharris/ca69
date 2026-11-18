@@ -120,7 +120,7 @@ tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
   the 6809/6309 opcode table (`opcodes`), expression trees and their
   evaluation (`expr`), object files (`objfile`).
 - `src/ca69/` — the assembler. Everything but `main.c` is in the `ca69asm`
-  library so unit tests can link it: `scanner` (tokens), `input` (the
+  library so unit tests can link it: `scanner` (tokens, and the options for how text is read), `input` (the
   stack of files and macro expansions being read, and finding included
   files), `tokreader`
   (token stream with lookahead and a filter), `exprparse` (expression parser), `symtab` (symbol

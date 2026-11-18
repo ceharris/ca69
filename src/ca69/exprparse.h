@@ -104,6 +104,13 @@ typedef struct ExprParser {
      * remains the parser's. NULL if this can't be known.
      */
     bool (*value_of)(void *ctx, Expr *e, int32_t *value);
+
+    /*
+     * The code of each character, for character constants and `.strat`
+     * (`.charmap`); NULL for the characters themselves.
+     */
+    const uint8_t *charmap;
+    bool loose_char_term; /* a one-character string is a character constant */
 } ExprParser;
 
 /*

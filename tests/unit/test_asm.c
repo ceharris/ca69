@@ -1463,10 +1463,12 @@ static void test_modes(void)
     AsmOptions o = defaults();
     o.lt_gt_bytes = true;
     CHECK_ASM_OPT(".feature lt_gt_bytes -\nlda <$12", &o, "96 12");
+    CHECK_ASM(".feature lt_gt_bytes off, lt_gt_bytes on\nlda <$12", "96 12");
     CHECK_ASM(".feature labels_without_colons",
-              "error: feature 'labels_without_colons' is not supported (only lt_gt_bytes is)");
+              "error: ca69 has no feature 'labels_without_colons'");
     CHECK_ASM(".feature", "error: expected feature name, found end of line");
-    CHECK_ASM(".feature lt_gt_bytes on", "error: expected end of line");
+    CHECK_ASM(".feature lt_gt_bytes yes",
+              "error: expected '+', '-', 'on' or 'off', found identifier 'yes'");
 }
 
 static void test_conditionals(void)
@@ -2343,6 +2345,54 @@ static void test_scoped_symbols(void)
     CHECK_ASM(".scope dpv\nv = $12\n.endscope\nlda dpv::v", "96 12");
 }
 
+static void test_text_directives(void)
+{
+    /* The character map. */
+    CHECK_ASM(".charmap 'a', 'A'\n.byte \"ab\", 'a', .strat(\"ba\", 1)\n.literal \"ab\", 'a'",
+              "41 62 41 41 61 62 41");
+    CHECK_ASM(".charmap $61, 1\n.asciiz \"a\"\n.dbyt 'a'\nlda #'a'\n.if 'a' = 1\nnop\n.endif",
+              "01 00 00 01 86 01 12");
+    CHECK_ASM(".charmap 256, 1", "error: the character 256 isn't from 0 to 255");
+    CHECK_ASM(".charmap 1, -1", "error: the code -1 isn't from 0 to 255");
+    CHECK_ASM(".charmap 1", "error: expected ',', found end of line");
+    CHECK_ASM(".charmap n, 1", "error: the character must be a constant");
+    CHECK_ASM(".pushcharmap\n.charmap 'a', 1\n.pushcharmap\n.charmap $61, 2\n.byte 'a'\n"
+              ".popcharmap\n.byte 'a'\n.popcharmap\n.byte 'a'",
+              "02 01 61");
+    CHECK_ASM(".popcharmap", "error: '.popcharmap' without '.pushcharmap'");
+    CHECK_ASM(".repeat 17\n.pushcharmap\n.endrep", "error: '.pushcharmap' can save at most 16 maps");
+    CHECK_ASM(".pushcharmap\nnop", "12");
+    CHECK_INT_EQ(warnings, 1);
+    CHECK_STR_EQ(first_warning, "this '.pushcharmap' has no '.popcharmap'");
+
+    /* How text is read changes from the next line. */
+    CHECK_ASM(".localchar '?'\nl:\n?x: bra ?x\n.localchar '@'\n@y: bra @y", "20 fe 20 fe");
+    CHECK_ASM(".localchar '!'", "error: cheap locals can start only with '@' or '?'");
+    CHECK_ASM(".localchar \"@\"", "error: expected character constant ('@' or '?')");
+    CHECK_ASM(".case -\nLda #Lo\nlo = 1\n.case on\nLo = 2\nlda #Lo", "86 01 86 02");
+    CHECK_ASM(".case\nLo = 2\nlda #lo", "error: undefined symbol 'lo'");
+    CHECK_ASM(".case maybe", "error: expected '+', '-', 'on' or 'off', found identifier 'maybe'");
+    CHECK_ASM(".linecont\n.byte 1, \\\n 2\n.linecont off\n.byte 3", "01 02 03");
+    /* In .byte, a string is a string first, as in ca65. */
+    CHECK_ASM(".feature loose_char_term\nlda #\"a\"\n.byte \"bc\"\n.dbyt \"d\" + 1",
+              "86 61 62 63 00 65");
+    CHECK_ASM("lda #\"a\"", "error: a string can't be used as a number here");
+    CHECK_ASM(".feature c_comments, string_escapes, underline_in_numbers\n"
+              ".byte /* \"\\x */ \"\\x41\", 1_0", "41 0a");
+    CHECK_ASM(".feature addrsize\nnop", "12");
+    CHECK_STR_EQ(first_warning, "the feature addrsize does nothing: '.addrsize' always works");
+    CHECK_ASM(".feature org_per_seg -", "error: org_per_seg can't be turned off");
+
+    /* -i (--ignore-case), and .ident with it and with .localchar. */
+    AsmOptions o = defaults();
+    o.scan.ignore_case = true;
+    CHECK_ASM_OPT("lo = 1\n.byte LO, .ident(\"lo\"), .strlen(.string(lo)), .strat(.string(lo), 0)",
+                  &o, "01 01 02 4c");
+    CHECK_ASM(".localchar '?'\nl:\n.ident(\"?b\") = 2\n.byte ?b", "02");
+    CHECK_ASM("l:\n.localchar '?'\n.ident(\"@b\") = 2",
+              "error: \"@b\" isn't a name, so '.ident' can't make one of it");
+}
+
 static void test_listing_lines(void)
 {
     /* Every line, with its text as written, whatever ends it. */
@@ -2365,6 +2415,11 @@ static void test_listing_lines(void)
     /* A `.repeat`'s bytes are listed on its line, as a macro call's. */
     s = listed_lines(".repeat 2\n\tnop\n.endrep\n\tclra\n", false);
     CHECK_STR_EQ(s, "1=.repeat 2@0 2=\tnop@0 3=.endrep@0 4=\tclra@2 | 0 0 3");
+    free(s);
+    /* Lines a comment or continuation takes are listed, with the statement on its first. */
+    s = listed_lines(".feature c_comments\n.linecont\nnop /* a\nb\n*/\nnop \\\n\nclra", false);
+    CHECK_STR_EQ(s, "1=.feature c_comments@0 2=.linecont@0 3=nop /* a@0 4=b@0 5=*/@0 6=nop \\@1 "
+                    "7=@1 8=clra@2 | 2 5 7");
     free(s);
     s = listed_lines(".repeat 2\n\tnop\n.endrep\n\tclra\n", true);
     CHECK_STR_EQ(s, "1=.repeat 2@0 2=\tnop@0 3=.endrep@0 2+=\tnop@0 2+=\tnop@1 4=\tclra@2 | 3 4 5");
@@ -2424,6 +2479,7 @@ int main(void)
     RUN_TEST(test_macro_names);
     RUN_TEST(test_token_functions);
     RUN_TEST(test_token_tests);
+    RUN_TEST(test_text_directives);
     RUN_TEST(test_listing_lines);
     RUN_TEST(test_scopes);
     RUN_TEST(test_sizeof);

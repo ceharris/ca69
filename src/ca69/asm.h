@@ -58,8 +58,9 @@ typedef struct AsmDefine {
 } AsmDefine;
 
 /*
- * How to assemble. Asm.opt starts as a copy; `.setcpu` and `.feature`
- * change its `cpu` and `lt_gt_bytes` from where they appear.
+ * How to assemble. Asm.opt starts as a copy; `.setcpu`, `.feature`,
+ * `.case`, `.linecont` and `.localchar` change its `cpu`, `lt_gt_bytes`
+ * and `scan` from where they appear.
  */
 typedef struct AsmOptions {
     Cpu cpu;
@@ -68,6 +69,7 @@ typedef struct AsmOptions {
     bool setdp;        /* as if `.setdp dp_page` were in effect */
     uint8_t dp_page;   /* direct page assumed for addresses (default 0) */
     bool lt_gt_bytes;  /* unary < and > mean low byte / high byte */
+    ScanOptions scan;  /* how text is read: the text features, -i */
     const char *const *include_dirs; /* searched by .include (-I), after
                                         the directories of the files being
                                         read; not owned */
@@ -107,6 +109,20 @@ typedef struct AsmDp {
 
 /* 6809, relocatable CODE, direct page 0 assumed (no .setdp), lwasm-style < and >. */
 void asm_default_options(AsmOptions *opt);
+
+/* What asm_set_feature did. */
+typedef enum AsmFeature {
+    ASM_FEATURE_SET,
+    ASM_FEATURE_UNKNOWN, /* not one of ca69's features */
+    ASM_FEATURE_FIXED,   /* org_per_seg, which can't be turned off */
+    ASM_FEATURE_IGNORED  /* addrsize, which does nothing (ca65 2.19 warns) */
+} AsmFeature;
+
+/*
+ * Turn feature `name` (as `.feature` and `--feature` name it, in any
+ * case) on or off in `opt`.
+ */
+AsmFeature asm_set_feature(AsmOptions *opt, const char *name, bool on);
 
 /* The bytes produced by one statement (after asm_assemble). */
 typedef struct AsmStmt {
@@ -352,9 +368,16 @@ typedef struct AsmFrame {
     int32_t count;   /* an enum: the members since then */
 } AsmFrame;
 
-/* Entries on the .pushseg and .pushcpu stacks at most, as in ca65. */
+/* Entries on the .pushseg, .pushcpu and .pushcharmap stacks at most, as in ca65. */
 #define ASM_SEG_STACK 16
 #define ASM_CPU_STACK 8
+#define ASM_CHARMAP_STACK 16
+
+/* A `.pushcharmap` not popped yet. */
+typedef struct AsmCharmap {
+    uint8_t map[256]; /* the map it saved */
+    SrcPos pos;       /* of the directive */
+} AsmCharmap;
 
 /* A `.pushseg` or `.pushcpu` not popped yet: what it saved. */
 typedef struct AsmPushed {
@@ -417,6 +440,10 @@ typedef struct Asm {
     size_t nseg_stack;
     AsmPushed cpu_stack[ASM_CPU_STACK]; /* .pushcpu, the latest last */
     size_t ncpu_stack;
+    uint8_t charmap[256]; /* .charmap: each character's code in strings and
+                             character constants */
+    AsmCharmap charmap_stack[ASM_CHARMAP_STACK]; /* .pushcharmap, the latest last */
+    size_t ncharmap_stack;
     AsmCond *conds;   /* open conditionals, innermost last */
     size_t nconds;
     size_t conds_cap;
