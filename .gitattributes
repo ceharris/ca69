@@ -5,3 +5,5 @@
 *.hex binary
 # Files read by .incbin in tests.
 *.dat binary
+# A legacy source with CR LF line ends, kept as they are.
+tests/data/tr69/sample.asm binary

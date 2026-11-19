@@ -28,6 +28,7 @@ ca69_unit_test(test_asm LIBS ca69asm)
 ca69_unit_test(test_objout LIBS ca69asm)
 ca69_unit_test(test_config LIBS ld69lib)
 ca69_unit_test(test_link LIBS ld69lib)
+ca69_unit_test(test_tr69 LIBS tr69lib)
 
 # Every golden file must parse cleanly and have an expectation on every line.
 file(GLOB CA69_GOLDEN_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/golden/*.gold)
@@ -597,6 +598,77 @@ foreach(src ${CA65_TEST_SOURCES})
                 THEN ${CMAKE_COMMAND} -E compare_files ${name}.bin
                      ${CMAKE_CURRENT_SOURCE_DIR}/ca65/${name}.bin
         WORKING_DIRECTORY ${CA65_TEST_DIR})
+endforeach()
+
+# tr69's command line. The sources are copied into the build tree and
+# named relative to it, so the names the translation shows don't depend
+# on where the tree is.
+set(TR69_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/tr69)
+foreach(f sample.asm error.asm)
+    configure_file(data/tr69/${f} ${TR69_TEST_DIR}/${f} COPYONLY)
+endforeach()
+function(tr69_output_test name expected)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/${expected} ${ARGN}
+        WORKING_DIRECTORY ${TR69_TEST_DIR})
+endfunction()
+function(tr69_message_test name regex)
+    add_test(NAME ${name} COMMAND tr69 ${ARGN} WORKING_DIRECTORY ${TR69_TEST_DIR})
+    set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "${regex}")
+endfunction()
+
+tr69_output_test(tr69_translation tr69/sample.s
+    ${CMAKE_COMMAND} -E rm -f translation.s
+    THEN $<TARGET_FILE:tr69> --dialect as9 -o translation.s sample.asm
+    THEN ${CMAKE_COMMAND} -E cat translation.s)
+tr69_output_test(tr69_ld_config tr69/sample.cfg
+    ${CMAKE_COMMAND} -E rm -f config.s config.cfg
+    THEN $<TARGET_FILE:tr69> --dialect as9 -o config.s --ld-config config.cfg sample.asm
+    THEN ${CMAKE_COMMAND} -E cat config.cfg)
+# Without -o, the input's name with .s.
+tr69_output_test(tr69_default_output_name tr69/sample.s
+    ${CMAKE_COMMAND} -E rm -f sample.s
+    THEN $<TARGET_FILE:tr69> --dialect as9 sample.asm
+    THEN ${CMAKE_COMMAND} -E cat sample.s)
+# Nothing is written after an error.
+tr69_output_test(tr69_no_output_after_error empty.out
+    ${CMAKE_COMMAND} -E rm -f error.s error.cfg
+    THEN FAILS $<TARGET_FILE:tr69> --dialect as9 --ld-config error.cfg error.asm
+    THEN FAILS ${CMAKE_COMMAND} -E cat error.s
+    THEN FAILS ${CMAKE_COMMAND} -E cat error.cfg)
+tr69_message_test(tr69_error_message
+    "error.asm:1:17: error: 'UNDEFINED' is not defined" --dialect as9 -o none.s error.asm)
+tr69_message_test(tr69_version "^tr69 ${PROJECT_VERSION}\r?\n$" --version)
+tr69_message_test(tr69_help "Usage: tr69 --dialect NAME" --help)
+tr69_message_test(tr69_no_dialect "tr69: error: no dialect given" sample.asm)
+tr69_message_test(tr69_unknown_dialect "tr69 has no dialect 'lwasm'" --dialect lwasm sample.asm)
+tr69_message_test(tr69_no_input "no input file" --dialect as9)
+tr69_message_test(tr69_input_as_output "'sample.asm' is an input file; name another output with -o"
+    --dialect as9 -o sample.asm sample.asm)
+
+# Tests compared with as9 (tests/as9/README.md): each NAME.asm there,
+# translated by tr69 (which writes the linker configuration too),
+# assembled with ca69 and linked with ld69 to S-records, must hold the
+# bytes as9 made, NAME.s19 (written by tools/as9ref.py), at the same
+# addresses. srec_compare compares them as memory.
+add_executable(srec_compare support/srec_compare.c)
+target_link_libraries(srec_compare PRIVATE ca69_warnings)
+set(AS9_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/as9)
+file(MAKE_DIRECTORY ${AS9_TEST_DIR})
+file(GLOB AS9_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/as9/*.asm)
+foreach(src ${AS9_TEST_SOURCES})
+    get_filename_component(name ${src} NAME_WE)
+    add_test(NAME as9_${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                ${CMAKE_COMMAND} -E rm -f ${name}.s ${name}.cfg ${name}.o ${name}.s19
+                THEN $<TARGET_FILE:tr69> --dialect as9 -o ${name}.s --ld-config ${name}.cfg ${src}
+                THEN $<TARGET_FILE:ca69> -o ${name}.o ${name}.s
+                THEN $<TARGET_FILE:ld69> --config ${name}.cfg -o ${name}.s19 ${name}.o
+                THEN $<TARGET_FILE:srec_compare> ${name}.s19
+                     ${CMAKE_CURRENT_SOURCE_DIR}/as9/${name}.s19
+        WORKING_DIRECTORY ${AS9_TEST_DIR})
 endforeach()
 
 add_test(NAME od69_version COMMAND od69 --version)
