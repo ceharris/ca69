@@ -1,0 +1,63 @@
+#ifndef CA69_TR69_H
+#define CA69_TR69_H
+
+/*
+ * Translating legacy 6809 sources into ca69 sources (milestone 7; the
+ * design is in docs/PLAN.md, "Translating legacy sources"). The library is
+ * used by tr69, which writes the translation to a file, and (later) by
+ * ca69 --dialect, which assembles it as it is made.
+ *
+ * The translation keeps the original's names, layout and comments, and
+ * rewrites only what ca69 reads differently, so that it assembles and
+ * links to the bytes the legacy assembler made, at the same addresses.
+ * Each ORG starts a segment of its own at a fixed address, and the
+ * translation comes with a linker configuration that places them.
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "common/srcpos.h"
+#include "common/strbuf.h"
+
+/* The legacy assemblers whose sources can be translated. */
+typedef enum Tr69Dialect {
+    TR69_DIALECT_AS9 /* the Motorola freeware 6809 assembler */
+} Tr69Dialect;
+
+/* The dialect called `name` ("as9"), or false if there is none. */
+bool tr69_find_dialect(const char *name, Tr69Dialect *dialect);
+
+typedef struct Tr69Options {
+    Tr69Dialect dialect;
+} Tr69Options;
+
+/* A source file to translate: its name (for messages) and its text. */
+typedef struct Tr69Source {
+    const char *name;
+    const char *text;
+    size_t len;
+} Tr69Source;
+
+typedef struct Tr69Output {
+    StrBuf text;     /* the translated source */
+    SrcPos *lines;   /* for each line of `text`, the source line it came
+                        from (col 0); {0, 0, 0} for tr69's own lines */
+    size_t nlines;
+    size_t cap;
+    StrBuf config;   /* the linker configuration */
+} Tr69Output;
+
+void tr69_output_init(Tr69Output *out);
+void tr69_output_free(Tr69Output *out);
+
+/*
+ * Translate the sources, read as one (as the legacy assembler reads the
+ * files on its command line), into `out`. Problems are reported through
+ * diag, at the original's file and line. Returns false if there were
+ * errors, when `out` is incomplete.
+ */
+bool tr69_translate(const Tr69Options *opt, const Tr69Source *srcs, size_t nsrcs,
+                    Tr69Output *out);
+
+#endif

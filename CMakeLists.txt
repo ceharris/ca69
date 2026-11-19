@@ -18,6 +18,7 @@ option(CA69_WERROR "Treat compiler warnings as errors" OFF)
 option(CA69_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(CA69_LWASM_CHECK "Add golden-check/golden-update targets (requires lwasm and Python 3)" OFF)
 option(CA69_CA65_CHECK "Add ca65ref-check/ca65ref-update targets (requires cc65 and Python 3)" OFF)
+option(CA69_AS9_CHECK "Add as9ref-check/as9ref-update targets (requires as9 and Python 3)" OFF)
 
 # Warning flags, applied to our own targets only.
 add_library(ca69_warnings INTERFACE)
@@ -53,6 +54,7 @@ add_subdirectory(src/common)
 add_subdirectory(src/ca69)
 add_subdirectory(src/ld69)
 add_subdirectory(src/od69)
+add_subdirectory(src/tr69)
 add_subdirectory(tests)
 
 if(CA69_LWASM_CHECK)
@@ -81,5 +83,19 @@ if(CA69_CA65_CHECK)
     add_custom_target(ca65ref-update
         COMMAND ${_ca65ref_cmd} update --cc65-bin ${_cc65_bin} ${PROJECT_SOURCE_DIR}/tests/ca65
         COMMENT "Updating the tests compared with ca65 from ca65"
+        USES_TERMINAL)
+endif()
+
+if(CA69_AS9_CHECK)
+    find_program(AS9_EXECUTABLE as9 HINTS ${PROJECT_SOURCE_DIR}/../as9 REQUIRED)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(_as9ref_cmd ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/as9ref.py)
+    add_custom_target(as9ref-check
+        COMMAND ${_as9ref_cmd} check --as9 ${AS9_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/as9
+        COMMENT "Checking the tests compared with as9 against as9"
+        USES_TERMINAL)
+    add_custom_target(as9ref-update
+        COMMAND ${_as9ref_cmd} update --as9 ${AS9_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/as9
+        COMMENT "Updating the tests compared with as9 from as9"
         USES_TERMINAL)
 endif()
