@@ -2519,7 +2519,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-19 (milestone 7, `tr69`, planned: #51 merged). Update this section whenever a PR merges.*
+*Updated 2026-11-19 (milestone 7, task 1 merged: #52). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -2757,15 +2757,15 @@ features, which became milestones 8 and 9. Planned as these tasks
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | The library, `tr69`, and data: lines, fields and comments; names; expressions by as9's rules; the directives; `ORG` blocks as segments and `--ld-config`; instruction operands as as9 reads them, values cut down, `cpx`/`sys`, `*` in data lists; `tests/as9/` with `tools/as9ref.py` and an S-record comparison. | next |
-| 2 | Forward references and `>`; as9's errors for operand forms, and its leniencies (`#` on `lea` and long branches). | |
+| 1 | The library, `tr69`, and data: lines, fields and comments; names; expressions by as9's rules; the directives; `ORG` blocks as segments and `--ld-config`; instruction operands as as9 reads them, values cut down, `cpx`/`sys`, `*` in data lists; `tests/as9/` with `tools/as9ref.py` and an S-record comparison. | merged (#52) |
+| 2 | Forward references and `>`; as9's errors for operand forms, and its leniencies (`#` on `lea` and long branches). | next |
 | 3 | `ca69 --dialect`: a line map in the input stack, original positions in diagnostics and the listing, the options in `ca69`. | |
 | 4 | Parentheses (`--dialect-feature parentheses`) and acceptance: `tools/tr69check.py` (`ExBasROM.asm` against as9, `msbasic.s` against `msbasic.bin`), the Mk2 running the real BASIC. Milestone 7 done. | |
 
 Estimates are about 650 (built: about 1,450), 200, 250 and 150 lines
 of non-test source.
 
-**Next: milestone 7, task 1.**
+**Next: milestone 7, task 2.**
 
 ## Open questions
 
