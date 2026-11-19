@@ -1771,6 +1771,12 @@ static void statement(Asm *a)
 
 bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
 {
+    return asm_assemble_mapped(a, name, text, len, NULL, 0);
+}
+
+bool asm_assemble_mapped(Asm *a, const char *name, const char *text, size_t len,
+                         const SrcPos *map, size_t nmap)
+{
     unsigned errors_before = diag_error_count();
 
     input_init(&a->input, &a->pool);
@@ -1780,6 +1786,8 @@ bool asm_assemble(Asm *a, const char *name, const char *text, size_t len)
         a->input.line_ctx = a;
     }
     input_push(&a->input, name, text, len);
+    if (map)
+        input_set_line_map(&a->input, map, nmap);
     tokreader_init(&a->in, define_token_source, a);
     ExprParser ep = { &a->in, &a->pool, a->opt.lt_gt_bytes, ref_symbol, a,
                       is_defined_cb, size_of_cb, is_const_cb, is_referenced_cb, is_macro_cb,

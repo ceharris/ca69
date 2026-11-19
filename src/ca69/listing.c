@@ -44,7 +44,8 @@ static void keep_text(Listing *l, const InputLine *in, size_t *text)
     ListFile *f = &l->files[id];
     *text = l->text.len;
     sb_appendn(&l->text, in->text, in->len);
-    /* A file read again (included twice) has the same lines. */
+    /* A file read again (included twice) has the same lines; a translated
+       source's own lines (tr69's) have none in the original. */
     if (in->pos.line <= f->nlines)
         return;
     f->text = xgrow(f->text, &f->cap, (size_t)in->pos.line * 2, sizeof *f->text);

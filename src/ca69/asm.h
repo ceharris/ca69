@@ -473,6 +473,13 @@ void asm_free(Asm *a);
 bool asm_assemble(Asm *a, const char *name, const char *text, size_t len);
 
 /*
+ * Likewise, a source translated from `name` (tr69), whose line n is
+ * reported as map[n - 1] (`nmap` entries) in diagnostics and the listing.
+ */
+bool asm_assemble_mapped(Asm *a, const char *name, const char *text, size_t len,
+                         const SrcPos *map, size_t nmap);
+
+/*
  * After asm_assemble: whether the byte at `offset` in segment `seg`'s
  * code is (part of) an operand that the linker fills in.
  */

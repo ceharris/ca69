@@ -20,6 +20,7 @@ void input_pop(InputStack *in)
         in->nfiles--;
         sb_free(&s->text);
         free(s->dir);
+        free(s->map);
     } else {
         in->nexpansions--;
         if (input_kind_inline(s->kind))
@@ -83,6 +84,14 @@ void input_push(InputStack *in, const char *name, const char *text, size_t len)
     f->dir = dir_of(name);
     scanner_init(&f->scanner, in->pool, srcfile_add(name), sb_cstr(&f->text), f->text.len);
     scanner_set_options(&f->scanner, in->scan);
+}
+
+void input_set_line_map(InputStack *in, const SrcPos *map, size_t nmap)
+{
+    InputSource *f = input_top(in);
+    f->map = xcalloc(nmap ? nmap : 1, sizeof *f->map);
+    memcpy(f->map, map, nmap * sizeof *map);
+    scanner_set_line_map(&f->scanner, f->map, nmap);
 }
 
 /* A new expansion of `kind`, innermost. */
@@ -181,8 +190,8 @@ size_t input_level(const InputStack *in)
     return in->depth - in->ninline;
 }
 
-/* Report the next line of file `f`, which `tok` is on or after, and step past its text. */
-static void file_line(InputStack *in, InputSource *f, const Token *tok)
+/* Report the next line of file `f`, and step past its text. */
+static void file_line(InputStack *in, InputSource *f)
 {
     const char *text = sb_cstr(&f->text);
     size_t start = f->line_off, end = start;
@@ -194,7 +203,7 @@ static void file_line(InputStack *in, InputSource *f, const Token *tok)
     if (f->line_off < f->text.len && text[f->line_off] == '\n')
         f->line_off++;
     f->nlines++;
-    InputLine line = { { tok->pos.file, f->nlines, 0 }, text + start, end - start };
+    InputLine line = { scanner_line_pos(&f->scanner, f->nlines), text + start, end - start };
     in->on_line(in->line_ctx, &line);
 }
 
@@ -205,8 +214,8 @@ void input_token_source(void *stack, Token *tok)
     if (s->kind == INPUT_FILE) {
         scanner_next(&s->scanner, tok);
         /* A comment or a continuation may have taken lines with no token. */
-        while (in->on_line && tok->kind != TOK_EOF && tok->pos.line > s->nlines)
-            file_line(in, s, tok);
+        while (in->on_line && tok->kind != TOK_EOF && s->scanner.tok_line > s->nlines)
+            file_line(in, s);
     } else if (s->next < s->ntoks) {
         if (in->on_line && s->next_start < s->nstarts &&
             s->starts[s->next_start].tok == s->next) {

@@ -486,9 +486,38 @@ static void test_describe(void)
     scan_free(&sc);
 }
 
+/* A line map (for a translated source) gives the original's lines. */
+static void test_line_map(void)
+{
+    StrPool pool;
+    strpool_init(&pool);
+    uint32_t orig = srcfile_add("orig.asm");
+    const SrcPos map[] = { { orig, 0, 0 }, { orig, 7, 0 }, { orig, 7, 0 }, { orig, 9, 0 } };
+    const char *text = "; header\n  nop\n  nop\n  lda #1\n";
+    Scanner s;
+    scanner_init(&s, &pool, srcfile_add("<test>"), text, strlen(text));
+    scanner_set_line_map(&s, map, 4);
+    Token tok;
+    uint32_t want[][3] = { { 0, 9 }, { 7, 3 }, { 7, 6 }, { 7, 3 }, { 7, 6 }, { 9, 3 },
+                           { 9, 7 }, { 9, 8 }, { 9, 9 }, { 10, 1 } };
+    for (size_t i = 0; i < sizeof want / sizeof *want; i++) {
+        scanner_next(&s, &tok);
+        CHECK_INT_EQ(tok.pos.file, orig);
+        CHECK_INT_EQ(tok.pos.line, want[i][0]);
+        CHECK_INT_EQ(tok.pos.col, want[i][1]);
+    }
+    CHECK_INT_EQ(tok.kind, TOK_EOF);
+    /* The text's own line count goes on. */
+    CHECK_INT_EQ(s.tok_line, 5);
+    SrcPos p = scanner_line_pos(&s, 2);
+    CHECK(p.file == orig && p.line == 7 && p.col == 0);
+    strpool_free(&pool);
+}
+
 int main(void)
 {
     RUN_TEST(test_empty_input);
+    RUN_TEST(test_line_map);
     RUN_TEST(test_simple_instruction);
     RUN_TEST(test_line_endings);
     RUN_TEST(test_last_line_without_newline);
