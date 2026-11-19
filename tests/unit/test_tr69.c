@@ -373,6 +373,92 @@ static void test_instruction_errors(void)
     CHECK_MESSAGES("1:17: 'Q' isn't a register that can be pushed or pulled\n");
 }
 
+/* A symbol defined later gets the largest form, as as9 gives it. */
+static void test_forward_references(void)
+{
+    CHECK_TEXT(body("         ORG  0\n"
+                    "         LDA  F\n"
+                    "         JMP  F+1\n"
+                    "         LDA  F,X\n"
+                    "         LDA  [F,Y]\n"
+                    "         LEAX L,PCR\n"
+                    "         LDA  <F\n"
+                    "         LDA  <F,X\n"
+                    "         LDA  [F]\n"
+                    "         LDX  #F\n"
+                    "         BRA  L\n"
+                    "F        EQU  $40\n"
+                    "L        LDA  F\n"
+                    "         LDA  F,X\n"
+                    "         LEAX L,PCR\n"),
+               "         .SEGMENT \"ORG_0000\"\n"
+               "         .ORG 0\n"
+               "         LDA  >F\n"
+               "         JMP  >F+1\n"
+               "         LDA  >F,X\n"
+               "         LDA  [>F,Y]\n"
+               "         LEAX >L,PCR\n"
+               "         LDA  <F\n"
+               "         LDA  <F,X\n"
+               "         LDA  [F]\n"
+               "         LDX  #F\n"
+               "         BRA  L\n"
+               "F        =    $40\n"
+               "L:       LDA  F\n"
+               "         LDA  F,X\n"
+               "         LEAX L,PCR\n");
+    CHECK_INT_EQ(errors + warnings, 0);
+}
+
+/* Operands as9 reads where ca69 wouldn't. */
+static void test_operand_leniencies(void)
+{
+    CHECK_TEXT(one("         LEAX #1,X"), "         LEAX 1,X");
+    CHECK_TEXT(one("         LBRA #$1000"), "         LBRA $1000");
+    CHECK_TEXT(one("         LDA  0,X+"), "         LDA  ,X+");
+    CHECK_TEXT(one("         LDA  [0,--S]"), "         LDA  [,--S]");
+    CHECK_TEXT(one("         LDA  ,PC"), "         LDA  0,PC");
+    CHECK_TEXT(one("         LDA  <,X"), "         LDA  <0,X");
+    CHECK_TEXT(one("         TFR  PC,D"), "         TFR  PC,D");
+    CHECK_INT_EQ(errors + warnings, 0);
+    CHECK_TEXT(one("         LDA  ,PCR"), "         LDA  0,PCR");
+    CHECK_MESSAGES("1:15: as9 reads the missing offset as 0, the address 0\n");
+}
+
+static void test_operand_errors(void)
+{
+    static const struct {
+        const char *line;
+        const char *message;
+    } cases[] = {
+        { "         LDA  5,X+", "1:15: an increment or decrement takes no offset (as9 allows 0)\n" },
+        { "         LDA  ,X+++", "1:16: as9 increments and decrements by 1 or 2 only\n" },
+        { "         LDA  ,---X", "1:19: as9 increments and decrements by 1 or 2 only\n" },
+        { "         LDA  [,X+]", "1:17: an indirect operand increments or decrements by 2 only\n" },
+        { "         LDA  [,-Y]", "1:18: an indirect operand increments or decrements by 2 only\n" },
+        { "         LDA  ,-X+", "1:17: as9 can't both increment and decrement\n" },
+        { "         LDA  ,PC+", "1:16: as9 can't increment or decrement PC\n" },
+        { "         LDA  5,A", "1:17: an index register (X, Y, U, S, PC or PCR) is needed here\n" },
+        { "         LDA  A,PC", "1:17: an index register (X, Y, U or S) is needed here\n" },
+        { "         TFR  A,X", "1:15: as9 transfers and exchanges only registers of the same "
+                               "size\n" },
+        { "         EXG  X,PCR", "1:17: PCR can't be transferred or exchanged (PC can)\n" },
+        { "         PSHS A,S", "1:17: 'pshs' can't push S\n" },
+        { "         PULS S", "1:15: 'puls' can't pull S\n" },
+        { "         PSHU U", "1:15: 'pshu' can't push U\n" },
+        { "         PULU X,U", "1:17: 'pulu' can't pull U\n" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        StrBuf src = STRBUF_INIT;
+        sb_printf(&src, "%s\n", cases[i].line);
+        CHECK(!run(sb_cstr(&src)));
+        CHECK_MESSAGES(cases[i].message);
+        sb_free(&src);
+    }
+    /* Pushing the other stack's pointer is fine. */
+    CHECK(run("         PSHS U\n         PSHU S\n"));
+}
+
 /* The line map: each output line's source line. */
 
 static void test_line_map(void)
@@ -430,6 +516,9 @@ int main(void)
     RUN_TEST(test_org);
     RUN_TEST(test_instructions);
     RUN_TEST(test_instruction_errors);
+    RUN_TEST(test_forward_references);
+    RUN_TEST(test_operand_leniencies);
+    RUN_TEST(test_operand_errors);
     RUN_TEST(test_line_map);
     RUN_TEST(test_dialects);
     tr69_output_free(&out);

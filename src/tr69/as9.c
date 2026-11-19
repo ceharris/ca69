@@ -723,6 +723,20 @@ static int regnum(const Line *l, size_t i, size_t *len)
     return R_NONE;
 }
 
+static bool index_reg(int r)
+{
+    return r == R_X || r == R_Y || r == R_U || r == R_S;
+}
+
+/*
+ * The size prefix to write: the one given, or '>' for a symbol defined
+ * later, for which as9 chooses the largest form.
+ */
+static char size_prefix(const Ex *e)
+{
+    return e->force ? e->force : e->forward ? '>' : 0;
+}
+
 /* An indexed operand (do_indexed), from `i`; returns where it ends. */
 static size_t indexed(Ctx *c, size_t i, StrBuf *out)
 {
@@ -740,35 +754,65 @@ static size_t indexed(Ctx *c, size_t i, StrBuf *out)
         /* abd_index(): the accumulator, a comma, and the index register. */
         sb_appendn(out, l->s + i, 2);
         i += 2;
-        if (regnum(l, i, &len) == R_NONE)
+        if (!index_reg(regnum(l, i, &len)))
             tr_error(c->t, col(c, i), "an index register (X, Y, U or S) is needed here");
         sb_appendn(out, l->s + i, len);
         i += len;
     } else {
+        size_t off = i;
         Ex e;
         i = expr(c, i, &e, 0, true);
-        if (e.force)
-            sb_appendc(out, e.force);
-        if (!e.empty)
-            sb_appendn(out, sb_cstr(&e.text), e.text.len);
-        sb_free(&e.text);
-        sb_appendc(out, ',');
         if (i < l->n)
-            i++;
+            i++; /* the ',' */
+        unsigned predec = 0, pstinc = 0;
         while (at(l, i) == '-') {
-            sb_appendc(out, '-');
+            predec++;
             i++;
         }
         size_t reg = i;
-        if (regnum(l, i, &len) == R_NONE)
-            tr_error(c->t, col(c, i), "an index register (X, Y, U, S, PC or PCR) is needed here");
+        int base = regnum(l, i, &len);
         while (is_alpha(at(l, i)))
             i++;
-        sb_appendn(out, l->s + reg, i - reg);
+        size_t reg_end = i;
         while (at(l, i) == '+') {
-            sb_appendc(out, '+');
+            pstinc++;
             i++;
         }
+        bool pc = base == R_PC || base == R_PCR;
+        bool step = predec || pstinc;
+        if (pc && step)
+            tr_error(c->t, col(c, reg), "as9 can't increment or decrement PC");
+        else if (!pc && !index_reg(base))
+            tr_error(c->t, col(c, reg), "an index register (X, Y, U, S, PC or PCR) is needed here");
+        else if (step && !e.empty && !(e.known && e.value == 0))
+            tr_error(c->t, col(c, off), "an increment or decrement takes no offset (as9 allows 0)");
+        else if (predec > 2 || pstinc > 2)
+            tr_error(c->t, col(c, reg), "as9 increments and decrements by 1 or 2 only");
+        else if (indirect && (predec == 1 || pstinc == 1))
+            tr_error(c->t, col(c, reg), "an indirect operand increments or decrements by 2 only");
+        else if (predec && pstinc)
+            tr_error(c->t, col(c, reg), "as9 can't both increment and decrement");
+        if (!step) {
+            char prefix = size_prefix(&e);
+            if (prefix)
+                sb_appendc(out, prefix);
+            if (!e.empty) {
+                sb_appendn(out, sb_cstr(&e.text), e.text.len);
+            } else if (pc || prefix) {
+                /* ",PCR" is the address 0 to as9; ca69 wants the 0 written. */
+                sb_appendc(out, '0');
+                if (base == R_PCR)
+                    tr_warning(c->t, col(c, off), "as9 reads the missing offset as 0, the "
+                               "address 0");
+            }
+        }
+        sb_free(&e.text);
+        sb_appendc(out, ',');
+        for (unsigned k = 0; k < predec; k++)
+            sb_appendc(out, '-');
+        sb_appendn(out, l->s + reg, reg_end - reg);
+        for (unsigned k = 0; k < pstinc; k++)
+            sb_appendc(out, '+');
     }
     if (indirect) {
         sb_appendc(out, ']');
@@ -778,13 +822,17 @@ static size_t indexed(Ctx *c, size_t i, StrBuf *out)
     return i;
 }
 
-/* tfr and exg: two registers and a comma. */
+/* tfr and exg: two registers of the same size, and a comma. */
 static size_t reg_pair(Ctx *c, size_t i, StrBuf *out)
 {
     const Line *l = c->l;
+    int r[2];
+    size_t at_reg[2];
     for (int k = 0; k < 2; k++) {
         size_t len, start = i;
-        if (regnum(l, i, &len) == R_NONE) {
+        at_reg[k] = i;
+        r[k] = regnum(l, i, &len);
+        if (r[k] == R_NONE) {
             tr_error(c->t, col(c, i), "a register name is needed here");
             return l->n;
         }
@@ -800,23 +848,34 @@ static size_t reg_pair(Ctx *c, size_t i, StrBuf *out)
             i++;
         }
     }
+    if (r[0] == R_PCR || r[1] == R_PCR)
+        tr_error(c->t, col(c, at_reg[r[0] == R_PCR ? 0 : 1]),
+                 "PCR can't be transferred or exchanged (PC can)");
+    else if ((r[0] <= R_PC) != (r[1] <= R_PC))
+        tr_error(c->t, col(c, at_reg[0]), "as9 transfers and exchanges only registers of the "
+                 "same size");
     return i;
 }
 
 /* pshs, puls, pshu, pulu: registers separated by commas. */
-static size_t reg_list(Ctx *c, size_t i, StrBuf *out)
+static size_t reg_list(Ctx *c, const Opcode *op, size_t i, StrBuf *out)
 {
     const Line *l = c->l;
     if (i >= l->n) {
         tr_error(c->t, col(c, c->f->op), "a register list is needed");
         return i;
     }
+    /* The stack's own pointer can't be pushed or pulled. */
+    int own = op->name[3] == 's' ? R_S : R_U;
     for (;;) {
         size_t len, start = i;
         int r = regnum(l, i, &len);
         if (r == R_NONE || r == R_PCR)
             tr_error(c->t, col(c, i), "'%.*s' isn't a register that can be pushed or pulled",
                      (int)(len ? len : 1), l->s + i);
+        else if (r == own)
+            tr_error(c->t, col(c, i), "'%s' can't %s %c", op->name,
+                     op->name[1] == 's' ? "push" : "pull", own == R_S ? 'S' : 'U');
         while (i < l->n && is_alpha(at(l, i)))
             i++;
         sb_appendn(out, l->s + start, i - start);
@@ -851,6 +910,11 @@ static size_t memory(Ctx *c, const Opcode *op, size_t i, StrBuf *out)
     bool idx_only = !imm && op->mem[MEM_DIR] == OPCODE_NONE;
     /* neg, com, ..., jmp, clr: as9 takes '#' there as part of a value. */
     bool grp2 = !imm && op->mem[MEM_DIR] < 0x10;
+    /* lea: as9 skips a '#' and reads the rest as indexed. */
+    if (idx_only && at(l, i) == '#') {
+        i++;
+        mode = M_IND;
+    }
     if (imm_only && mode != M_IMMED) {
         tr_error(c->t, col(c, i), "'%s' needs an immediate operand", op->name);
         return l->n;
@@ -883,8 +947,9 @@ static size_t memory(Ctx *c, const Opcode *op, size_t i, StrBuf *out)
             tr_error(c->t, col(c, i), "the indirect operand has no ']'");
     } else {
         i = expr(c, i, &e, 0, false);
-        if (e.force)
-            sb_appendc(out, e.force);
+        char prefix = size_prefix(&e);
+        if (prefix)
+            sb_appendc(out, prefix);
         sb_appendn(out, sb_cstr(&e.text), e.text.len);
     }
     sb_free(&e.text);
@@ -934,7 +999,7 @@ static void instruction(Ctx *c, const Opcode *op)
             i = reg_pair(c, i, &operand);
             break;
         case OPND_REG_LIST:
-            i = reg_list(c, i, &operand);
+            i = reg_list(c, op, i, &operand);
             break;
         default:
             i = memory(c, op, i, &operand);
