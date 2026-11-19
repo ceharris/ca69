@@ -112,6 +112,14 @@ tools/ca65ref.py update tests/ca65       # write NAME.bin for each NAME.s
 tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
 ```
 
+S-records for the tests compared with as9 (needs as9 and Python 3; never
+needed by the build):
+
+```
+tools/as9ref.py update tests/as9         # write NAME.s19 for each NAME.asm
+tools/as9ref.py check tests/as9          # compare every NAME.s19 with as9
+```
+
 ## Layout
 
 - `src/common/` — shared library (`ca69common`): allocation helpers (`mem`),
@@ -143,7 +151,15 @@ tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
   binary, S-records or Intel HEX), `map` (the map file, `-m`, and the
   label file, `-Ln`).
 - `src/od69/` — the object file dumper (`od69 file.o...`).
-- `tests/support/` — unit-test macros (`test.h`) and the golden-file reader.
+- `src/tr69/` — the translator of legacy sources (`tr69 --dialect as9
+  -o out.s --ld-config out.cfg file...`). Everything but `main.c` is in
+  the `tr69lib` library, which `ca69 --dialect` is to link too:
+  `tr69` (the translation's text, its line map, names, `ORG` blocks and
+  the linker configuration) and `as9` (the as9 dialect: lines,
+  expressions, directives and instruction operands, read as as9 reads
+  them; `internal.h` is what the two share).
+- `tests/support/` — unit-test macros (`test.h`), the golden-file reader,
+  and `srec_compare` (compares two S-record files as memory).
 - `tests/unit/` — one executable per `test_*.c`, registered in
   `tests/CMakeLists.txt` with `ca69_unit_test(name [LIBS ...] [ARGS ...])`.
 - `tests/data/` — input files and expected output for command-line tests.
@@ -170,9 +186,15 @@ tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
 - `tests/ca65/` — tests compared with ca65: CPU-independent sources whose
   images ca69 and ld69 must make as ca65 and ld65 do (`ca65_NAME` in
   ctest); rules for writing them in its README.
+- `tests/as9/` — tests compared with as9: as9 sources whose bytes tr69,
+  ca69 and ld69 must reproduce at as9's addresses (`as9_NAME` in ctest);
+  rules for writing them in its README. `tests/data/tr69/` has the
+  sources and expected output of `tr69`'s command-line tests.
 - `tools/golden.py` — developer tool that generates/checks golden files.
 - `tools/ca65ref.py` — developer tool that writes/checks the images in
   `tests/ca65/` with ca65 and ld65.
+- `tools/as9ref.py` — developer tool that writes/checks the S-records in
+  `tests/as9/` with as9.
 - `tools/mk2emu/` — developer tool: the SB 6809 Mk2 in usim, and
   `check.py`, which runs `ld69`'s Mk2 ROM and a program on it (its
   README says how to build it).
