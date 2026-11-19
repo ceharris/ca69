@@ -2446,7 +2446,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-18 (milestone 6 done; milestone 7, `tr69`, planned). Update this section whenever a PR merges.*
+*Updated 2026-11-19 (milestone 7, `tr69`, planned: #51 merged). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI).
@@ -2679,8 +2679,8 @@ milestone 8, after `tr69`):
 **Milestone 7 — in progress.** `tr69`, translating legacy sources,
 the `as9` dialect first; put ahead of the libraries and the linker
 features, which became milestones 8 and 9. Planned as these tasks
-(decisions under "Translating legacy sources (milestone 7)", which
-also has each task's scope):
+(the plan merged as #51; decisions under "Translating legacy sources
+(milestone 7)", which also has each task's scope):
 
 | Task | Work | Status |
 |---|---|---|
