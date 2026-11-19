@@ -425,7 +425,11 @@ How it works (milestone 1, task 7; `asm.c`):
 - A line is `[label:] [mnemonic [operand]]` or `name = expression`
   (`:=` is accepted too). As in ca65, an identifier at the start of a line
   that is a mnemonic of the selected CPU is always an instruction, so
-  those mnemonics can't be used as label names. Mnemonics are case-insensitive; symbol names are not.
+  such a name can't be defined there as written; `::name:` or
+  `::name = ...` (the global scope's name) defines it, and elsewhere,
+  in operands and expressions, it is an ordinary name. Register names
+  are ordinary names everywhere. Mnemonics are case-insensitive; symbol
+  names are not.
 - A `=` constant whose expression refers to symbols defined later keeps
   the expression and is evaluated when first needed; circular definitions
   are errors. `*` in it means the address of the defining statement.
@@ -2103,7 +2107,12 @@ Checked further while planning (as9's `as.c`, `do9.c`, `eval.c`,
   and `$`. They are case-sensitive (`strcmp`); mnemonics and register
   names aren't. A name may be a mnemonic: `ExBasROM.asm` and
   `msbasic.s` both have `SWI`, `SWI2` and `SWI3` (the only clashes with
-  ca69's mnemonics and registers in either, of some 1,100 labels).
+  ca69's mnemonics in either, of some 1,100 labels; none is a register
+  name).
+- `cpx` is another name for `cmpx` (same entry in as9's table, every
+  mode). `sys n` writes `swi` ($3F) and then the low byte of `n`, cut
+  down silently like any 8-bit value (probed: `sys 300` gives
+  `3F 2C`). Neither BASIC source uses either.
 - A label gets the address before its statement, on any directive
   except `EQU` (on `ORG` too: the address before the new origin). A
   name defined twice is an error ("Symbol Redefined"); a label whose
@@ -2155,10 +2164,15 @@ they are (checked).
   source and dialect, `.setcpu "6809"`, and the `.feature`s it needs
   (`dollar_in_identifiers` for `$` in a name,
   `leading_dot_in_identifiers` for a leading `.`).
-- A name ca69 can't define (a mnemonic or register name, on any CPU)
-  gets a `_` added (`SWI3_`, more if that is taken), everywhere, with a
-  note at its definition. A `.` other than first in a name gets the same
-  treatment, as `_`.
+- A label or `EQU` whose name is a mnemonic (on any CPU) is defined
+  as `::SWI3:` or `::SWI3 = ...`, which ca69 reads as a definition
+  where a bare `SWI3` would be the instruction; uses of the name are
+  left as they are. No feature is needed (ca65 does the same; its
+  `ubiquitous_idents` allows only macros named like instructions, not
+  labels, and ca69 leaves it out). Register names need nothing. A
+  `.` other than first in a name, which ca69 can't read, becomes `_`
+  (`_` added again while the result is taken), everywhere, with a
+  note at the definition.
 - Expressions are parsed by the dialect's rules and written as ca65
   expressions with the same value, with parentheses where ca65 would
   group them differently. Constants ca69 doesn't read (`@17`, `''`)
@@ -2185,7 +2199,8 @@ they are (checked).
   `END`, `PAG`/`PAGE`, `NAM`/`NAME`, `SPC`, `TTL` and other `OPT`s
   become comments (not `.end`: as9's `END` doesn't end the source).
 - `cpx` becomes `cmpx`, and `sys n` becomes `swi` and `.byte n` on two
-  lines.
+  lines, `n` treated as any 8-bit value (`.lobyte` where needed, as
+  above). Both give as9's bytes (checked against as9).
 - Parentheses (decided by the user): by default the `as9` dialect
   reads them as as9 does, `(` being a term worth 0 that ends the
   expression, with a warning. An option enables them as an extension,
@@ -2260,7 +2275,7 @@ the translator's own warnings give none. `--ld-config` and
 
 1. **The library, `tr69`, and data.** `src/tr69/` (`tr69lib` and
    `main.c`): reading lines (CRLF, non-ASCII bytes) into fields and
-   comments; labels and names (renames, the `.feature`s); expressions
+   comments; labels and names (`::` for mnemonic names, `.` inside a name, the `.feature`s); expressions
    by as9's rules, written for ca65, with the accident warnings; the
    directives; `ORG` blocks as segments and `--ld-config`; instructions
    passed through with their operands' expressions rewritten, finding
