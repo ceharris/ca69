@@ -2276,11 +2276,12 @@ the translator's own warnings give none. `--ld-config` and
 1. **The library, `tr69`, and data.** `src/tr69/` (`tr69lib` and
    `main.c`): reading lines (CRLF, non-ASCII bytes) into fields and
    comments; labels and names (`::` for mnemonic names, `.` inside a
-   name, the `.feature`s); expressions by as9's rules, written for
-   ca65, with the accident warnings; the directives; `ORG` blocks as segments and `--ld-config`; instructions
-   passed through with their operands' expressions rewritten, finding
-   the comment by the opcode table's operand kinds. `tests/as9/`,
-   `tools/as9ref.py` and the S-record comparison. About 650.
+   name, the `.feature`s); expressions by as9's rules, written for ca65,
+   with the accident warnings; the directives; `ORG` blocks as segments
+   and `--ld-config`; instructions passed through with their operands'
+   expressions rewritten, finding the comment by the opcode table's
+   operand kinds. `tests/as9/`, `tools/as9ref.py` and the S-record
+   comparison. About 650.
 2. **Instructions as as9 reads them.** Each operand form as `do9.c`
    reads it (immediate, indexed with offsets, accumulators,
    auto-increment and indirect, `,PCR`, register lists and pairs), so
