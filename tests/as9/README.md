@@ -7,6 +7,8 @@ assembler, and `NAME.s19` the S-records as9 makes from it. ctest's
 translation with ca69, links it with ld69 to S-records, and compares the
 two S-record files as memory with `srec_compare` (`tests/support/`):
 the same bytes at the same addresses, however the records are split.
+`as9_dialect_NAME` does the same with the translation made as ca69
+reads the source (`ca69 --dialect as9 --ld-config ...`).
 
 The expected S-records are written by `tools/as9ref.py` and committed;
 regular test runs never need as9 (see "Reference material" in

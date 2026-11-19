@@ -2337,6 +2337,25 @@ review like the rest):
   doesn't step over the register) and the closing quotes tr69 takes
   into the operand on purpose.
 
+**As built in task 3** (2026-11-19):
+
+- The scanner holds the line map, so every position it makes, its own
+  messages' included, is the original's: line n of the translated text
+  is reported as the map's entry n, keeping the column in the
+  translated text. The input stack counts lines in the text (the line
+  each token starts on, `Scanner.tok_line`), not in positions, as
+  several translated lines share an original one. Lines past the map
+  (the end of the file) go on from its last.
+- tr69's own lines (the first few) are the original file's with no line
+  (`file.asm: error: ...`). The listing shows the translated lines, as
+  it shows no line numbers (ca65's format); its page headers name the
+  original file.
+- `--ld-config` needs `--dialect`, and is written only when the object
+  file is (no errors, no `--dump-code`). `--dump-tokens` translates too,
+  showing the original's lines.
+- `tests/as9` runs each test both ways: `as9_NAME` through `tr69`,
+  `as9_dialect_NAME` through `ca69 --dialect`.
+
 **Tests.**
 
 - Unit tests of the library (fields, comments, expressions, each
@@ -2395,10 +2414,11 @@ estimates in lines of non-test source):
    ends, a check on the reading. About 200.
    Built: about 65 more lines (most of it was in task 1).
 3. **`ca69 --dialect`.** The line map in the input stack, positions in
-   diagnostics and the listing, `--dialect`, `--ld-config` and
-   `--dialect-feature` in `ca69`. About 250.
+   diagnostics and the listing, `--dialect` and `--ld-config` in `ca69`
+   (`--dialect-feature` moved to task 4, with the only feature). About
+   250; built, about 160.
 4. **Parentheses and acceptance.** `--dialect-feature parentheses` in
-   both programs; `tools/tr69check.py` (`ExBasROM.asm` against as9,
+   both programs (the option is new in both); `tools/tr69check.py` (`ExBasROM.asm` against as9,
    `msbasic.s` against `msbasic.bin`, and where comments start against
    as9's `w` option); the Mk2 ROM with the real BASIC
    running under `tools/mk2emu`; a README for `tr69`. Milestone 7 done.
@@ -2793,7 +2813,7 @@ features, which became milestones 8 and 9. Planned as these tasks
 |---|---|---|
 | 1 | The library, `tr69`, and data: lines, fields and comments; names; expressions by as9's rules; the directives; `ORG` blocks as segments and `--ld-config`; instruction operands as as9 reads them, values cut down, `cpx`/`sys`, `*` in data lists; `tests/as9/` with `tools/as9ref.py` and an S-record comparison. | merged (#52) |
 | 2 | Forward references and `>`; as9's errors for operand forms, and its leniencies (`#` on `lea` and long branches). | merged (#53) |
-| 3 | `ca69 --dialect`: a line map in the input stack, original positions in diagnostics and the listing, the options in `ca69`. | next |
+| 3 | `ca69 --dialect`: a line map in the input stack, original positions in diagnostics and the listing, `--dialect` and `--ld-config` in `ca69`. | next |
 | 4 | Parentheses (`--dialect-feature parentheses`) and acceptance: `tools/tr69check.py` (`ExBasROM.asm` against as9, `msbasic.s` against `msbasic.bin`, where comments start against as9's `w` option), the Mk2 running the real BASIC. Milestone 7 done. | |
 
 Estimates are about 650 (built: about 1,450), 200, 250 and 150 lines
