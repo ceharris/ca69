@@ -2275,8 +2275,8 @@ the translator's own warnings give none. `--ld-config` and
 
 1. **The library, `tr69`, and data.** `src/tr69/` (`tr69lib` and
    `main.c`): reading lines (CRLF, non-ASCII bytes) into fields and
-   comments; labels and names (`::` for mnemonic names, `.` inside a name, the `.feature`s); expressions
-   by as9's rules, written for ca65, with the accident warnings; the
+   comments; labels and names (`::` for mnemonic names, `.` inside a
+   name, the `.feature`s); expressions by as9's rules, written for ca65, with the accident warnings; the
    directives; `ORG` blocks as segments and `--ld-config`; instructions
    passed through with their operands' expressions rewritten, finding
    the comment by the opcode table's operand kinds. `tests/as9/`,
