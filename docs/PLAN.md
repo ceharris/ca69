@@ -2312,6 +2312,31 @@ review like the rest):
   addresses above $FF, which ca69 sizes as as9 does. Task 4's check of
   it should pass as soon as the tool exists.
 
+**As built in task 2** (2026-11-19):
+
+- `>` is written where as9 chooses a size and the operand uses a symbol
+  not yet defined (in source order): direct or extended operands, and
+  indexed offsets, `,PC` and `,PCR` ones and indirect ones included.
+  Nowhere else: immediates, branches, data and `[addr]` (always 16
+  bits) have no size to choose. A `<` given wins, as in as9.
+- as9's leniencies, kept: a `#` before a `lea` operand (read as
+  indexed), before a value for the read-modify-write group and `jmp`
+  (read as direct or extended; task 1), and before a branch target (a
+  term skips `#`s). `0,X+` is written `,X+`, `,PC` and `,PCR` get their
+  offset of 0 written (`,PCR` with a warning: it is the address 0), and
+  `<,X` is `<0,X`.
+- as9's errors for operand forms are tr69's: an offset other than 0
+  with an increment or decrement, steps other than 1 or 2, a step of 1
+  indirect, both at once, PC with them, an index register other than
+  X, Y, U, S (PC and PCR, for offsets), `tfr`/`exg` registers of
+  different sizes or PCR, and a stack's own pointer pushed or pulled.
+- Checked by hand with as9's `w` option, which prints what as9 takes as
+  comment on each line: on all 4,511 statement lines of `ExBasROM.asm`,
+  the comment starts where tr69's does, except where as9's own report
+  is known to be imprecise (after `A,X`, `B,X` and `D,X`, where it
+  doesn't step over the register) and the closing quotes tr69 takes
+  into the operand on purpose.
+
 **Tests.**
 
 - Unit tests of the library (fields, comments, expressions, each
@@ -2361,6 +2386,7 @@ estimates in lines of non-test source):
    long branch's target. as9's "comment doesn't start with a comment
    symbol" warning (its `w` option) shows where it thinks each operand
    ends, a check on the reading. About 200.
+   Built: about 65 more lines (most of it was in task 1).
 3. **`ca69 --dialect`.** The line map in the input stack, positions in
    diagnostics and the listing, `--dialect`, `--ld-config` and
    `--dialect-feature` in `ca69`. About 250.

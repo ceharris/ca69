@@ -29,9 +29,9 @@ Configured with `-DCA69_AS9_CHECK=ON`, the build also has
 - **No `OPT l` with `OPT nol`.** as9 run without a listing (as the
   tool runs it) crashes on a source that turns its listing on and off
   again. Unit tests (`tests/unit/test_tr69.c`) cover their translation.
-- **Backward references only, for now.** as9 gives a forward reference
-  the largest form; tr69 doesn't yet make ca69 do the same (milestone 7,
-  task 2), so a forward reference to an address below $100, or a close
-  one with `,PCR`, would be sized differently.
+- **Forward references matter.** as9 gives an operand using a symbol
+  defined later the largest form, which tr69 asks of ca69 with `>`;
+  `forward.asm` tests it, with references to small values that would
+  otherwise be sized smaller.
 - One source per test. as9 can assemble several files as one, but these
   tests don't need to.
