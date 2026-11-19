@@ -2245,9 +2245,72 @@ step. Only the source file named on the command line is translated
 which takes several and writes one source. The input stack takes a
 line map with the text: tokens' positions, and so diagnostics, give
 the original file and line, and the listing shows the translated lines
-under their original numbers. Columns are the translated text's, so
-the translator's own warnings give none. `--ld-config` and
-`--dialect-feature` work as in `tr69`.
+under their original numbers. Columns in tokens' positions are the
+translated text's; the translator's own messages give the original's
+columns, which it knows. `--ld-config` and `--dialect-feature` work as
+in `tr69`.
+
+**As built in task 1** (decided while building it, 2026-11-19; open to
+review like the rest):
+
+- `tr69` needs `--dialect` (a dialect is always named). Without `-o`
+  it writes the first file's name with `.s` for its extension, and it
+  won't write over an input file. After an error it writes nothing, as
+  `ca69` and `ld69` don't.
+- The first lines: `; Translated by tr69 from NAME (as9 dialect).`,
+  then `.setcpu "6809"` and the `.feature`s, at the column of the
+  source's first mnemonic. The linker configuration names each memory
+  area after its segment.
+- Directives tr69 writes (`.byte`, `.res`, `.lobyte`, `.segment`,
+  `.org`, ...) take the case of the line's mnemonic: `FCB` becomes
+  `.BYTE`, `fcb` `.byte`.
+- Comments: a trailing comment gets `; `, placed so that its text keeps
+  its column where there is room; `*` comment lines get `;` for the
+  `*`. Trailing blanks are dropped, and fields are padded with spaces.
+- `<` and `>` on a value: kept where ca69 reads them as as9 does, on
+  direct or extended and on indexed operands; `<` on an 8-bit value
+  (`FCB`, an 8-bit immediate) becomes `.lobyte()`; elsewhere (`FDB`, a
+  16-bit immediate, `EQU`, a branch, `[...]`) both change nothing in
+  as9 and are dropped.
+- Values cut down (planned for task 2, done here): `.lobyte()` around
+  an 8-bit value not known to fit, in `FCB`, `FILL`'s value, an 8-bit
+  immediate and `sys`'s byte, with a warning when the value is known
+  and doesn't fit. `cpx`, `sys` and `*` in data lists are done too.
+- Characters: `'c` becomes `'c'`, or hex for `'`, `\`, control
+  characters and DEL. A byte above $7F is negative, as as9 reads a
+  signed `char` (on the machines it was written for, and on the Mac
+  the reference images come from): `(-23)`. `FCC` puts runs of
+  printable characters in strings and the rest (`"`, bytes above $7F,
+  control characters) as numbers.
+- Numbers: decimal with leading zeros is written without them; a
+  constant that wraps past 32 bits is written as the wrapped value, in
+  hex.
+- Accidents, refined on `ExBasROM.asm`, which has 140 `FCB $80+'R'`
+  and 10 `LEAX $-01,X`: a closing quote after a character, at the end
+  of an operand, is harmless (as9 leaves it as comment) and isn't
+  reported, but before more of a list it ends the list (`FCB 'R',2`
+  is one byte) and is. `$-01` is 0-01, the value meant, and isn't
+  reported; `$-10` (0-10, not -$10) is. A term worth 0 before `+`
+  (`+5`) isn't reported either. What's left in `ExBasROM.asm` is the
+  `CMPA $'$'` typo.
+- Errors, as as9's: an undefined symbol, a name defined twice, a label
+  not starting with a letter, `_` or `.`, `EQU` without a label, `FCC`
+  without its closing delimiter, `FILL` without its comma, an unknown
+  `OPT`, an unknown mnemonic (6309 ones included), division by zero
+  (as9 crashes). tr69's own: a label as9 accepts but no expression can
+  use (`X+1`), an `ORG` to an address tr69 can't work out (it knows
+  numbers, characters and `EQU`s of those) or outside $0000-$FFFF, and
+  a symbol defined later in `ORG`, `EQU`, `RMB`, `ZMB` or `FILL`'s
+  count (as9 takes it as 0 in its first pass, and then reports a
+  phasing error or misplaces code).
+- as9 crashes on a source that turns its listing on with `OPT l` and
+  off again with `OPT nol`, when run without a listing (it opens the
+  listing only if the first pass ended with it on, then writes to it in
+  the second), so `tests/as9` doesn't use them (`tests/as9/README.md`).
+- `ExBasROM.asm` already translates to as9's bytes, at as9's addresses
+  (checked with `srec_compare`): its forward references all reach
+  addresses above $FF, which ca69 sizes as as9 does. Task 4's check of
+  it should pass as soon as the tool exists.
 
 **Tests.**
 
@@ -2271,7 +2334,8 @@ the translator's own warnings give none. `--ld-config` and
   `msbasic.s` has parentheses, which as9 doesn't, so its check enables
   the parentheses extension.
 
-**Tasks** (planned 2026-11-18; estimates in lines of non-test source):
+**Tasks** (planned 2026-11-18, task 2 narrowed when task 1 was built;
+estimates in lines of non-test source):
 
 1. **The library, `tr69`, and data.** `src/tr69/` (`tr69lib` and
    `main.c`): reading lines (CRLF, non-ASCII bytes) into fields and
@@ -2281,13 +2345,22 @@ the translator's own warnings give none. `--ld-config` and
    and `--ld-config`; instructions passed through with their operands'
    expressions rewritten, finding the comment by the opcode table's
    operand kinds. `tests/as9/`, `tools/as9ref.py` and the S-record
-   comparison. About 650.
-2. **Instructions as as9 reads them.** Each operand form as `do9.c`
-   reads it (immediate, indexed with offsets, accumulators,
-   auto-increment and indirect, `,PCR`, register lists and pairs), so
-   the comment starts where as9's does and errors match; forward
-   references and `>`; `<`; values cut down (`.lobyte`); `cpx` and
-   `sys`; `*` in data lists. About 450.
+   comparison. Estimated at 650; built, it is about 1,450 (counting
+   neither comments nor blank lines), as reading each operand form the
+   way `do9.c` does (immediate, indexed with offsets, accumulators,
+   auto-increment and indirect, `,PCR`, register lists and pairs) is
+   what finds the comment, and was most of task 2; values cut down,
+   `cpx` and `sys`, and `*` in data lists came with it.
+2. **Forward references and as9's operand errors.** Forward references
+   (as as9 sees them, in source order) and `>`; the errors `do9.c`
+   reports that the translation leaves to ca69 or lets through: offsets
+   with auto-increment, increments other than 1 or 2, `,R+`/`,-R`
+   indirect, both at once, PC with them, an index register other than
+   X, Y, U or S, register sizes and PCR in `tfr`/`exg`, pushing S on S
+   or U on U; and as9's leniencies, `#` before a `lea` operand or a
+   long branch's target. as9's "comment doesn't start with a comment
+   symbol" warning (its `w` option) shows where it thinks each operand
+   ends, a check on the reading. About 200.
 3. **`ca69 --dialect`.** The line map in the input stack, positions in
    diagnostics and the listing, `--dialect`, `--ld-config` and
    `--dialect-feature` in `ca69`. About 250.
@@ -2299,7 +2372,7 @@ the translator's own warnings give none. `--ld-config` and
 
 Each task depends on the one before. Task 1 can't produce every
 program's bytes on its own (forward references come in task 2), so its
-`tests/as9/` sources use backward references and the simpler operands.
+`tests/as9/` sources use backward references.
 
 ## Architecture
 
@@ -2684,12 +2757,13 @@ features, which became milestones 8 and 9. Planned as these tasks
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | The library, `tr69`, and data: lines, fields and comments; names; expressions by as9's rules; the directives; `ORG` blocks as segments and `--ld-config`; `tests/as9/` with `tools/as9ref.py` and an S-record comparison. | next |
-| 2 | Instructions as as9 reads them: operand forms and where comments start, forward references and `>`, `<`, values cut down (`.lobyte`), `cpx`/`sys`, `*` in data lists. | |
+| 1 | The library, `tr69`, and data: lines, fields and comments; names; expressions by as9's rules; the directives; `ORG` blocks as segments and `--ld-config`; instruction operands as as9 reads them, values cut down, `cpx`/`sys`, `*` in data lists; `tests/as9/` with `tools/as9ref.py` and an S-record comparison. | next |
+| 2 | Forward references and `>`; as9's errors for operand forms, and its leniencies (`#` on `lea` and long branches). | |
 | 3 | `ca69 --dialect`: a line map in the input stack, original positions in diagnostics and the listing, the options in `ca69`. | |
 | 4 | Parentheses (`--dialect-feature parentheses`) and acceptance: `tools/tr69check.py` (`ExBasROM.asm` against as9, `msbasic.s` against `msbasic.bin`), the Mk2 running the real BASIC. Milestone 7 done. | |
 
-Estimates are about 650, 450, 250 and 150 lines of non-test source.
+Estimates are about 650 (built: about 1,450), 200, 250 and 150 lines
+of non-test source.
 
 **Next: milestone 7, task 1.**
 
