@@ -2573,7 +2573,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-20 (#55 merged: `tools/linux-ci`, CI's Linux jobs run locally in Docker). Update this section whenever a PR merges.*
+*Updated 2026-11-20 (milestone 7, task 3 merged: #54). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -2814,13 +2814,13 @@ features, which became milestones 8 and 9. Planned as these tasks
 |---|---|---|
 | 1 | The library, `tr69`, and data: lines, fields and comments; names; expressions by as9's rules; the directives; `ORG` blocks as segments and `--ld-config`; instruction operands as as9 reads them, values cut down, `cpx`/`sys`, `*` in data lists; `tests/as9/` with `tools/as9ref.py` and an S-record comparison. | merged (#52) |
 | 2 | Forward references and `>`; as9's errors for operand forms, and its leniencies (`#` on `lea` and long branches). | merged (#53) |
-| 3 | `ca69 --dialect`: a line map in the input stack, original positions in diagnostics and the listing, `--dialect` and `--ld-config` in `ca69`. | next |
-| 4 | Parentheses (`--dialect-feature parentheses`) and acceptance: `tools/tr69check.py` (`ExBasROM.asm` against as9, `msbasic.s` against `msbasic.bin`, where comments start against as9's `w` option), the Mk2 running the real BASIC. Milestone 7 done. | |
+| 3 | `ca69 --dialect`: a line map in the input stack, original positions in diagnostics and the listing, `--dialect` and `--ld-config` in `ca69`. | merged (#54) |
+| 4 | Parentheses (`--dialect-feature parentheses`) and acceptance: `tools/tr69check.py` (`ExBasROM.asm` against as9, `msbasic.s` against `msbasic.bin`, where comments start against as9's `w` option), the Mk2 running the real BASIC. Milestone 7 done. | next |
 
 Estimates are about 650 (built: about 1,450), 200, 250 and 150 lines
 of non-test source.
 
-**Next: milestone 7, task 3.**
+**Next: milestone 7, task 4.**
 
 ## Open questions
 
