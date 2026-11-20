@@ -10,6 +10,8 @@
 //     mk2emu rom.hex              the console on the terminal; ~. quits
 //     mk2emu -i input rom.hex     input from a file, output to stdout
 //     mk2emu -l prog.hex ...      also load an Intel HEX file into RAM
+//     mk2emu -i input -q 2000000 rom.hex
+//                                 type each line once the Mk2 is quiet
 //
 // -l loads a program (any number of times) the way a monitor's loader
 // would put it in memory, checking each record strictly: its checksum,
@@ -19,7 +21,10 @@
 // With -i, input starts once the monitor has printed its first prompt
 // ('>'): the ROM resets the ACIA as it starts, which would lose a
 // character received before. The run ends -c cycles (default 2000000)
-// after the last character of input has been taken.
+// after the last character of input has been taken. With -q cycles, each
+// line of input waits until the Mk2 has printed nothing for that many
+// cycles, as someone at the terminal waits for a prompt: a program that
+// clears its RAM as it starts (BASIC) loses what was typed before.
 //
 // A developer tool (docs/PLAN.md, "Loading in an emulator"): building
 // ca69 and running its tests never need it. See README.md.
@@ -42,11 +47,14 @@ namespace {
 // The ACIA's other side, for -i: characters from a file, output to stdout.
 class ScriptIO : public mc6850_impl, public ActiveDevice {
 public:
-	ScriptIO(USim& sys, std::vector<Byte> input, unsigned long linger)
-		: sys(sys), input(std::move(input)), linger(linger) {}
+	ScriptIO(USim& sys, std::vector<Byte> input, unsigned long linger, unsigned long pause)
+		: sys(sys), input(std::move(input)), linger(linger), pause(pause) {}
 
 	bool poll_read() override {
-		return started && next < input.size();
+		if (!started || next >= input.size())
+			return false;
+		bool line_start = next == 0 || input[next - 1] == '\r' || input[next - 1] == '\n';
+		return !line_start || quiet >= pause;
 	}
 
 	Byte read() override {
@@ -55,6 +63,7 @@ public:
 
 	void write(Byte ch) override {
 		fputc(ch, stdout);
+		quiet = 0;
 		if (ch == '>')
 			started = true;
 	}
@@ -62,6 +71,7 @@ public:
 	void reset() override {}
 
 	void tick(uint8_t cycles) override {
+		quiet += cycles;
 		if (next < input.size())
 			return;
 		after += cycles;
@@ -75,12 +85,15 @@ private:
 	size_t next = 0;
 	bool started = false;
 	unsigned long linger;
+	unsigned long pause;
+	unsigned long quiet = 0; // cycles since the Mk2 last printed
 	unsigned long after = 0;
 };
 
 void usage()
 {
-	fprintf(stderr, "usage: mk2emu [-l program.hex]... [-i input-file [-c cycles]] rom.hex\n");
+	fprintf(stderr, "usage: mk2emu [-l program.hex]... [-i input-file [-c cycles] [-q cycles]] "
+			"rom.hex\n");
 	exit(EXIT_FAILURE);
 }
 
@@ -173,6 +186,7 @@ int main(int argc, char* argv[])
 	const char* input_path = nullptr;
 	std::vector<const char*> programs;
 	unsigned long linger = 2000000;
+	unsigned long pause = 0;
 	int i = 1;
 	for (; i < argc && argv[i][0] == '-'; i++) {
 		if (strcmp(argv[i], "-l") == 0 && i + 1 < argc)
@@ -181,6 +195,8 @@ int main(int argc, char* argv[])
 			input_path = argv[++i];
 		else if (strcmp(argv[i], "-c") == 0 && i + 1 < argc)
 			linger = strtoul(argv[++i], nullptr, 0);
+		else if (strcmp(argv[i], "-q") == 0 && i + 1 < argc)
+			pause = strtoul(argv[++i], nullptr, 0);
 		else
 			usage();
 	}
@@ -197,7 +213,7 @@ int main(int argc, char* argv[])
 	std::shared_ptr<ScriptIO> script;
 	mc6850_impl* io;
 	if (input_path) {
-		script = std::make_shared<ScriptIO>(cpu, read_file(input_path), linger);
+		script = std::make_shared<ScriptIO>(cpu, read_file(input_path), linger, pause);
 		io = script.get();
 	} else {
 		term = std::make_unique<Terminal>(cpu);

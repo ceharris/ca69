@@ -152,6 +152,8 @@ static size_t digits(const Line *l, size_t i, unsigned base, uint32_t *v, bool *
     }
 }
 
+static size_t operations(Ctx *c, size_t i, Ex *e, uint32_t star_off, bool quiet);
+
 /*
  * One term (get_term): an optional '-', then a number, '*', a character
  * or a symbol; anything else is a term worth 0, and nothing is read.
@@ -229,6 +231,23 @@ static size_t term(Ctx *c, size_t i, Ex *e, uint32_t star_off, bool quiet)
             else
                 sb_printf(out, "(%d)", sc);
         }
+    } else if (ch == '(' && t->opt->parentheses) {
+        /* The parentheses feature: an expression in parentheses is a term,
+           read from left to right like any other. */
+        size_t open = i;
+        Ex in;
+        i = operations(c, i + 1, &in, star_off, false);
+        if (at(l, i) == ')')
+            i++;
+        else
+            tr_error(t, col(c, i), "')' expected, to close the '(' at column %lu",
+                     (unsigned long)col(c, open) + 1);
+        sb_printf(out, "(%s)", sb_cstr(&in.text));
+        e->known = in.known;
+        e->forward = in.forward;
+        e->star = in.star;
+        v = (uint32_t)in.value;
+        sb_free(&in.text);
     } else if (is_alpha(ch)) {
         size_t end = i;
         while (is_alnum(at(l, end)))
@@ -267,15 +286,13 @@ static int op_prec(int op)
 }
 
 /*
- * An expression (eval), from `i`: an optional '<' or '>', then terms and
- * operators, strictly from left to right. Returns where it ends.
+ * Terms and operators, from `i`, strictly from left to right, into `e`
+ * (initialized here). Returns where they end.
  */
-static size_t expr(Ctx *c, size_t i, Ex *e, uint32_t star_off, bool quiet)
+static size_t operations(Ctx *c, size_t i, Ex *e, uint32_t star_off, bool quiet)
 {
     const Line *l = c->l;
     ex_init(e);
-    if (at(l, i) == '<' || at(l, i) == '>')
-        e->force = (char)l->s[i++];
     i = term(c, i, e, star_off, quiet);
     while (is_op(at(l, i))) {
         int op = at(l, i);
@@ -320,6 +337,17 @@ static size_t expr(Ctx *c, size_t i, Ex *e, uint32_t star_off, bool quiet)
         e->empty = false;
         sb_free(&r.text);
     }
+    return i;
+}
+
+/* An expression (eval), from `i`: an optional '<' or '>', then the operations. */
+static size_t expr(Ctx *c, size_t i, Ex *e, uint32_t star_off, bool quiet)
+{
+    char force = 0;
+    if (at(c->l, i) == '<' || at(c->l, i) == '>')
+        force = c->l->s[i++];
+    i = operations(c, i, e, star_off, quiet);
+    e->force = force;
     return i;
 }
 

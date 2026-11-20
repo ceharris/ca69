@@ -606,7 +606,7 @@ endforeach()
 # named relative to it, so the names the translation shows don't depend
 # on where the tree is.
 set(TR69_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/tr69)
-foreach(f sample.asm error.asm far.asm tokens.asm)
+foreach(f sample.asm error.asm far.asm tokens.asm parens.asm)
     configure_file(data/tr69/${f} ${TR69_TEST_DIR}/${f} COPYONLY)
 endforeach()
 function(tr69_output_test name expected)
@@ -648,6 +648,18 @@ tr69_message_test(tr69_unknown_dialect "tr69 has no dialect 'lwasm'" --dialect l
 tr69_message_test(tr69_no_input "no input file" --dialect as9)
 tr69_message_test(tr69_input_as_output "'sample.asm' is an input file; name another output with -o"
     --dialect as9 -o sample.asm sample.asm)
+# Each line of the translation after the line it came from.
+tr69_output_test(tr69_dump_lines tr69/sample.lines
+    $<TARGET_FILE:tr69> --dialect as9 --dump-lines sample.asm)
+# The parentheses feature, in both programs.
+tr69_output_test(tr69_parentheses tr69/parens.s
+    ${CMAKE_COMMAND} -E rm -f parens.s
+    THEN $<TARGET_FILE:tr69> --dialect as9 --dialect-feature parentheses -o parens.s parens.asm
+    THEN ${CMAKE_COMMAND} -E cat parens.s)
+tr69_output_test(ca69_dialect_parentheses tr69/parens.code
+    $<TARGET_FILE:ca69> --dialect as9 --dialect-feature parentheses --dump-code parens.asm)
+tr69_message_test(tr69_unknown_feature "the as9 dialect has no feature 'brackets'"
+    --dialect as9 --dialect-feature brackets sample.asm)
 
 # ca69 --dialect: the translation assembled as it is made.
 tr69_output_test(ca69_dialect_ld_config tr69/sample.cfg
@@ -679,6 +691,15 @@ add_test(NAME ca69_ld_config_needs_dialect COMMAND ca69 --ld-config x.cfg sample
     WORKING_DIRECTORY ${TR69_TEST_DIR})
 set_tests_properties(ca69_ld_config_needs_dialect PROPERTIES PASS_REGULAR_EXPRESSION
     "--ld-config writes the configuration of a translation: it needs --dialect")
+add_test(NAME ca69_dialect_feature_needs_dialect
+    COMMAND ca69 --dialect-feature parentheses sample.asm WORKING_DIRECTORY ${TR69_TEST_DIR})
+set_tests_properties(ca69_dialect_feature_needs_dialect PROPERTIES PASS_REGULAR_EXPRESSION
+    "--dialect-feature changes how a translation reads its source: it needs --dialect")
+add_test(NAME ca69_unknown_dialect_feature
+    COMMAND ca69 --dialect as9 --dialect-feature brackets sample.asm
+    WORKING_DIRECTORY ${TR69_TEST_DIR})
+set_tests_properties(ca69_unknown_dialect_feature PROPERTIES PASS_REGULAR_EXPRESSION
+    "the as9 dialect has no feature 'brackets'")
 
 # Tests compared with as9 (tests/as9/README.md): each NAME.asm there,
 # translated by tr69 (which writes the linker configuration too),

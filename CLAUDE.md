@@ -128,6 +128,14 @@ tools/as9ref.py update tests/as9         # write NAME.s19 for each NAME.asm
 tools/as9ref.py check tests/as9          # compare every NAME.s19 with as9
 ```
 
+Milestone 7's acceptance checks on the two BASIC sources (needs as9,
+`reference/ExBasROM.asm`, `../mk2/rom/msbasic.s` with its
+`msbasic.bin`, mk2emu and Python 3; never needed by the build):
+
+```
+tools/tr69check.py [-v] [exbasrom comments msbasic mk2]   # all four by default
+```
+
 CI's Linux jobs, run locally in Docker on a commit, for when GitHub's CI
 can't run (needs Docker running; builds the image the first time):
 
@@ -172,7 +180,9 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   `tr69` (the translation's text, its line map, names, `ORG` blocks and
   the linker configuration) and `as9` (the as9 dialect: lines,
   expressions, directives and instruction operands, read as as9 reads
-  them; `internal.h` is what the two share).
+  them; `internal.h` is what the two share). `tr69 --dump-lines`
+  prints each line of a translation after the source line it came
+  from. `docs/TR69.md` is its user's guide.
 - `tests/support/` — unit-test macros (`test.h`), the golden-file reader,
   and `srec_compare` (compares two S-record files as memory).
 - `tests/unit/` — one executable per `test_*.c`, registered in
@@ -215,6 +225,10 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
 - `tools/mk2emu/` — developer tool: the SB 6809 Mk2 in usim, and
   `check.py`, which runs `ld69`'s Mk2 ROM and a program on it (its
   README says how to build it).
+- `tools/tr69check.py` — developer tool: milestone 7's acceptance
+  checks. `ExBasROM.asm` against as9's bytes and where its comments
+  start (as9's `w` option), `msbasic.s` against `msbasic.bin`, and the
+  Mk2 ROM running that translation as its BASIC in mk2emu.
 - `tools/linux-ci/` — developer tool: `check.sh` runs CI's Linux jobs
   (GCC, Clang, Clang with ASan/UBSan, and the developer tools' check) on
   a commit in a Docker container made from its `Dockerfile` (Ubuntu

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "common/diag.h"
+#include "common/srcpos.h"
 #include "common/fileio.h"
 #include "common/mem.h"
 #include "common/strbuf.h"
@@ -25,11 +26,35 @@ static void usage(FILE *out)
           "                   assembler)\n"
           "  -o FILE          Write the translation to FILE (default: the first\n"
           "                   file's name, with its extension replaced by .s)\n"
+          "  --dialect-feature NAME\n"
+          "                   Read the dialect with an extension: parentheses (group\n"
+          "                   terms, within as9's left-to-right order)\n"
           "  --ld-config FILE Write a linker configuration for the translation to\n"
           "                   FILE: each ORG at its address, the output as S-records\n"
           "  -h, --help       Show this help and exit\n"
-          "  -V, --version    Show the version and exit\n",
+          "  -V, --version    Show the version and exit\n"
+          "\n"
+          "Debugging option (it writes no file):\n"
+          "  --dump-lines     Print each line of the translation after the source\n"
+          "                   file and line it came from (FILE:LINE and a tab, or\n"
+          "                   '-' and a tab for tr69's own lines)\n",
           out);
+}
+
+/* Print each line of the translation after the source line it came from. */
+static void dump_lines(const Tr69Output *out)
+{
+    const char *p = sb_cstr(&out->text);
+    for (size_t i = 0; i < out->nlines && *p; i++) {
+        const char *end = strchr(p, '\n');
+        size_t len = end ? (size_t)(end - p) : strlen(p);
+        SrcPos pos = out->lines[i];
+        if (pos.line)
+            printf("%s:%lu\t%.*s\n", srcfile_name(pos.file), (unsigned long)pos.line, (int)len, p);
+        else
+            printf("-\t%.*s\n", (int)len, p);
+        p += len + (end != NULL);
+    }
 }
 
 /* `path` with its extension (if the file name has one) replaced by ".s". */
@@ -55,17 +80,22 @@ int main(int argc, char **argv)
     const char *output = NULL;
     const char *config = NULL;
     const char *dialect = NULL;
+    bool want_lines = false;
     const char **inputs = xcalloc((size_t)argc, sizeof *inputs);
     size_t ninputs = 0;
+    const char **features = xcalloc((size_t)argc, sizeof *features);
+    size_t nfeatures = 0;
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             usage(stdout);
             free(inputs);
+            free(features);
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("tr69 %s\n", CA69_VERSION_STRING);
             free(inputs);
+            free(features);
             return 0;
         } else if (strcmp(arg, "-o") == 0) {
             if (i + 1 < argc)
@@ -82,6 +112,13 @@ int main(int argc, char **argv)
                 dialect = argv[++i];
             else
                 diag_error(NULL, "--dialect needs a dialect's name (as9)");
+        } else if (strcmp(arg, "--dump-lines") == 0) {
+            want_lines = true;
+        } else if (strcmp(arg, "--dialect-feature") == 0) {
+            if (i + 1 < argc)
+                features[nfeatures++] = argv[++i];
+            else
+                diag_error(NULL, "--dialect-feature needs a feature's name (parentheses)");
         } else if (arg[0] == '-' && arg[1] != '\0') {
             diag_error(NULL, "unknown option '%s'", arg);
         } else {
@@ -97,16 +134,21 @@ int main(int argc, char **argv)
                              "(as9)");
         else if (!tr69_find_dialect(dialect, &opt.dialect))
             diag_error(NULL, "tr69 has no dialect '%s' (it has as9)", dialect);
-        else if (!ninputs)
+        for (size_t i = 0; diag_error_count() == 0 && i < nfeatures; i++) {
+            if (!tr69_set_feature(&opt, features[i]))
+                diag_error(NULL, "the %s dialect has no feature '%s' (it has parentheses)",
+                           dialect, features[i]);
+        }
+        if (diag_error_count() == 0 && !ninputs)
             diag_error(NULL, "no input file (try 'tr69 --help')");
     }
 
     char *default_name = NULL;
-    if (diag_error_count() == 0 && !output) {
+    if (diag_error_count() == 0 && !output && !want_lines) {
         default_name = output_name(inputs[0]);
         output = default_name;
     }
-    for (size_t i = 0; diag_error_count() == 0 && i < ninputs; i++) {
+    for (size_t i = 0; diag_error_count() == 0 && output && i < ninputs; i++) {
         if (strcmp(inputs[i], output) == 0 || (config && strcmp(inputs[i], config) == 0))
             diag_error(NULL, "'%s' is an input file; name another output with %s", inputs[i],
                        strcmp(inputs[i], output) == 0 ? "-o" : "--ld-config");
@@ -125,7 +167,9 @@ int main(int argc, char **argv)
         Tr69Output out;
         tr69_output_init(&out);
         if (all_read && tr69_translate(&opt, srcs, ninputs, &out)) {
-            if (write_file(output, out.text.data, out.text.len) && config)
+            if (want_lines)
+                dump_lines(&out);
+            else if (write_file(output, out.text.data, out.text.len) && config)
                 write_file(config, out.config.data, out.config.len);
         }
         tr69_output_free(&out);
@@ -136,5 +180,6 @@ int main(int argc, char **argv)
     }
     free(default_name);
     free(inputs);
+    free(features);
     return diag_error_count() ? 1 : 0;
 }
