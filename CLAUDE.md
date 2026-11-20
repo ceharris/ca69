@@ -79,10 +79,18 @@ Claude's per-machine memory directory:
 - A CI job cancelled after ~15 minutes with no steps run (seen on macOS)
   means no runner picked it up, not a test failure: rerun it with
   `gh run rerun <run-id> --failed`.
+- Jobs that fail within seconds with no steps run, and `gh run view
+  <run-id>` saying "The job was not started because recent account
+  payments have failed or your spending limit needs to be increased",
+  mean the month's CI budget is spent. Then run CI's Linux jobs locally,
+  in Docker, on the PR's head commit: `tools/linux-ci/check.sh <branch>`
+  (it builds the committed tree, not the working tree). Its passing
+  stands in for `gh pr checks`; say so in the PR before merging it.
 - `main` has no branch protection yet (GitHub doesn't offer it for private
   repositories on a free plan), so the rules above are enforced by process:
   never push to `main` directly, and confirm `gh pr checks <n>` passes
-  before merging any PR.
+  (or, when the budget is spent, `tools/linux-ci/check.sh`) before merging
+  any PR.
 - When the repository is made public, add a ruleset for `main` with
   `gh api`: require a pull request (0 approvals, since the owner can't
   approve their own PRs), require the four CI jobs that run on PRs
@@ -118,6 +126,13 @@ needed by the build):
 ```
 tools/as9ref.py update tests/as9         # write NAME.s19 for each NAME.asm
 tools/as9ref.py check tests/as9          # compare every NAME.s19 with as9
+```
+
+CI's Linux jobs, run locally in Docker on a commit, for when GitHub's CI
+can't run (needs Docker running; builds the image the first time):
+
+```
+tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebuild the image
 ```
 
 ## Layout
@@ -198,6 +213,11 @@ tools/as9ref.py check tests/as9          # compare every NAME.s19 with as9
 - `tools/mk2emu/` — developer tool: the SB 6809 Mk2 in usim, and
   `check.py`, which runs `ld69`'s Mk2 ROM and a program on it (its
   README says how to build it).
+- `tools/linux-ci/` — developer tool: `check.sh` runs CI's Linux jobs
+  (GCC, Clang, Clang with ASan/UBSan, and the developer tools' check) on
+  a commit in a Docker container made from its `Dockerfile` (Ubuntu
+  24.04, as on GitHub's runners). Keep it in step with
+  `.github/workflows/ci.yml`.
 
 ## Conventions
 
