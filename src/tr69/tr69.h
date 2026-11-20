@@ -30,7 +30,15 @@ bool tr69_find_dialect(const char *name, Tr69Dialect *dialect);
 
 typedef struct Tr69Options {
     Tr69Dialect dialect;
+    bool parentheses; /* the parentheses feature: '(' and ')' group terms */
 } Tr69Options;
+
+/*
+ * Enable the dialect feature called `name` ("parentheses"): an extension
+ * to what the legacy assembler reads, for sources written with another
+ * assembler in mind. False if the dialect has no such feature.
+ */
+bool tr69_set_feature(Tr69Options *opt, const char *name);
 
 /* A source file to translate: its name (for messages) and its text. */
 typedef struct Tr69Source {

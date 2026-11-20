@@ -1,0 +1,13 @@
+-	; Translated by tr69 from sample.asm (as9 dialect).
+-	          .setcpu "6809"
+sample.asm:1	; A sample as9 source, with CRLF line ends.
+sample.asm:2	CR        =    $0D           ; carriage return
+sample.asm:3	::SWI3    =    $100
+sample.asm:4	          .SEGMENT "ORG_DB00"
+sample.asm:4	          .ORG $DB00
+sample.asm:5	START:    LDA  #CR
+sample.asm:6	          CMPA #'A'+1   ; left to right
+sample.asm:7	          BSR  START
+sample.asm:8	          .BYTE CR, .LOBYTE(*-1), $80+'R'
+sample.asm:9	          .BYTE "OK"
+sample.asm:10	        ; END

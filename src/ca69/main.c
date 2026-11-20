@@ -48,6 +48,10 @@ static void usage(FILE *out)
           "  --dialect NAME   The file is written for a legacy assembler: as9 (the\n"
           "                   Motorola freeware 6809 assembler). It is translated\n"
           "                   as tr69 translates it, and assembled\n"
+          "  --dialect-feature NAME\n"
+          "                   With --dialect, read the dialect with an extension:\n"
+          "                   parentheses (group terms, within as9's left-to-right\n"
+          "                   order)\n"
           "  --ld-config FILE With --dialect, write a linker configuration for the\n"
           "                   translation to FILE: each ORG at its address\n"
           "  -h, --help       Show this help and exit\n"
@@ -70,7 +74,7 @@ typedef struct Source {
  * Read the file at `path` into `src`, translating it from `dialect` if not
  * NULL. False (with the problems reported) if that fails.
  */
-static bool load(const char *path, const Tr69Dialect *dialect, Source *src)
+static bool load(const char *path, const Tr69Options *dialect, Source *src)
 {
     sb_init(&src->text);
     tr69_output_init(&src->tr);
@@ -79,9 +83,8 @@ static bool load(const char *path, const Tr69Dialect *dialect, Source *src)
         return false;
     if (!dialect)
         return true;
-    Tr69Options opt = { *dialect };
     Tr69Source in = { path, sb_cstr(&src->text), src->text.len };
-    if (!tr69_translate(&opt, &in, 1, &src->tr))
+    if (!tr69_translate(dialect, &in, 1, &src->tr))
         return false;
     /* tr69's own lines are the file's, with no line of their own. */
     uint32_t file = srcfile_add(path);
@@ -106,7 +109,7 @@ static void unload(Source *src)
 }
 
 /* Print one line per token: "line:col kind [payload]". */
-static void dump_tokens(const char *path, const Tr69Dialect *dialect, const ScanOptions *opts)
+static void dump_tokens(const char *path, const Tr69Options *dialect, const ScanOptions *opts)
 {
     Source src;
     if (!load(path, dialect, &src)) {
@@ -288,7 +291,7 @@ static void dump_code(Asm *a)
  * code instead; its listing to `listing`, if not NULL; and the linker
  * configuration of its translation to `config`, if not NULL.
  */
-static void assemble(const char *path, const Tr69Dialect *dialect, const char *output,
+static void assemble(const char *path, const Tr69Options *dialect, const char *output,
                      const char *listing, const char *config, const AsmOptions *opt, bool dump)
 {
     Source src;
@@ -353,15 +356,19 @@ int main(int argc, char **argv)
     const char **bin_dirs = xcalloc((size_t)argc, sizeof *bin_dirs);
     AsmDefine *defines = xcalloc((size_t)argc, sizeof *defines);
     char **names = xcalloc((size_t)argc, sizeof *names);
+    const char **features = xcalloc((size_t)argc, sizeof *features);
+    size_t nfeatures = 0;
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             usage(stdout);
             free_options(dirs, bin_dirs, defines, names);
+            free(features);
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("ca69 %s\n", CA69_VERSION_STRING);
             free_options(dirs, bin_dirs, defines, names);
+            free(features);
             return 0;
         } else if (strcmp(arg, "-o") == 0) {
             if (i + 1 < argc)
@@ -430,6 +437,11 @@ int main(int argc, char **argv)
                 dialect_name = argv[++i];
             else
                 diag_error(NULL, "--dialect needs a dialect's name (as9)");
+        } else if (strcmp(arg, "--dialect-feature") == 0) {
+            if (i + 1 < argc)
+                features[nfeatures++] = argv[++i];
+            else
+                diag_error(NULL, "--dialect-feature needs a feature's name (parentheses)");
         } else if (strcmp(arg, "--ld-config") == 0) {
             if (i + 1 < argc)
                 config = argv[++i];
@@ -450,13 +462,22 @@ int main(int argc, char **argv)
     opt.bin_include_dirs = bin_dirs;
     opt.listing = listing != NULL;
     opt.defines = defines;
-    Tr69Dialect dialect;
-    if (dialect_name && !tr69_find_dialect(dialect_name, &dialect))
+    Tr69Options dialect;
+    memset(&dialect, 0, sizeof dialect);
+    if (dialect_name && !tr69_find_dialect(dialect_name, &dialect.dialect))
         diag_error(NULL, "ca69 has no dialect '%s' (it has as9)", dialect_name);
     else if (config && !dialect_name)
         diag_error(NULL, "--ld-config writes the configuration of a translation: it needs "
                          "--dialect");
-    const Tr69Dialect *dp = dialect_name ? &dialect : NULL;
+    else if (nfeatures && !dialect_name)
+        diag_error(NULL, "--dialect-feature changes how a translation reads its source: it "
+                         "needs --dialect");
+    for (size_t i = 0; diag_error_count() == 0 && i < nfeatures; i++) {
+        if (!tr69_set_feature(&dialect, features[i]))
+            diag_error(NULL, "the %s dialect has no feature '%s' (it has parentheses)",
+                       dialect_name, features[i]);
+    }
+    const Tr69Options *dp = dialect_name ? &dialect : NULL;
     if (diag_error_count() == 0) {
         if (!input)
             diag_error(NULL, "no input file (try 'ca69 --help')");
@@ -466,5 +487,6 @@ int main(int argc, char **argv)
             assemble(input, dp, output, listing, config, &opt, want_code);
     }
     free_options(dirs, bin_dirs, defines, names);
+    free(features);
     return diag_error_count() ? 1 : 0;
 }

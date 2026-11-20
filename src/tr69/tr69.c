@@ -20,6 +20,15 @@ bool tr69_find_dialect(const char *name, Tr69Dialect *dialect)
     return false;
 }
 
+bool tr69_set_feature(Tr69Options *opt, const char *name)
+{
+    if (strcmp(name, "parentheses") == 0) {
+        opt->parentheses = true;
+        return true;
+    }
+    return false;
+}
+
 void tr69_output_init(Tr69Output *out)
 {
     sb_init(&out->text);

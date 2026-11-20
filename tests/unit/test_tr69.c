@@ -31,6 +31,7 @@ static void capture_sink(const Diag *d, void *ctx)
 }
 
 static Tr69Output out;
+static bool parentheses; /* the parentheses feature, for run() */
 
 /* Translate one source; true if it had no errors. */
 static bool run(const char *text)
@@ -38,7 +39,7 @@ static bool run(const char *text)
     errors = warnings = 0;
     sb_clear(&messages);
     diag_set_sink(capture_sink, NULL);
-    Tr69Options opt = { TR69_DIALECT_AS9 };
+    Tr69Options opt = { TR69_DIALECT_AS9, parentheses };
     Tr69Source src = { "t.asm", text, strlen(text) };
     bool ok = tr69_translate(&opt, &src, 1, &out);
     diag_set_sink(NULL, NULL);
@@ -198,6 +199,40 @@ static void test_expression_accidents(void)
     CHECK_MESSAGES("1:15: as9 reads a missing value as 0\n");
     CHECK(!run("X EQU 1/0\n"));
     CHECK_MESSAGES("1:8: division by zero (as9 stops with an arithmetic exception)\n");
+}
+
+/* The parentheses feature: '(' and ')' group terms, which are still read
+   from left to right. */
+static void test_parentheses(void)
+{
+    parentheses = true;
+    CHECK_TEXT(one("X EQU (2+3)*4"), "X =   (2+3)*4");
+    CHECK_TEXT(one("X EQU 2+(3*4)"), "X =   2+(3*4)");
+    CHECK_TEXT(one("X EQU (2+3*4)"), "X =   ((2+3)*4)");
+    CHECK_TEXT(one("X EQU -((1+2))*3 more"), "X =   -((1+2))*3 ; more");
+    CHECK_TEXT(one("         LDA  (L+1),X\nL        RMB  1"),
+               "         LDA  >(L+1),X\nL:       .RES 1");
+    CHECK_INT_EQ(warnings + errors, 0);
+    /* The values are known: ORG takes them. */
+    CHECK_TEXT(body("X        EQU  1-(2-3)*$10\n         ORG  2+(3*4)\n         ORG  X\n"),
+               "X        =    (1-(2-3))*$10\n"
+               "         .SEGMENT \"ORG_000E\"\n"
+               "         .ORG 2+(3*4)\n"
+               "         .SEGMENT \"ORG_0020\"\n"
+               "         .ORG X\n");
+    /* '*' in a list, as msbasic.s's tokens are made. */
+    CHECK_TEXT(body("         ORG  $10\nT        FDB  1,(*-T)/2+$7F\n"),
+               "         .SEGMENT \"ORG_0010\"\n"
+               "         .ORG $10\n"
+               "T:       .WORD 1, ((*-2)-T)/2+$7F\n");
+    CHECK_INT_EQ(warnings + errors, 0);
+    CHECK(!run("X EQU (1+2\n"));
+    CHECK_MESSAGES("1:11: ')' expected, to close the '(' at column 7\n");
+    parentheses = false;
+
+    Tr69Options opt = { TR69_DIALECT_AS9, false };
+    CHECK(tr69_set_feature(&opt, "parentheses") && opt.parentheses);
+    CHECK(!tr69_set_feature(&opt, "brackets"));
 }
 
 /* Directives. */
@@ -467,7 +502,7 @@ static void test_line_map(void)
     const char *b = "         SYS  1\n";
     errors = 0;
     diag_set_sink(capture_sink, NULL);
-    Tr69Options opt = { TR69_DIALECT_AS9 };
+    Tr69Options opt = { TR69_DIALECT_AS9, parentheses };
     Tr69Source srcs[] = { { "a.asm", a, strlen(a) }, { "b.asm", b, strlen(b) } };
     CHECK(tr69_translate(&opt, srcs, 2, &out));
     diag_set_sink(NULL, NULL);
@@ -508,6 +543,7 @@ int main(void)
     RUN_TEST(test_name_errors);
     RUN_TEST(test_expressions);
     RUN_TEST(test_expression_accidents);
+    RUN_TEST(test_parentheses);
     RUN_TEST(test_data);
     RUN_TEST(test_fcc);
     RUN_TEST(test_space);
