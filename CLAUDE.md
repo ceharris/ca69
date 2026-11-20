@@ -168,7 +168,7 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
 - `src/od69/` — the object file dumper (`od69 file.o...`).
 - `src/tr69/` — the translator of legacy sources (`tr69 --dialect as9
   -o out.s --ld-config out.cfg file...`). Everything but `main.c` is in
-  the `tr69lib` library, which `ca69 --dialect` is to link too:
+  the `tr69lib` library, which `ca69` links too, for `--dialect`:
   `tr69` (the translation's text, its line map, names, `ORG` blocks and
   the linker configuration) and `as9` (the as9 dialect: lines,
   expressions, directives and instruction operands, read as as9 reads
@@ -203,8 +203,10 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   ctest); rules for writing them in its README.
 - `tests/as9/` — tests compared with as9: as9 sources whose bytes tr69,
   ca69 and ld69 must reproduce at as9's addresses (`as9_NAME` in ctest);
-  rules for writing them in its README. `tests/data/tr69/` has the
-  sources and expected output of `tr69`'s command-line tests.
+  rules for writing them in its README; `as9_dialect_NAME` does the
+  same through `ca69 --dialect`. `tests/data/tr69/` has the sources and
+  expected output of the command-line tests of `tr69` and `ca69
+  --dialect`.
 - `tools/golden.py` — developer tool that generates/checks golden files.
 - `tools/ca65ref.py` — developer tool that writes/checks the images in
   `tests/ca65/` with ca65 and ld65.

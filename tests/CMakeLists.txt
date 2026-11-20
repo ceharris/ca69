@@ -235,10 +235,10 @@ ca69_output_test(od69_two_files od69-two.out
 # the listing's first line shows, and the sources copied, so the listing
 # names them as the tests do.
 set(LIST_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/listing)
-foreach(f listing.s listing.inc expand.s bytes.s errors.s off.s pages.s)
+foreach(f listing.s listing.inc expand.s bytes.s errors.s off.s pages.s dialect.asm)
     configure_file(data/listing/${f} ${LIST_TEST_DIR}/${f} COPYONLY)
 endforeach()
-foreach(f listing expand expand-lines bytes pages)
+foreach(f listing expand expand-lines bytes pages dialect)
     configure_file(data/listing/${f}.lst.in ${LIST_TEST_DIR}/expected/${f}.lst @ONLY)
 endforeach()
 # ca69_listing_test(<name> <expected> <option> <ca69 args...>): assemble
@@ -259,6 +259,8 @@ ca69_listing_test(ca69_listing_macros expand -l expand.s)
 ca69_listing_test(ca69_listing_expansions expand-lines -l --list-expansions expand.s)
 ca69_listing_test(ca69_listing_bytes_option bytes -l --list-bytes 4 bytes.s)
 ca69_listing_test(ca69_listing_pages pages -l --pagelength 100 pages.s)
+# A translated source (ca69 --dialect) is listed as translated.
+ca69_listing_test(ca69_listing_dialect dialect -l --dialect as9 dialect.asm)
 # No listing is written after an error.
 add_test(NAME ca69_listing_not_written_after_error
     COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
@@ -604,7 +606,7 @@ endforeach()
 # named relative to it, so the names the translation shows don't depend
 # on where the tree is.
 set(TR69_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/tr69)
-foreach(f sample.asm error.asm)
+foreach(f sample.asm error.asm far.asm tokens.asm)
     configure_file(data/tr69/${f} ${TR69_TEST_DIR}/${f} COPYONLY)
 endforeach()
 function(tr69_output_test name expected)
@@ -647,6 +649,37 @@ tr69_message_test(tr69_no_input "no input file" --dialect as9)
 tr69_message_test(tr69_input_as_output "'sample.asm' is an input file; name another output with -o"
     --dialect as9 -o sample.asm sample.asm)
 
+# ca69 --dialect: the translation assembled as it is made.
+tr69_output_test(ca69_dialect_ld_config tr69/sample.cfg
+    ${CMAKE_COMMAND} -E rm -f dialect.o dialect.cfg
+    THEN $<TARGET_FILE:ca69> --dialect as9 --ld-config dialect.cfg -o dialect.o sample.asm
+    THEN ${CMAKE_COMMAND} -E cat dialect.cfg)
+# Positions are the original's: tokens' lines, and ca69's messages.
+tr69_output_test(ca69_dialect_tokens tr69/tokens.out
+    $<TARGET_FILE:ca69> --dialect as9 --dump-tokens tokens.asm)
+add_test(NAME ca69_dialect_error_position
+    COMMAND ca69 --dialect as9 -o far.o far.asm WORKING_DIRECTORY ${TR69_TEST_DIR})
+set_tests_properties(ca69_dialect_error_position PROPERTIES PASS_REGULAR_EXPRESSION
+    "far.asm:5:16: error: target is -203 bytes away")
+# The translation's errors stop it; nothing is written.
+tr69_output_test(ca69_dialect_no_output_after_error empty.out
+    ${CMAKE_COMMAND} -E rm -f error.o error.cfg
+    THEN FAILS $<TARGET_FILE:ca69> --dialect as9 --ld-config error.cfg -o error.o error.asm
+    THEN FAILS ${CMAKE_COMMAND} -E cat error.o
+    THEN FAILS ${CMAKE_COMMAND} -E cat error.cfg)
+add_test(NAME ca69_dialect_translation_error
+    COMMAND ca69 --dialect as9 -o error.o error.asm WORKING_DIRECTORY ${TR69_TEST_DIR})
+set_tests_properties(ca69_dialect_translation_error PROPERTIES PASS_REGULAR_EXPRESSION
+    "error.asm:1:17: error: 'UNDEFINED' is not defined")
+add_test(NAME ca69_unknown_dialect COMMAND ca69 --dialect lwasm sample.asm
+    WORKING_DIRECTORY ${TR69_TEST_DIR})
+set_tests_properties(ca69_unknown_dialect PROPERTIES PASS_REGULAR_EXPRESSION
+    "ca69: error: ca69 has no dialect 'lwasm'")
+add_test(NAME ca69_ld_config_needs_dialect COMMAND ca69 --ld-config x.cfg sample.asm
+    WORKING_DIRECTORY ${TR69_TEST_DIR})
+set_tests_properties(ca69_ld_config_needs_dialect PROPERTIES PASS_REGULAR_EXPRESSION
+    "--ld-config writes the configuration of a translation: it needs --dialect")
+
 # Tests compared with as9 (tests/as9/README.md): each NAME.asm there,
 # translated by tr69 (which writes the linker configuration too),
 # assembled with ca69 and linked with ld69 to S-records, must hold the
@@ -667,6 +700,17 @@ foreach(src ${AS9_TEST_SOURCES})
                 THEN $<TARGET_FILE:ca69> -o ${name}.o ${name}.s
                 THEN $<TARGET_FILE:ld69> --config ${name}.cfg -o ${name}.s19 ${name}.o
                 THEN $<TARGET_FILE:srec_compare> ${name}.s19
+                     ${CMAKE_CURRENT_SOURCE_DIR}/as9/${name}.s19
+        WORKING_DIRECTORY ${AS9_TEST_DIR})
+    # The same, translated as ca69 reads it (--dialect).
+    add_test(NAME as9_dialect_${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                ${CMAKE_COMMAND} -E rm -f ${name}-d.cfg ${name}-d.o ${name}-d.s19
+                THEN $<TARGET_FILE:ca69> --dialect as9 --ld-config ${name}-d.cfg
+                     -o ${name}-d.o ${src}
+                THEN $<TARGET_FILE:ld69> --config ${name}-d.cfg -o ${name}-d.s19 ${name}-d.o
+                THEN $<TARGET_FILE:srec_compare> ${name}-d.s19
                      ${CMAKE_CURRENT_SOURCE_DIR}/as9/${name}.s19
         WORKING_DIRECTORY ${AS9_TEST_DIR})
 endforeach()

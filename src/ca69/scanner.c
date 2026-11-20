@@ -125,10 +125,32 @@ static int peek(const Scanner *s, size_t off)
     return i < s->len ? (unsigned char)s->buf[i] : -1;
 }
 
+SrcPos scanner_line_pos(const Scanner *s, uint32_t line)
+{
+    if (s->map && s->nmap && line >= 1) {
+        /* Lines past the map (the end of the file) go on from its last. */
+        size_t i = line <= s->nmap ? line - 1 : s->nmap - 1;
+        SrcPos p = s->map[i];
+        if (line > s->nmap && p.line)
+            p.line += (uint32_t)(line - s->nmap);
+        p.col = 0;
+        return p;
+    }
+    SrcPos p = { s->file, line, 0 };
+    return p;
+}
+
 static SrcPos pos_at(const Scanner *s, size_t offset)
 {
-    SrcPos p = { s->file, s->line, (uint32_t)(offset - s->line_start + 1) };
+    SrcPos p = scanner_line_pos(s, s->line);
+    p.col = (uint32_t)(offset - s->line_start + 1);
     return p;
+}
+
+void scanner_set_line_map(Scanner *s, const SrcPos *map, size_t nmap)
+{
+    s->map = map;
+    s->nmap = nmap;
 }
 
 void scanner_init(Scanner *s, StrPool *pool, uint32_t file, const char *buf, size_t len)
@@ -139,8 +161,11 @@ void scanner_init(Scanner *s, StrPool *pool, uint32_t file, const char *buf, siz
     s->line_start = 0;
     s->file = file;
     s->line = 1;
+    s->tok_line = 1;
     s->pool = pool;
     s->opts = &default_options;
+    s->map = NULL;
+    s->nmap = 0;
 }
 
 void scanner_set_options(Scanner *s, const ScanOptions *opts)
@@ -493,6 +518,7 @@ void scanner_next(Scanner *s, Token *tok)
     size_t start = s->pos;
     memset(tok, 0, sizeof *tok);
     tok->pos = pos_at(s, start);
+    s->tok_line = s->line;
     tok->space_before = space || start == s->line_start;
 
     int c = peek(s, 0);

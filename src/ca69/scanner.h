@@ -127,9 +127,12 @@ typedef struct Scanner {
     size_t pos;
     size_t line_start; /* offset of the first byte of the current line */
     uint32_t file;
-    uint32_t line;
+    uint32_t line;     /* the current line, counted in the text */
+    uint32_t tok_line; /* the line, in the text, the last token started on */
     StrPool *pool;
     const ScanOptions *opts; /* never NULL */
+    const SrcPos *map; /* with a line map, each line's position, else NULL */
+    size_t nmap;
 } Scanner;
 
 /*
@@ -144,6 +147,17 @@ void scanner_init(Scanner *s, StrPool *pool, uint32_t file, const char *buf, siz
  * when each token is scanned.
  */
 void scanner_set_options(Scanner *s, const ScanOptions *opts);
+
+/*
+ * Give the text's lines the positions in `map` (`nmap` entries, which
+ * must stay valid): line n of the text is reported as map[n - 1]'s file
+ * and line, keeping the column in the text. Used for a translated source
+ * (tr69), so that positions are the original's.
+ */
+void scanner_set_line_map(Scanner *s, const SrcPos *map, size_t nmap);
+
+/* The position of line `line` of the text (col 0), through the line map if any. */
+SrcPos scanner_line_pos(const Scanner *s, uint32_t line);
 
 /* Scan the next token. After TOK_EOF, keeps returning TOK_EOF. */
 void scanner_next(Scanner *s, Token *tok);

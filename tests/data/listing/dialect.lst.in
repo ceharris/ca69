@@ -1,0 +1,15 @@
+ca69 V@PROJECT_VERSION@
+Main file   : dialect.asm
+Current file: dialect.asm
+
+0000r 1                 ; Translated by tr69 from dialect.asm (as9 dialect).
+0000r 1                           .setcpu "6809"
+0000r 1                 ; A legacy source, listed through its translation.
+0000r 1                 COUNT     =    3
+0000r 1                           .SEGMENT "ORG_1000"
+0000r 1                           .ORG $1000
+1000  1    86 03        START:    LDA  #COUNT     ; three
+1002  1                           .LIST OFF
+1005  1                           .LIST ON
+1005  1    41 42                  .BYTE "AB"
+1007  1    20 F7                  BRA  START

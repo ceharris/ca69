@@ -1,0 +1,16 @@
+0:52 end of line
+0:11 directive '.setcpu'
+0:19 string "6809"
+0:25 end of line
+1:11 directive '.SEGMENT'
+1:20 string "ORG_0010"
+1:30 end of line
+1:11 directive '.ORG'
+1:16 integer 16
+1:19 end of line
+2:1 identifier 'L'
+2:2 ':'
+2:11 directive '.BYTE'
+2:17 integer 1
+2:18 end of line
+3:1 end of file

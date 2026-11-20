@@ -73,6 +73,7 @@ typedef struct InputSource {
     char *dir;      /* its directory, ending in a separator, or "" */
     size_t line_off; /* the offset of the next line's text */
     uint32_t nlines; /* lines started so far */
+    SrcPos *map;     /* its line map (input_set_line_map), or NULL; owned */
     /* An expansion: */
     Token *toks;    /* owned */
     size_t ntoks;
@@ -111,6 +112,13 @@ void input_free(InputStack *in);
  * (copied).
  */
 void input_push(InputStack *in, const char *name, const char *text, size_t len);
+
+/*
+ * Give the file just pushed a line map: line n of its text is reported
+ * as map[n - 1] (copied), in positions and to the listing. For a
+ * translated source (tr69), whose positions are the original's.
+ */
+void input_set_line_map(InputStack *in, const SrcPos *map, size_t nmap);
 
 /*
  * Start reading an expansion of macro `macro` called at `call`: the
