@@ -40,6 +40,7 @@ make -C tools/mk2emu EXTRA="-nostdinc++ -isystem $(xcrun --show-sdk-path)/usr/in
 tools/mk2emu/mk2emu rom.hex                      # the console on the terminal; ~. quits
 tools/mk2emu/mk2emu -l prog.hex rom.hex          # also load a program into RAM
 tools/mk2emu/mk2emu -l prog.hex -i input rom.hex # type input from a file
+tools/mk2emu/mk2emu -i input -q 2000000 rom.hex  # each line once the Mk2 is quiet
 ```
 
 - `-l file` loads an Intel HEX file into RAM, checking each record
@@ -50,6 +51,12 @@ tools/mk2emu/mk2emu -l prog.hex -i input rom.hex # type input from a file
   it starts, which would lose a character received before. Output goes
   to stdout, and the run ends `-c cycles` (default 2000000) after the
   last character of input has been taken.
+- `-q cycles` types each line of input only once the Mk2 has printed
+  nothing for that many cycles, as someone at the terminal waits for a
+  prompt. Without it, input is taken as fast as the ROM reads it, which
+  loses what a program that clears its RAM as it starts never sees:
+  BASIC clears the first 1K, where the ACIA's ring buffer is.
+  `tools/tr69check.py` runs the Mk2 ROM with the real BASIC this way.
 
 ## The check
 
