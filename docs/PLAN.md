@@ -2602,8 +2602,8 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 3 | Core ca65 features: segment attributes and direct segments, `.importdp`/`.exportdp`/`.globaldp`/`.global`, `.org`, data directives, `.include`/`.incbin`, `.setcpu`, `.if`, simple macros, cheap locals, unnamed labels, `<`/`>` mode directive, `.setdp`, `.assert`; `bss` segments in `ld69` | Real programs build (**done**) |
 | 4 | Listing, S-record and Intel HEX output, map file, label file | Output loads on hardware or in an emulator (**done**) |
 | 5 | Scopes and data structures: `.proc`/`.scope` and qualified names, `.struct`/`.union`/`.enum`/`.tag`/`.sizeof`, `.set`, `.referenced`, segment and CPU shortcuts; tests compared with ca65 | Each feature gives the symbol values and bytes ca65 2.19 gives (**done**) |
-| 6 | Text and tokens: `.repeat`, `.define`, token and string functions, `.match`, `.charmap`, ca65's text features, and the small directives (`.fatal`, `.end`, `.time`, ...) | Likewise |
-| 7 | Translating legacy sources: `tr69` and `ca69 --dialect`, the `as9` dialect first; the linker configuration the translation implies (`--ld-config`) | `ExBasROM.asm` translates to as9's bytes, and `msbasic.s` to `msbasic.bin`, which the Mk2 runs |
+| 6 | Text and tokens: `.repeat`, `.define`, token and string functions, `.match`, `.charmap`, ca65's text features, and the small directives (`.fatal`, `.end`, `.time`, ...) | Likewise (**done**) |
+| 7 | Translating legacy sources: `tr69` and `ca69 --dialect`, the `as9` dialect first; the linker configuration the translation implies (`--ld-config`) | `ExBasROM.asm` translates to as9's bytes, and `msbasic.s` to `msbasic.bin`, which the Mk2 runs (**done**) |
 | 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects |
 | 9 | Linker features and debug information: `SYMBOLS` and `ld69 -D`, a start address (`-S`), `run`/`offset`/`align_load`/segment `fillval`, `--dbgfile` with line tables, other label-file formats (VICE's) | Each as ld65 2.19, where ld65 has it |
 
@@ -2613,7 +2613,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-20 (milestone 7, task 3 merged: #54). Update this section whenever a PR merges.*
+*Updated 2026-11-20 (milestone 7, task 4 merged: #56; milestone 7 done). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -2844,23 +2844,29 @@ milestone 8, after `tr69`):
   format is to be specified in `docs/LIBRARY.md`, as the object format
   is in `docs/OBJECT.md`.
 
-**Milestone 7 — in progress.** `tr69`, translating legacy sources,
+**Milestone 7 — done.** `tr69`, translating legacy sources,
 the `as9` dialect first; put ahead of the libraries and the linker
 features, which became milestones 8 and 9. Planned as these tasks
 (the plan merged as #51; decisions under "Translating legacy sources
-(milestone 7)", which also has each task's scope):
+(milestone 7)", which also has each task's scope and its "as built"
+notes); all merged (#52, #53, #54, #56):
 
 | Task | Work | Status |
 |---|---|---|
 | 1 | The library, `tr69`, and data: lines, fields and comments; names; expressions by as9's rules; the directives; `ORG` blocks as segments and `--ld-config`; instruction operands as as9 reads them, values cut down, `cpx`/`sys`, `*` in data lists; `tests/as9/` with `tools/as9ref.py` and an S-record comparison. | merged (#52) |
 | 2 | Forward references and `>`; as9's errors for operand forms, and its leniencies (`#` on `lea` and long branches). | merged (#53) |
 | 3 | `ca69 --dialect`: a line map in the input stack, original positions in diagnostics and the listing, `--dialect` and `--ld-config` in `ca69`. | merged (#54) |
-| 4 | Parentheses (`--dialect-feature parentheses`) and acceptance: `tools/tr69check.py` (`ExBasROM.asm` against as9, `msbasic.s` against `msbasic.bin`, where comments start against as9's `w` option), the Mk2 running the real BASIC. Milestone 7 done. | next |
+| 4 | Parentheses (`--dialect-feature parentheses`) and acceptance: `tools/tr69check.py` (`ExBasROM.asm` against as9, `msbasic.s` against `msbasic.bin`, where comments start against as9's `w` option), the Mk2 running the real BASIC. Milestone 7 done. | merged (#56) |
 
-Estimates are about 650 (built: about 1,450), 200, 250 and 150 lines
-of non-test source.
+Estimates were about 650, 200, 250 and 150 lines of non-test source;
+built, about 1,450 (task 1 took in most of task 2's operand reading),
+65, 160 and 115, plus `tools/tr69check.py` (about 400 lines of
+Python). `docs/TR69.md` is `tr69`'s user's guide.
 
-**Next: milestone 7, task 4.**
+**Next: milestone 8 (libraries).** Plan its tasks first, as earlier
+milestones were (a planning PR), from "Libraries (milestone 8)" and
+what milestone 6 left for it (above); the library format is to be
+specified in `docs/LIBRARY.md`.
 
 ## Open questions
 
