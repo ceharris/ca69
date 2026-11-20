@@ -2553,10 +2553,11 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-19 (milestone 7, task 2 merged: #53). Update this section whenever a PR merges.*
+*Updated 2026-11-20 (#55 merged: `tools/linux-ci`, CI's Linux jobs run locally in Docker). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
-PRs #2/#3 (GitHub Actions CI).
+PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
+CI's Linux jobs run locally in Docker for when GitHub's CI can't run).
 
 **Milestone 1 — done.** Done as these tasks, each its own PR:
 
