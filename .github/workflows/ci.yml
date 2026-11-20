@@ -6,6 +6,9 @@ name: CI
 # the workflow is started by hand: `gh workflow run CI --ref <branch>`
 # (which builds on Linux too). Changes to Markdown files alone (the docs
 # and project notes) start no run.
+#
+# tools/linux-ci/check.sh runs the Linux jobs below locally, in Docker,
+# for when these can't run; keep it in step with them.
 on:
   push:
     branches: [main]
