@@ -2053,8 +2053,8 @@ readable output second.
   can become several output lines (an `ORG` becomes `.segment` and
   `.org`), and `ca69 --dialect` reports problems at the original's
   file and line.
-- The option names are proposals, to be settled in the task that
-  adds them.
+- The option names (`--dialect`, `--ld-config`, `--dialect-feature`)
+  were proposals, and stayed as proposed when built (tasks 1, 3 and 4).
 
 **Dialects.** The first is `as9`, the Motorola 6809 freeware assembler
 that `reference/ExBasROM.asm` (the 6809 Extended BASIC that the Mk2's
@@ -2355,6 +2355,46 @@ review like the rest):
   showing the original's lines.
 - `tests/as9` runs each test both ways: `as9_NAME` through `tr69`,
   `as9_dialect_NAME` through `ca69 --dialect`.
+
+**As built in task 4** (2026-11-20):
+
+- `--dialect-feature parentheses`, in `tr69` and `ca69` (`ca69` needs
+  `--dialect` with it, as with `--ld-config`): a `(`, where a term may
+  start, reads an expression up to its `)`, which is then one term; a
+  missing `)` is an error. Inside, as outside, the reading is strictly
+  from left to right (`(2+3*4)` is 20), and the translation adds
+  parentheses as anywhere else (`((2+3)*4)`). An unknown feature is an
+  error. The library takes it as a field of `Tr69Options`, set by
+  `tr69_set_feature`.
+- `msbasic.s` needs nothing else: with the feature, it translates
+  without a warning, to `msbasic.bin`, and to all of lwasm's
+  `msbasic.hex` (whose page-0 bytes, at $8C-$97, the crop to
+  `msbasic.bin` leaves out).
+- `tr69 --dump-lines` (a debugging option; it writes no file) prints
+  each line of the translation after its source's `FILE:LINE` and a tab
+  (`-` for tr69's own lines). `tools/tr69check.py` matches lines through
+  it, as the plan for the comment check asked.
+- `tools/tr69check.py` has four checks, run by name or all by default:
+  `exbasrom` (as9 run on the spot; the bytes through `tr69` and through
+  `ca69 --dialect`), `comments`, `msbasic` (both ways too), and `mk2`.
+  It reports, but doesn't skip, a check whose inputs are missing. On
+  `ExBasROM.asm`'s 4,511 statement lines, the comment check finds 4,363
+  starting at the same place, 7 after an accumulator offset and 141
+  after a closing quote; as9 takes `;` comments silently, which the
+  check allows for.
+- The Mk2 runs the real BASIC: the ROM of `tests/link/mk2`, built with
+  the translation's bytes from $DB00 as its `msbasic.bin`, started with
+  the monitor's `DB00J`. The check types `PRINT 2+3*4` and a short
+  program using `REM`, `IF`/`ELSE`, `LEFT$`, `MID$`, `READ` and `DATA`
+  (tokens whose values `msbasic.s` makes with parentheses), and checks
+  the answers. BASIC's cold start clears the first 1K of RAM, the
+  ACIA's ring buffer with it, so input typed before its `OK` is lost:
+  mk2emu got `-q cycles`, which types each line once the Mk2 has
+  printed nothing for that long, as someone waits for a prompt.
+- The README for `tr69` is `docs/TR69.md`, beside `OBJECT.md` (there
+  is no top-level README yet).
+- Size: about 115 lines of non-test source (counting neither comments
+  nor blank lines), and the tool, about 400 lines of Python.
 
 **Tests.**
 
