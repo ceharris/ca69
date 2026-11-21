@@ -1,0 +1,8 @@
+# Libraries are searched where they are on the command line: late.o's
+# import of `dual`, which both libraries export, is found in b.lib, the
+# library after it, not in a.lib (searched before late.o was read);
+# main.o's `first`, exported by both, comes from a.lib. --force-import
+# links forced.o from a.lib before any file is read.
+library a.lib adual afirst forced
+library b.lib bfirst bdual
+link --force-import forced main.o a.lib late.o b.lib

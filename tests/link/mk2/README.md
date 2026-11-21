@@ -87,6 +87,19 @@ mode lwasm assumes no direct page and assembles a constant address
 below $100 as extended, where ca69 assumes page 0 until a `.setdp` and
 uses direct addressing; docs/PLAN.md, "`.setdp`".)
 
+## From a library
+
+`ld69_link_mk2_lib` is milestone 8's acceptance test: `ar69` puts the
+modules other than `vectors.o` in `mk2.lib` (`monitor.o acia.o stdio.o
+registers.o`), and `ld69 vectors.o mk2.lib` links every member, since
+`vectors.o` imports `monitor` and `acia_isr` and those members import
+the rest. In library order they are in the same order as on
+`ld69_link_mk2`'s command line, and `vectors.o` has only `VECTORS`, so
+the image is `mk2.bin`. Its map, `mk2-lib.map`, is `mk2.map` with the
+members named `mk2.lib(monitor.o)` and so on (as ld65 names them) and
+`vectors.o` first in the list of modules; the segments and the
+addresses of the exports are the same.
+
 ## S-records and Intel HEX
 
 The tests `ld69_link_mk2_srec` and `ld69_link_mk2_ihex` link the same

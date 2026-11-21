@@ -116,7 +116,7 @@ Images for the tests compared with ca65 (needs cc65 and Python 3; never
 needed by the build):
 
 ```
-tools/ca65ref.py update tests/ca65       # write NAME.bin for each NAME.s
+tools/ca65ref.py update tests/ca65       # write NAME.bin for each NAME.s or NAME/
 tools/ca65ref.py check tests/ca65        # compare every NAME.bin with ca65
 ```
 
@@ -209,7 +209,9 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   Tests that check ld69's messages assemble in a fixture
   (`FIXTURES_SETUP`) and match stderr with `PASS_REGULAR_EXPRESSION`.
   `tests/link/mk2/` is the SB 6809 Mk2 ROM, ported from lwasm; its
-  README says how its expected image was built. `tests/link/lib/` has
+  README says how its expected image was built, and how
+  `ld69_link_mk2_lib` (milestone 8's acceptance) links it from a
+  library. `tests/link/lib/` has
   the tests of linking libraries (its README). cmake also takes `-L`
   as its own option, so a test of ld69's `-L` runs ld69 directly.
 - `tests/golden/` — golden instruction-encoding files; format in its README.
@@ -217,7 +219,9 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   `CA69_ENCODING_FILES` (`tests/CMakeLists.txt`).
 - `tests/ca65/` — tests compared with ca65: CPU-independent sources whose
   images ca69 and ld69 must make as ca65 and ld65 do (`ca65_NAME` in
-  ctest); rules for writing them in its README.
+  ctest), and directories of modules with a `link` file naming the
+  libraries to make and the link (tests of several modules); rules for
+  writing them in its README.
 - `tests/as9/` — tests compared with as9: as9 sources whose bytes tr69,
   ca69 and ld69 must reproduce at as9's addresses (`as9_NAME` in ctest);
   rules for writing them in its README; `as9_dialect_NAME` does the
@@ -226,7 +230,7 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   --dialect`.
 - `tools/golden.py` — developer tool that generates/checks golden files.
 - `tools/ca65ref.py` — developer tool that writes/checks the images in
-  `tests/ca65/` with ca65 and ld65.
+  `tests/ca65/` with ca65, ar65 and ld65.
 - `tools/as9ref.py` — developer tool that writes/checks the S-records in
   `tests/as9/` with as9.
 - `tools/mk2emu/` — developer tool: the SB 6809 Mk2 in usim, and

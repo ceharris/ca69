@@ -766,6 +766,23 @@ add_test(NAME ld69_link_mk2_map
             THEN ${CMAKE_COMMAND} -E cat mk2.map
     WORKING_DIRECTORY ${MK2_TEST_DIR})
 set_tests_properties(ld69_link_mk2_map PROPERTIES FIXTURES_REQUIRED mk2)
+# Milestone 8's acceptance: the modules but vectors.o in a library, from
+# which ld69 links all of them (vectors.o imports from monitor.o and
+# acia.o, which import from the others) in the same places, so the image
+# is mk2.bin. The map is mk2.map but for the members' names and
+# vectors.o's place in the list of modules.
+add_test(NAME ld69_link_mk2_lib
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/link/mk2/mk2-lib.map
+            ${CMAKE_COMMAND} -E rm -f mk2.lib mk2-lib.bin mk2-lib.map
+            THEN $<TARGET_FILE:ar69> r mk2.lib monitor.o acia.o stdio.o registers.o
+            THEN $<TARGET_FILE:ld69> --config mk2.cfg -o mk2-lib.bin -m mk2-lib.map
+                 vectors.o mk2.lib
+            THEN ${CMAKE_COMMAND} -E compare_files mk2-lib.bin
+                 ${CMAKE_CURRENT_SOURCE_DIR}/link/mk2/mk2.bin
+            THEN ${CMAKE_COMMAND} -E cat mk2-lib.map
+    WORKING_DIRECTORY ${MK2_TEST_DIR})
+set_tests_properties(ld69_link_mk2_lib PROPERTIES FIXTURES_REQUIRED mk2)
 # A program for the Mk2's RAM, as Intel HEX (tools/mk2emu runs it in an
 # emulator of the Mk2, with the ROM as ld69_link_mk2_ihex writes it).
 add_test(NAME ld69_link_mk2_hello
@@ -814,6 +831,54 @@ foreach(src ${CA65_TEST_SOURCES})
                 THEN ${CMAKE_COMMAND} -E compare_files ${name}.bin
                      ${CMAKE_CURRENT_SOURCE_DIR}/ca65/${name}.bin
         WORKING_DIRECTORY ${CA65_TEST_DIR})
+endforeach()
+# ... and each test of several modules, a directory NAME with a file `link`
+# (tests/ca65/README.md): its modules assembled, its libraries made with
+# ar69, and the whole linked as the file says, to NAME.bin.
+file(GLOB CA65_LINK_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ca65/*/link)
+foreach(link_file ${CA65_LINK_FILES})
+    get_filename_component(dir ${link_file} DIRECTORY)
+    get_filename_component(name ${dir} NAME)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${link_file})
+    set(cfg ${CMAKE_CURRENT_SOURCE_DIR}/ca65/${name}.cfg)
+    if(NOT EXISTS ${cfg})
+        set(cfg ${CMAKE_CURRENT_SOURCE_DIR}/ca65/ca65.cfg)
+    endif()
+    set(commands ${CMAKE_COMMAND} -E rm -f ${name}.bin)
+    file(GLOB modules ${dir}/*.s)
+    foreach(src ${modules})
+        get_filename_component(module ${src} NAME_WE)
+        list(APPEND commands THEN $<TARGET_FILE:ca69> -o ${module}.o ${src})
+    endforeach()
+    set(link_args "")
+    file(STRINGS ${link_file} lines)
+    foreach(line ${lines})
+        string(REGEX REPLACE "#.*" "" line "${line}")
+        separate_arguments(words UNIX_COMMAND "${line}")
+        if(NOT words)
+            continue()
+        endif()
+        list(POP_FRONT words keyword)
+        if(keyword STREQUAL "library")
+            list(POP_FRONT words lib)
+            list(APPEND commands THEN ${CMAKE_COMMAND} -E rm -f ${lib})
+            list(TRANSFORM words APPEND .o)
+            list(APPEND commands THEN $<TARGET_FILE:ar69> r ${lib} ${words})
+        elseif(keyword STREQUAL "link")
+            set(link_args ${words})
+        else()
+            message(FATAL_ERROR "${link_file}: unknown line '${line}'")
+        endif()
+    endforeach()
+    file(MAKE_DIRECTORY ${CA65_TEST_DIR}/${name})
+    add_test(NAME ca65_${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                ${commands}
+                THEN $<TARGET_FILE:ld69> --config ${cfg} -o ${name}.bin ${link_args}
+                THEN ${CMAKE_COMMAND} -E compare_files ${name}.bin
+                     ${CMAKE_CURRENT_SOURCE_DIR}/ca65/${name}.bin
+        WORKING_DIRECTORY ${CA65_TEST_DIR}/${name})
 endforeach()
 
 # tr69's command line. The sources are copied into the build tree and

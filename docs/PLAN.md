@@ -2622,7 +2622,8 @@ written to the object whether or not anything refers to it.
   `tools/ca65ref.py`) and ar69 (by ctest), linked in a given order, so
   member selection and order are checked against ld65's, not only
   against the probes above. The form of such a test (a file naming its
-  modules, libraries and command line) is settled in task 3.
+  modules, libraries and command line) is settled in task 3 (under
+  "`.forceimport` and acceptance as built").
 - Acceptance (the milestone table): the Mk2 ROM's modules other than
   `vectors.s`, which imports `monitor` and `acia_isr`, in `mk2.lib`
   (`monitor acia stdio registers`); `ld69 vectors.o mk2.lib` gives
@@ -2726,6 +2727,38 @@ while building it:
   pulled in on a second pass, one later in the same pass, a damaged
   member). cmake takes `-L` as its own option, as it does `-C`, so the
   test of `-L` runs `ld69` directly.
+
+**`.forceimport` and acceptance as built (milestone 8, task 3).** About
+45 lines of non-test source (estimate 80) in `ca69`, and about 90 in
+`tools/ca65ref.py`. Details settled while building it, checked with
+ca65 2.19:
+
+- `.forceimport name[: size], ...` takes what `.import` takes. The
+  import is written after those used (ca65 orders its imports
+  otherwise, which no link depends on). A name is the same import
+  whether it is forced in a scope or the file's (imports are by name).
+- As in ca65 ("Redeclaration mismatch"), a name can't be imported with
+  both `.import` and `.forceimport`, in either order: "'f' was imported
+  with .import, so it can't be imported with .forceimport". Forcing a
+  name twice is allowed, with the same size; defining it is an error,
+  as for any import; `.global` of a forced import leaves it imported.
+- Tests of several modules in `tests/ca65/` (its README): a directory
+  `NAME` of modules, every `.s` file in it, with a file `link` of lines
+  `library LIB MODULE...` (members in that order) and one `link
+  ARG...` (the linker's arguments after the configuration and output);
+  `NAME.bin` and `NAME.cfg` beside the directory, as for one source.
+  `tools/ca65ref.py` makes the libraries with ar65 and ctest with ar69;
+  cmake reads the link file when it configures the build. Three tests:
+  `modules` (objects only, segments and imports both ways),
+  `libsearch` (the probe under "What ld65 does", with a member pulled
+  in by a later one, `.forceimport`, and an unneeded library) and
+  `liborder` (an object after a library, two libraries exporting a
+  name, `--force-import`).
+- Acceptance: `ld69_link_mk2_lib` makes `mk2.lib` with `ar69` and
+  links `vectors.o mk2.lib` to `mk2.bin`. Its map, `mk2-lib.map`, is
+  committed rather than derived from `mk2.map`: besides the members'
+  names, `vectors.o` is first in its list of modules (the plan said
+  only the names would differ).
 
 ## Architecture
 
@@ -2870,7 +2903,7 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 5 | Scopes and data structures: `.proc`/`.scope` and qualified names, `.struct`/`.union`/`.enum`/`.tag`/`.sizeof`, `.set`, `.referenced`, segment and CPU shortcuts; tests compared with ca65 | Each feature gives the symbol values and bytes ca65 2.19 gives (**done**) |
 | 6 | Text and tokens: `.repeat`, `.define`, token and string functions, `.match`, `.charmap`, ca65's text features, and the small directives (`.fatal`, `.end`, `.time`, ...) | Likewise (**done**) |
 | 7 | Translating legacy sources: `tr69` and `ca69 --dialect`, the `as9` dialect first; the linker configuration the translation implies (`--ld-config`) | `ExBasROM.asm` translates to as9's bytes, and `msbasic.s` to `msbasic.bin`, which the Mk2 runs (**done**) |
-| 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects |
+| 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects (**done**) |
 | 9 | Linker features and debug information: `SYMBOLS` and `ld69 -D`, a start address (`-S`), `run`/`offset`/`align_load`/segment `fillval`, `--dbgfile` with line tables, other label-file formats (VICE's) | Each as ld65 2.19, where ld65 has it |
 
 Decisions for milestones 5, 6, 8 and 9 are under "Milestones 5, 6, 8
@@ -2879,7 +2912,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 8, task 2 merged: #59; task 3 next). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 8, task 2 merged: #59; task 3 in review). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3138,14 +3171,16 @@ Python). `docs/TR69.md` is `tr69`'s user's guide.
 |---|---|---|
 | 1 | The library format and `ar69`: `docs/LIBRARY.md`, `src/common/libfile`, `src/ar69/` (`r`, `d`, `t`, `x`, `v`), `od69` on libraries. | merged (#58) |
 | 2 | Libraries in `ld69`: by magic, ld65's search and member order, `lib(member)` names, `--lib`, `--obj`, `-L`/`--lib-path`, `--obj-path`, `LD69_LIB`/`LD69_OBJ`, `-u`/`--force-import`. | merged (#59) |
-| 3 | `.forceimport`; tests of several modules compared with ld65; the Mk2 ROM linked from `mk2.lib`. Milestone 8 done. | not started |
+| 3 | `.forceimport`; tests of several modules compared with ld65; the Mk2 ROM linked from `mk2.lib`. Milestone 8 done. | in review |
 
 Estimates are about 550, 350 and 80 lines of non-test source (and
 task 3's part of `tools/ca65ref.py`). Task 1 came to about 840 (its
 notes are under "Libraries as built (milestone 8, task 1)"), task 2 to
-about 350 ("Libraries in ld69 as built (milestone 8, task 2)").
+about 350 ("Libraries in ld69 as built (milestone 8, task 2)"), task
+3 to about 45 and the tool's 90 ("`.forceimport` and acceptance as
+built (milestone 8, task 3)").
 
-**Next: milestone 8, task 3.**
+**Next: review of task 3's PR**, then planning milestone 9.
 
 ## Open questions
 
