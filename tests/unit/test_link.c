@@ -1195,6 +1195,100 @@ static void test_load_and_run_errors(void)
     teardown();
 }
 
+/* A file's text, or "(none)" if it can't be read. */
+static const char *file_text(const char *path)
+{
+    StrBuf data = STRBUF_INIT;
+    diag_set_sink(capture_sink, NULL);
+    bool ok = read_file(path, &data);
+    diag_set_sink(NULL, NULL);
+    sb_clear(&image_text);
+    sb_append(&image_text, ok ? sb_cstr(&data) : "(none)");
+    sb_free(&data);
+    return sb_cstr(&image_text);
+}
+
+/*
+ * The entry point (-e): a symbol counts as an import, so it pulls in the
+ * library member that exports it, and is the S9 record's address; an
+ * address is written in an Intel HEX type 05 record before the end
+ * record.
+ */
+static void test_entry(void)
+{
+    setup("MEMORY { ROM: start = $8000, size = $100, file = %O; }\n"
+          "FILES { %O: format = srec; }\n"
+          "SEGMENTS { CODE: load = ROM; }");
+    ObjFile *p = object();
+    segment(p, "CODE", 1, "aa");
+    ObjFile reset;
+    obj_init(&reset);
+    segment(&reset, "CODE", 1, "bb");
+    export(&reset, "reset", seg_plus(0, 0), 1);
+    LibFile lib;
+    lib_init(&lib);
+    member(&lib, "reset.o", &reset);
+    obj_free(&reset);
+    link_init(&lk, &cfg);
+    link_set_entry_symbol(&lk, "reset");
+    link_add_object(&lk, p, "p.o");
+    diag_set_sink(capture_sink, NULL);
+    CHECK(link_add_library(&lk, &lib, "t.lib"));
+    bool ok = link_run(&lk);
+    diag_set_sink(NULL, NULL);
+    CHECK(ok);
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    CHECK_INT_EQ(lk.nobjs, 2);
+    CHECK_INT_EQ(lk.entry, 0x8001);
+    CHECK(link_write(&lk, "test_link_out.tmp"));
+    CHECK_STR_EQ(file_text("test_link_out.tmp"), "S1058000AABB15\r\nS90380017B\r\n");
+    lib_free(&lib);
+    teardown();
+
+    setup("MEMORY { ROM: start = $8000, size = $100, file = %O; }\n"
+          "FILES { %O: format = ihex; }\n"
+          "SEGMENTS { CODE: load = ROM; }");
+    p = object();
+    segment(p, "CODE", 1, "aa");
+    link_init(&lk, &cfg);
+    link_set_entry_address(&lk, 0x1234);
+    link_add_object(&lk, p, "p.o");
+    diag_set_sink(capture_sink, NULL);
+    ok = link_run(&lk);
+    diag_set_sink(NULL, NULL);
+    CHECK(ok);
+    CHECK(link_write(&lk, "test_link_out.tmp"));
+    CHECK_STR_EQ(file_text("test_link_out.tmp"),
+                 ":01800000AAD5\r\n:0400000500001234B1\r\n:00000001FF\r\n");
+    teardown();
+    remove("test_link_out.tmp");
+}
+
+/* An entry point that nothing defines, or that isn't an address. */
+static void test_entry_errors(void)
+{
+    static const char config[] = "MEMORY { ROM: start = $8000, size = $100; }\n"
+                                 "SEGMENTS { CODE: load = ROM, optional = yes; }";
+    setup(config);
+    link_init(&lk, &cfg);
+    link_set_entry_symbol(&lk, "nope");
+    diag_set_sink(capture_sink, NULL);
+    CHECK(!link_run(&lk));
+    diag_set_sink(NULL, NULL);
+    CHECK_STR_EQ(sb_cstr(&messages), "0:0: 'nope' is imported by -e, but nothing exports it");
+    teardown();
+
+    setup_defined(config, "big", -1);
+    link_init(&lk, &cfg);
+    link_set_entry_symbol(&lk, "big");
+    diag_set_sink(capture_sink, NULL);
+    CHECK(!link_run(&lk));
+    diag_set_sink(NULL, NULL);
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "0:0: the entry point 'big' is $FFFFFFFF, which is not an address");
+    teardown();
+}
+
 int main(void)
 {
     RUN_TEST(test_library);
@@ -1222,6 +1316,8 @@ int main(void)
     RUN_TEST(test_config_symbol_errors);
     RUN_TEST(test_load_and_run);
     RUN_TEST(test_load_and_run_errors);
+    RUN_TEST(test_entry);
+    RUN_TEST(test_entry_errors);
     sb_free(&messages);
     sb_free(&image_text);
     return test_finish();

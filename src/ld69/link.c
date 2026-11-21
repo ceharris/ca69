@@ -100,6 +100,21 @@ void link_force_import(Linker *l, const char *name, ObjAddrSize addrsize)
     note_name(l, name, LINK_IMPORTED);
 }
 
+void link_set_entry_symbol(Linker *l, const char *name)
+{
+    l->has_entry = true;
+    l->entry_named = true;
+    l->entry_name = strpool_intern(&l->names, name);
+    note_name(l, name, LINK_IMPORTED);
+}
+
+void link_set_entry_address(Linker *l, uint32_t addr)
+{
+    l->has_entry = true;
+    l->entry_named = false;
+    l->entry = addr;
+}
+
 void link_add_object(Linker *l, ObjFile *obj, const char *name)
 {
     note_names(l, obj);
@@ -887,6 +902,10 @@ static bool resolve_imports(Linker *l)
         ok = find_import(l, strpool_str(&l->names, f->name), f->addrsize, NULL, " with -u") &&
              ok;
     }
+    if (l->entry_named)
+        ok = find_import(l, strpool_str(&l->names, l->entry_name), OBJ_ADDR_ABSOLUTE, NULL,
+                         " by -e") &&
+             ok;
     const Config *cfg = l->cfg;
     for (size_t i = 0; i < cfg->nsyms; i++) {
         const CfgSymbol *cs = &cfg->syms[i];
@@ -987,6 +1006,19 @@ bool link_run(Linker *l)
         if (eval_symbol(l, s, &v) != EVAL_OK)
             ok = false;
     }
+    if (ok && l->entry_named) {
+        const char *name = strpool_str(&l->names, l->entry_name);
+        int32_t v;
+        if (!link_symbol_value(l, name, &v)) {
+            ok = false;
+        } else if ((uint32_t)v > 0xFFFF) {
+            diag_error(NULL, "the entry point '%s' is $%X, which is not an address", name,
+                       (unsigned)(uint32_t)v);
+            ok = false;
+        } else {
+            l->entry = (uint32_t)v;
+        }
+    }
     return ok;
 }
 
@@ -1044,6 +1076,24 @@ static void put_records(StrBuf *out, const Linker *l, size_t m, CfgFormat format
     }
 }
 
+/*
+ * Append a hex format's end: S-records' S9 record, with the entry point's
+ * address (0 without one); Intel HEX's end record, after a type 05 record
+ * with the entry point if there is one.
+ */
+static void put_end(StrBuf *out, CfgFormat format, bool has_entry, uint32_t entry)
+{
+    unsigned sum = (entry >> 8) + (entry & 0xFF);
+    if (format == CFG_FORMAT_SREC) {
+        sb_printf(out, "S903%04X%02X\r\n", (unsigned)entry, ~(3 + sum) & 0xFF);
+    } else if (format == CFG_FORMAT_IHEX) {
+        if (has_entry)
+            sb_printf(out, ":04000005%08X%02X\r\n", (unsigned)entry,
+                      (0x100 - ((4 + 5 + sum) & 0xFF)) & 0xFF);
+        sb_append(out, ":00000001FF\r\n");
+    }
+}
+
 bool link_write(const Linker *l, const char *output)
 {
     const Config *cfg = l->cfg;
@@ -1065,10 +1115,7 @@ bool link_write(const Linker *l, const char *output)
                 written[k] = true;
             }
         }
-        if (format == CFG_FORMAT_SREC)
-            sb_append(&data, "S9030000FC\r\n");
-        else if (format == CFG_FORMAT_IHEX)
-            sb_append(&data, ":00000001FF\r\n");
+        put_end(&data, format, l->has_entry, l->entry);
         ok = write_file(path, sb_cstr(&data), data.len) && ok;
         sb_free(&data);
     }

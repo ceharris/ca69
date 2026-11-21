@@ -1,0 +1,6 @@
+al 008000 .start
+al 008004 .pr
+al 008004 .inner
+al 008006 .@c
+al 008007 .inner
+al 008008 .deep
