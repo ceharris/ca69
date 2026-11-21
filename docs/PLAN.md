@@ -2840,7 +2840,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 8 planned: #57 merged; task 1 in review). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 8 planned: #57 merged; task 1 in review, #58). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3105,7 +3105,7 @@ Estimates are about 550, 350 and 80 lines of non-test source (and
 task 3's part of `tools/ca65ref.py`). Task 1 came to about 840 (its
 notes are under "Libraries as built (milestone 8, task 1)").
 
-**Next: review of task 1's PR**, then milestone 8, task 2.
+**Next: review of #58 (task 1)**, then milestone 8, task 2.
 
 ## Open questions
 
