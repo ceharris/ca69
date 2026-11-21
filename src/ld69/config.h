@@ -3,8 +3,9 @@
 
 /*
  * Linker configuration: the ld65 config syntax, with the milestone 2
- * subset of the MEMORY and SEGMENTS sections and the FILES section
- * (docs/PLAN.md, "Linker" and "Milestone 4 outputs").
+ * subset of the MEMORY and SEGMENTS sections, the FILES section, and the
+ * SYMBOLS and FEATURES sections (docs/PLAN.md, "Linker", "Milestone 4
+ * outputs" and "Linker features and debug information (milestone 9)").
  *
  *     MEMORY {
  *         ROM: start = $8000, size = $8000, file = %O, fill = yes;
@@ -23,12 +24,34 @@
  * attributes are optional, and `#` starts a comment. A section may appear
  * more than once, and in any order: segments may name memory areas
  * defined later, and FILES may name files before MEMORY does.
+ *
+ *     SYMBOLS {
+ *         __STACKSIZE__: type = weak, value = $200;
+ *         top: type = export, value = $8000 - __STACKSIZE__;
+ *         main: type = import;
+ *     }
+ *     FEATURES {
+ *         STARTADDRESS: default = $1000;
+ *     }
+ *
+ * Numeric values are expressions, as in ld65: numbers, symbol names and
+ * %S, with + - * /, unary + and -, and parentheses. %S is the start
+ * address where it is read: -S's, else that of a STARTADDRESS earlier in
+ * the file, else $200 (as in ld65). A value without names is computed
+ * when the file is read; one that names a symbol (the leaves of its
+ * expression are names in Config.pool) is kept (Config.pending) until the
+ * linker knows the symbols' values (config_resolve). SYMBOLS defines symbols with `type = export` or
+ * `weak` (defined unless something else defines the name), or imports
+ * them with `type = import`; `addrsize = direct` or `absolute` (`abs`)
+ * gives a symbol's address size. ld69 -D adds symbols too
+ * (config_define).
  */
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
+#include "common/expr.h"
 #include "common/srcpos.h"
 #include "common/strpool.h"
 
@@ -66,6 +89,8 @@ typedef struct CfgMemory {
     bool fill;         /* pad the output to `size` */
     uint8_t fillval;   /* default 0 */
     bool writable;     /* type = rw; default ro */
+    bool define;       /* define __NAME_START__, __NAME_SIZE__, __NAME_LAST__
+                          and __NAME_FILEOFFS__ */
 } CfgMemory;
 
 typedef struct CfgSegment {
@@ -81,6 +106,34 @@ typedef struct CfgSegment {
     bool define;       /* define __NAME_LOAD__ and __NAME_SIZE__ */
 } CfgSegment;
 
+/* %S without -S or STARTADDRESS, as in ld65. */
+#define CFG_DEFAULT_START_ADDRESS 0x200
+
+typedef enum CfgSymKind {
+    CFG_SYM_EXPORT,    /* type = export */
+    CFG_SYM_IMPORT,    /* type = import */
+    CFG_SYM_WEAK,      /* type = weak: unless something else defines it */
+    CFG_SYM_DEFINE     /* ld69 -D */
+} CfgSymKind;
+
+/* A symbol of SYMBOLS, or one defined with -D. */
+typedef struct CfgSymbol {
+    StrId name;
+    SrcPos pos;        /* of the name (none for -D) */
+    CfgSymKind kind;
+    bool direct;       /* addrsize = direct */
+    Expr *value;       /* not for an import; owned */
+} CfgSymbol;
+
+/* A memory area's or segment's value that names symbols, not yet computed. */
+typedef struct CfgPending {
+    bool segment;      /* a segment's (else a memory area's) */
+    size_t index;      /* into Config.segs or Config.mems */
+    int attr;          /* which attribute (private to config.c) */
+    Expr *expr;        /* owned */
+    SrcPos pos;        /* of the value */
+} CfgPending;
+
 typedef struct Config {
     StrPool pool;      /* names */
     CfgMemory *mems;   /* in the order the config defines them */
@@ -92,6 +145,14 @@ typedef struct Config {
     CfgFileFormat *files;
     size_t nfiles;
     size_t files_cap;
+    CfgSymbol *syms;   /* -D's, then SYMBOLS's, in order */
+    size_t nsyms;
+    size_t syms_cap;
+    CfgPending *pending;
+    size_t npending;
+    size_t pending_cap;
+    uint32_t start_address; /* %S, as far as the file has been read */
+    bool start_address_set; /* by -S (config_set_start_address) */
 } Config;
 
 void config_init(Config *cfg);
@@ -106,6 +167,39 @@ bool config_parse(Config *cfg, const char *name, const char *text, size_t len);
 
 /* Read and parse a file; false after reporting an error. */
 bool config_read(Config *cfg, const char *path);
+
+/* Define a symbol (ld69 -D), before the file is parsed. */
+void config_define(Config *cfg, const char *name, int32_t value);
+
+/* Set %S (ld69 -S), before the file is parsed; it overrides STARTADDRESS. */
+void config_set_start_address(Config *cfg, uint32_t address);
+
+/* What config_resolve's lookup finds for a name. */
+typedef enum CfgLookup {
+    CFG_LOOKUP_OK,           /* *value is set */
+    CFG_LOOKUP_UNDEFINED,    /* nothing defines it */
+    CFG_LOOKUP_NOT_CONSTANT, /* it depends on where segments are placed */
+    CFG_LOOKUP_ERROR         /* an error has been reported */
+} CfgLookup;
+
+typedef CfgLookup (*CfgLookupFn)(void *ctx, const char *name, int32_t *value);
+
+/*
+ * Evaluate a configuration expression (a SYMBOLS value), finding each
+ * name's value with `lookup`. A name that nothing
+ * defines is reported at its position; one that isn't constant is
+ * reported too if `what` names the value ("start of memory area 'RAM'"),
+ * and is otherwise CFG_LOOKUP_NOT_CONSTANT without a message.
+ */
+CfgLookup config_eval(const Config *cfg, const Expr *e, CfgLookupFn lookup, void *ctx,
+                      const char *what, int32_t *value);
+
+/*
+ * Compute the pending values, finding each name's value with `lookup`,
+ * and check them as the parser checks numbers. Returns false after
+ * reporting every problem.
+ */
+bool config_resolve(Config *cfg, CfgLookupFn lookup, void *ctx);
 
 /* The memory area or segment with a name, or -1. */
 long config_find_memory(const Config *cfg, const char *name);

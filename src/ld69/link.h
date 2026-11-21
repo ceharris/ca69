@@ -38,11 +38,23 @@
  * hold at most 16 bytes, and a new one starts where initialized bytes
  * resume after a gap; lines end with CR LF on every platform.
  *
- * Symbols: each object's exports, and for each segment with `define =
- * yes` __NAME_LOAD__ and __NAME_RUN__ (its address) and __NAME_SIZE__.
- * Every import must name one of them, and no name may be defined twice.
- * The configuration's symbols are absolute; an import declared direct
+ * Symbols: those defined with -D and SYMBOLS's exports; for each memory
+ * area with `define = yes` __NAME_START__, __NAME_SIZE__, __NAME_LAST__
+ * (the address after its last segment) and __NAME_FILEOFFS__ (its
+ * offset in its file); for each segment with `define = yes`
+ * __NAME_LOAD__ and __NAME_RUN__ (its address) and __NAME_SIZE__; each
+ * object's exports; and SYMBOLS's weak symbols that nothing else
+ * defines. Every import (an object's, -u's or SYMBOLS's) must name one
+ * of them, and no name may be defined twice. -D's symbols and SYMBOLS's
+ * exports and imports count in library searches, as in ld65; the
+ * others are made after them. The configuration's symbols are absolute
+ * unless SYMBOLS says `addrsize = direct`; an import declared direct
  * that names an absolute symbol is a warning (as in ld65).
+ *
+ * The configuration's values that name symbols (a memory area's start,
+ * say) are computed before the segments are placed (config_resolve), so
+ * they may name only symbols whose values don't depend on placement: -D's,
+ * constants of SYMBOLS or of objects.
  * An export's value is computed when an expression first needs it, so
  * it may depend on imports (but not on itself). After the fixups and
  * assertions, every export that nothing used is computed too, so that an
@@ -105,11 +117,24 @@ typedef enum LinkSymState {
 /* The configuration's symbols have this as their object. */
 #define LINK_CONFIG ((size_t)-1)
 
+/* What a symbol of the configuration (LinkSymbol.obj == LINK_CONFIG) is. */
+typedef enum LinkGen {
+    LGEN_SYMBOL,        /* a SYMBOLS or -D symbol: exp indexes Config.syms */
+    LGEN_SEG_LOAD,      /* a segment's: exp indexes Config.segs */
+    LGEN_SEG_RUN,
+    LGEN_SEG_SIZE,
+    LGEN_MEM_START,     /* a memory area's: exp indexes Config.mems */
+    LGEN_MEM_SIZE,
+    LGEN_MEM_LAST,
+    LGEN_MEM_FILEOFFS
+} LinkGen;
+
 /* A symbol that imports can name. */
 typedef struct LinkSymbol {
     StrId name;         /* in Linker.names */
     size_t obj;         /* the exporting object, or LINK_CONFIG */
-    size_t exp;         /* index into that object's exports */
+    size_t exp;         /* index into that object's exports (or see LinkGen) */
+    LinkGen gen;        /* for LINK_CONFIG */
     SrcPos pos;         /* of its definition */
     ObjAddrSize addrsize;
     bool label;         /* a label, not a constant */
@@ -125,12 +150,14 @@ typedef struct LinkForced {
 } LinkForced;
 
 typedef struct Linker {
-    const Config *cfg;
+    Config *cfg;        /* its pending values are computed by link_run */
     LinkObject *objs;
     size_t nobjs;
     size_t objs_cap;
     LinkSegment *segs;  /* parallel to cfg->segs */
     LinkArea *areas;    /* parallel to cfg->mems; set by link_run */
+    uint32_t *area_end; /* parallel to cfg->mems: the address after its last segment */
+    bool placed;        /* the segments are placed and the areas filled */
     StrPool names;      /* symbol names */
     LinkSymbol *syms;
     size_t nsyms;
@@ -145,7 +172,11 @@ typedef struct Linker {
     size_t forced_cap;
 } Linker;
 
-void link_init(Linker *l, const Config *cfg);
+/*
+ * Start a link with a configuration (read already: its -D symbols and
+ * SYMBOLS's exports and imports count from the first library searched).
+ */
+void link_init(Linker *l, Config *cfg);
 void link_free(Linker *l);
 
 /* Add an object, taking its contents (*obj is left empty). */

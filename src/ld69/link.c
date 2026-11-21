@@ -8,18 +8,30 @@
 #include "common/mem.h"
 #include "common/strbuf.h"
 
+/* Linker.objs[].import_sym for an import that nothing exports. */
+#define LINK_UNRESOLVED ((size_t)-1)
+
 /* How a name has been used so far (Linker.name_use). */
 enum {
     LINK_IMPORTED = 1,
     LINK_EXPORTED = 2
 };
 
-void link_init(Linker *l, const Config *cfg)
+static void note_name(Linker *l, const char *name, uint8_t use);
+
+void link_init(Linker *l, Config *cfg)
 {
     memset(l, 0, sizeof *l);
     l->cfg = cfg;
     l->segs = xcalloc(cfg->nsegs ? cfg->nsegs : 1, sizeof *l->segs);
     strpool_init(&l->names);
+    /* As in ld65, which reads its configuration before the input files. */
+    for (size_t i = 0; i < cfg->nsyms; i++) {
+        const CfgSymbol *cs = &cfg->syms[i];
+        if (cs->kind != CFG_SYM_WEAK)
+            note_name(l, strpool_str(&cfg->pool, cs->name),
+                      cs->kind == CFG_SYM_IMPORT ? LINK_IMPORTED : LINK_EXPORTED);
+    }
 }
 
 void link_free(Linker *l)
@@ -43,6 +55,7 @@ void link_free(Linker *l)
         }
         free(l->areas);
     }
+    free(l->area_end);
     strpool_free(&l->names);
     free(l->syms);
     free(l->sym_of);
@@ -295,6 +308,7 @@ static bool place_area(Linker *l, size_t m)
             ok = false;
         }
     }
+    l->area_end[m] = (uint32_t)(pc < limit ? pc : limit);
     return ok;
 }
 
@@ -315,6 +329,8 @@ static EvalStatus import_value(void *ctx, uint32_t sym, ExprValue *value)
     const LinkObject *o = &c->l->objs[c->obj];
     if (sym >= o->obj.nimports)
         return EVAL_UNKNOWN;
+    if (o->import_sym[sym] == LINK_UNRESOLVED)
+        return EVAL_ERROR; /* reported already */
     int32_t v;
     EvalStatus st = eval_symbol(c->l, o->import_sym[sym], &v);
     if (st == EVAL_OK)
@@ -326,7 +342,7 @@ static EvalStatus segment_value(void *ctx, uint32_t seg, ExprValue *value)
 {
     const EvalCtx *c = ctx;
     const LinkObject *o = &c->l->objs[c->obj];
-    if (seg >= o->obj.nsegs)
+    if (seg >= o->obj.nsegs || !c->l->placed)
         return EVAL_UNKNOWN;
     *value = expr_value_const((int32_t)o->seg_addr[seg]);
     return EVAL_OK;
@@ -339,7 +355,69 @@ EvalStatus link_eval(Linker *l, size_t obj, const Expr *e, int32_t *value)
     return expr_eval(e, &env, true, value);
 }
 
-/* The value of symbol `s`, computing it the first time. */
+static size_t symbol_of(const Linker *l, StrId id);
+
+/* Names in the configuration's expressions, for config_eval and config_resolve. */
+static CfgLookup config_lookup(void *ctx, const char *name, int32_t *value)
+{
+    Linker *l = ctx;
+    size_t s = symbol_of(l, strpool_intern(&l->names, name));
+    if (s == 0)
+        return CFG_LOOKUP_UNDEFINED;
+    switch (eval_symbol(l, s - 1, value)) {
+    case EVAL_OK:
+        return CFG_LOOKUP_OK;
+    case EVAL_ERROR:
+        return CFG_LOOKUP_ERROR;
+    default:
+        return CFG_LOOKUP_NOT_CONSTANT;
+    }
+}
+
+/* Whether memory areas `a` and `b` are written to the same file. */
+static bool same_file(const Linker *l, size_t a, size_t b)
+{
+    const CfgMemory *x = &l->cfg->mems[a], *y = &l->cfg->mems[b];
+    return x->file == y->file && (x->file != CFG_FILE_NAMED || x->file_name == y->file_name);
+}
+
+/*
+ * The value of a symbol the linker makes for a memory area or segment;
+ * EVAL_UNKNOWN until the segments are placed.
+ */
+static EvalStatus placed_value(const Linker *l, const LinkSymbol *sym, int32_t *value)
+{
+    if (!l->placed)
+        return EVAL_UNKNOWN;
+    const CfgMemory *mem = sym->gen >= LGEN_MEM_START ? &l->cfg->mems[sym->exp] : NULL;
+    uint32_t v = 0;
+    switch (sym->gen) {
+    case LGEN_SEG_LOAD:
+    case LGEN_SEG_RUN: v = l->segs[sym->exp].start; break;
+    case LGEN_SEG_SIZE: v = l->segs[sym->exp].size; break;
+    case LGEN_MEM_START: v = mem->start; break;
+    case LGEN_MEM_SIZE: v = mem->size; break;
+    case LGEN_MEM_LAST: v = l->area_end[sym->exp]; break;
+    case LGEN_MEM_FILEOFFS:
+        /* After the areas before it in the same file (none without a file). */
+        if (mem->file != CFG_FILE_NONE) {
+            for (size_t m = 0; m < sym->exp; m++) {
+                if (same_file(l, m, sym->exp))
+                    v += l->areas[m].len;
+            }
+        }
+        break;
+    case LGEN_SYMBOL: break;
+    }
+    *value = (int32_t)v;
+    return EVAL_OK;
+}
+
+/*
+ * The value of symbol `s`, computing it the first time. Before the
+ * segments are placed, one that depends on placement is EVAL_UNKNOWN
+ * (and is computed again later).
+ */
 static EvalStatus eval_symbol(Linker *l, size_t s, int32_t *value)
 {
     LinkSymbol *sym = &l->syms[s];
@@ -357,13 +435,34 @@ static EvalStatus eval_symbol(Linker *l, size_t s, int32_t *value)
     case LSYM_PENDING:
         break;
     }
-    sym->state = LSYM_BUSY;
-    EvalCtx ctx = { l, sym->obj };
-    ExprEnv env = { import_value, NULL, segment_value, &ctx };
-    const ObjExport *exp = &l->objs[sym->obj].obj.exports[sym->exp];
     int32_t v;
-    EvalStatus st = expr_eval(exp->expr, &env, true, &v);
+    EvalStatus st;
+    if (sym->obj == LINK_CONFIG && sym->gen != LGEN_SYMBOL) {
+        st = placed_value(l, sym, &v);
+        if (st == EVAL_OK) {
+            sym->state = LSYM_DONE;
+            sym->value = v;
+            *value = v;
+        }
+        return st;
+    }
+    sym->state = LSYM_BUSY;
+    if (sym->obj == LINK_CONFIG) {
+        switch (config_eval(l->cfg, l->cfg->syms[sym->exp].value, config_lookup, l, NULL, &v)) {
+        case CFG_LOOKUP_OK: st = EVAL_OK; break;
+        case CFG_LOOKUP_NOT_CONSTANT: st = EVAL_UNKNOWN; break;
+        default: st = EVAL_ERROR; break;
+        }
+    } else {
+        EvalCtx ctx = { l, sym->obj };
+        ExprEnv env = { import_value, NULL, segment_value, &ctx };
+        st = expr_eval(l->objs[sym->obj].obj.exports[sym->exp].expr, &env, true, &v);
+    }
     sym = &l->syms[s];
+    if (st == EVAL_UNKNOWN && !l->placed && sym->state == LSYM_BUSY) {
+        sym->state = LSYM_PENDING;
+        return EVAL_UNKNOWN;
+    }
     if (st == EVAL_OK && sym->state == LSYM_BUSY) {
         sym->state = LSYM_DONE;
         sym->value = v;
@@ -565,19 +664,25 @@ static size_t symbol_of(const Linker *l, StrId id)
 
 static const char *definer(const Linker *l, const LinkSymbol *sym)
 {
-    return sym->obj == LINK_CONFIG ? "the linker configuration" : l->objs[sym->obj].name;
+    if (sym->obj != LINK_CONFIG)
+        return l->objs[sym->obj].name;
+    if (sym->gen == LGEN_SYMBOL && l->cfg->syms[sym->exp].kind == CFG_SYM_DEFINE)
+        return "the command line (-D)";
+    return "the linker configuration";
 }
 
 /* Add a symbol; false after reporting if the name is already defined. */
-static bool add_symbol(Linker *l, const char *name, size_t obj, size_t exp, SrcPos pos,
-                       ObjAddrSize addrsize, bool label, LinkSymState state, int32_t value)
+static bool add_symbol(Linker *l, const char *name, size_t obj, size_t exp, LinkGen gen,
+                       SrcPos pos, ObjAddrSize addrsize, bool label)
 {
     StrId id = strpool_intern(&l->names, name);
     size_t first = symbol_of(l, id);
     if (first) {
         const LinkSymbol *other = &l->syms[first - 1];
-        diag_error(&pos, "'%s' is already defined by %s", name, definer(l, other));
-        diag_note(&other->pos, "the first definition is here");
+        diag_error(pos.line ? &pos : NULL, "'%s' is already defined by %s", name,
+                   definer(l, other));
+        if (other->pos.line)
+            diag_note(&other->pos, "the first definition is here");
         return false;
     }
     if (id >= l->sym_of_cap) {
@@ -586,81 +691,131 @@ static bool add_symbol(Linker *l, const char *name, size_t obj, size_t exp, SrcP
         memset(l->sym_of + old, 0, (l->sym_of_cap - old) * sizeof *l->sym_of);
     }
     l->syms = xgrow(l->syms, &l->syms_cap, l->nsyms + 1, sizeof *l->syms);
-    l->syms[l->nsyms] = (LinkSymbol){ id, obj, exp, pos, addrsize, label, false, state, value };
+    l->syms[l->nsyms] = (LinkSymbol){ id, obj, exp, gen, pos, addrsize, label, false,
+                                      LSYM_PENDING, 0 };
     l->sym_of[id] = ++l->nsyms;
     return true;
 }
 
+/* Add the symbols the linker makes for a memory area or segment: __NAME_X__. */
+static bool add_generated(Linker *l, const char *area, size_t index, LinkGen gen,
+                          const char *suffix, SrcPos pos, bool label)
+{
+    StrBuf name = STRBUF_INIT;
+    sb_printf(&name, "__%s_%s__", area, suffix);
+    bool ok = add_symbol(l, sb_cstr(&name), LINK_CONFIG, index, gen, pos, OBJ_ADDR_ABSOLUTE,
+                         label);
+    sb_free(&name);
+    return ok;
+}
+
 /*
- * Define the configuration's symbols and the objects' exports, then find
- * the symbol each import names. The configuration's symbols are absolute,
- * even for a direct segment, as in ld65: its address can be in any page.
- * A direct import of an absolute symbol is correct only if DP holds the
- * symbol's page, so it is a warning (assertions from .setdp check the
- * page).
+ * Define every symbol, in this order: -D's and SYMBOLS's exports, the
+ * memory areas' and segments' (define = yes), the objects' exports, and
+ * SYMBOLS's weak symbols that none of those defines. The configuration's
+ * symbols are absolute, even for a direct segment, as in ld65: its
+ * address can be in any page.
  */
 static bool define_symbols(Linker *l)
 {
+    const Config *cfg = l->cfg;
     bool ok = true;
-    for (size_t s = 0; s < l->cfg->nsegs; s++) {
-        const CfgSegment *cs = &l->cfg->segs[s];
+    for (size_t i = 0; i < cfg->nsyms; i++) {
+        const CfgSymbol *cs = &cfg->syms[i];
+        if (cs->kind == CFG_SYM_DEFINE || cs->kind == CFG_SYM_EXPORT)
+            ok = add_symbol(l, strpool_str(&cfg->pool, cs->name), LINK_CONFIG, i, LGEN_SYMBOL,
+                            cs->pos, cs->direct ? OBJ_ADDR_DIRECT : OBJ_ADDR_ABSOLUTE,
+                            false) && ok;
+    }
+    for (size_t m = 0; m < cfg->nmems; m++) {
+        const CfgMemory *mem = &cfg->mems[m];
+        if (!mem->define)
+            continue;
+        const char *name = cfg_mem_name(l, m);
+        ok = add_generated(l, name, m, LGEN_MEM_START, "START", mem->pos, true) && ok;
+        ok = add_generated(l, name, m, LGEN_MEM_SIZE, "SIZE", mem->pos, false) && ok;
+        ok = add_generated(l, name, m, LGEN_MEM_LAST, "LAST", mem->pos, true) && ok;
+        ok = add_generated(l, name, m, LGEN_MEM_FILEOFFS, "FILEOFFS", mem->pos, false) && ok;
+    }
+    for (size_t s = 0; s < cfg->nsegs; s++) {
+        const CfgSegment *cs = &cfg->segs[s];
         if (!cs->define)
             continue;
-        static const char *const suffix[] = { "LOAD", "RUN", "SIZE" };
-        for (int k = 0; k < 3; k++) {
-            StrBuf name = STRBUF_INIT;
-            sb_printf(&name, "__%s_%s__", cfg_seg_name(l, s), suffix[k]);
-            int32_t v = (int32_t)(k == 2 ? l->segs[s].size : l->segs[s].start);
-            ok = add_symbol(l, sb_cstr(&name), LINK_CONFIG, 0, cs->pos, OBJ_ADDR_ABSOLUTE,
-                            k != 2, LSYM_DONE, v) && ok;
-            sb_free(&name);
-        }
+        const char *name = cfg_seg_name(l, s);
+        ok = add_generated(l, name, s, LGEN_SEG_LOAD, "LOAD", cs->pos, true) && ok;
+        ok = add_generated(l, name, s, LGEN_SEG_RUN, "RUN", cs->pos, true) && ok;
+        ok = add_generated(l, name, s, LGEN_SEG_SIZE, "SIZE", cs->pos, false) && ok;
     }
     for (size_t i = 0; i < l->nobjs; i++) {
         const ObjFile *obj = &l->objs[i].obj;
         for (size_t j = 0; j < obj->nexports; j++) {
             const ObjExport *exp = &obj->exports[j];
-            ok = add_symbol(l, strpool_str(&obj->pool, exp->name), i, j, exp->pos,
-                            exp->addrsize, exp->kind == OBJ_EXPORT_LABEL, LSYM_PENDING, 0) && ok;
+            ok = add_symbol(l, strpool_str(&obj->pool, exp->name), i, j, LGEN_SYMBOL, exp->pos,
+                            exp->addrsize, exp->kind == OBJ_EXPORT_LABEL) && ok;
         }
     }
+    for (size_t i = 0; i < cfg->nsyms; i++) {
+        const CfgSymbol *cs = &cfg->syms[i];
+        const char *name = strpool_str(&cfg->pool, cs->name);
+        if (cs->kind == CFG_SYM_WEAK && symbol_of(l, strpool_intern(&l->names, name)) == 0)
+            add_symbol(l, name, LINK_CONFIG, i, LGEN_SYMBOL, cs->pos,
+                       cs->direct ? OBJ_ADDR_DIRECT : OBJ_ADDR_ABSOLUTE, false);
+    }
+    return ok;
+}
+
+/*
+ * Find the symbol an import names (`how` says how it is imported, for
+ * messages: "", " with -u" or " by the linker configuration"); 1 + its
+ * index, or 0 after reporting that nothing exports it. A direct import
+ * of an absolute symbol is correct only if DP holds the symbol's page,
+ * so it is a warning (assertions from .setdp check the page).
+ */
+static size_t find_import(Linker *l, const char *name, ObjAddrSize addrsize, const SrcPos *pos,
+                          const char *how)
+{
+    size_t s = symbol_of(l, strpool_intern(&l->names, name));
+    if (s == 0) {
+        diag_error(pos, "'%s' is imported%s, but nothing exports it", name, how);
+        return 0;
+    }
+    LinkSymbol *sym = &l->syms[s - 1];
+    sym->referenced = true;
+    if (addrsize == OBJ_ADDR_DIRECT && sym->addrsize != OBJ_ADDR_DIRECT) {
+        diag_warning(pos, "'%s' is imported%s as direct, but %s defines it as %s", name, how,
+                     definer(l, sym), addrsize_name(sym->addrsize));
+        if (sym->pos.line)
+            diag_note(&sym->pos, "it is defined here");
+    }
+    return s;
+}
+
+/* Find the symbol each import names: the objects', -u's and SYMBOLS's. */
+static bool resolve_imports(Linker *l)
+{
+    bool ok = true;
     for (size_t i = 0; i < l->nobjs; i++) {
         LinkObject *o = &l->objs[i];
         for (size_t j = 0; j < o->obj.nimports; j++) {
             const ObjImport *imp = &o->obj.imports[j];
-            const char *name = strpool_str(&o->obj.pool, imp->name);
-            size_t s = symbol_of(l, strpool_intern(&l->names, name));
-            if (s == 0) {
-                diag_error(&imp->pos, "'%s' is imported, but nothing exports it", name);
-                ok = false;
-                continue;
-            }
-            o->import_sym[j] = s - 1;
-            l->syms[s - 1].referenced = true;
-            const LinkSymbol *sym = &l->syms[s - 1];
-            if (imp->addrsize == OBJ_ADDR_DIRECT && sym->addrsize != OBJ_ADDR_DIRECT) {
-                diag_warning(&imp->pos, "'%s' is imported as direct, but %s defines it as %s",
-                             name, definer(l, sym), addrsize_name(sym->addrsize));
-                diag_note(&sym->pos, "it is defined here");
-            }
+            size_t s = find_import(l, strpool_str(&o->obj.pool, imp->name), imp->addrsize,
+                                   &imp->pos, "");
+            o->import_sym[j] = s ? s - 1 : LINK_UNRESOLVED;
+            ok = s != 0 && ok;
         }
     }
     for (size_t i = 0; i < l->nforced; i++) {
         const LinkForced *f = &l->forced[i];
-        const char *name = strpool_str(&l->names, f->name);
-        size_t s = symbol_of(l, f->name);
-        if (s == 0) {
-            diag_error(NULL, "'%s' is imported with -u, but nothing exports it", name);
-            ok = false;
-            continue;
-        }
-        l->syms[s - 1].referenced = true;
-        const LinkSymbol *sym = &l->syms[s - 1];
-        if (f->addrsize == OBJ_ADDR_DIRECT && sym->addrsize != OBJ_ADDR_DIRECT) {
-            diag_warning(NULL, "'%s' is imported with -u as direct, but %s defines it as %s",
-                         name, definer(l, sym), addrsize_name(sym->addrsize));
-            diag_note(&sym->pos, "it is defined here");
-        }
+        ok = find_import(l, strpool_str(&l->names, f->name), f->addrsize, NULL, " with -u") &&
+             ok;
+    }
+    const Config *cfg = l->cfg;
+    for (size_t i = 0; i < cfg->nsyms; i++) {
+        const CfgSymbol *cs = &cfg->syms[i];
+        if (cs->kind == CFG_SYM_IMPORT)
+            ok = find_import(l, strpool_str(&cfg->pool, cs->name),
+                             cs->direct ? OBJ_ADDR_DIRECT : OBJ_ADDR_ABSOLUTE, &cs->pos,
+                             " by the linker configuration") && ok;
     }
     return ok;
 }
@@ -676,11 +831,19 @@ bool link_run(Linker *l)
     if (!collect(l))
         return false;
 
+    /*
+     * The symbols first, since the configuration's values that name
+     * symbols are computed before the segments are placed.
+     */
     const Config *cfg = l->cfg;
-    bool ok = true;
+    bool ok = define_symbols(l);
+    ok = resolve_imports(l) && ok;
+    if (!config_resolve(l->cfg, config_lookup, l) || !ok)
+        return false;
+    l->area_end = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *l->area_end);
     for (size_t m = 0; m < cfg->nmems; m++)
         ok = place_area(l, m) && ok;
-    if (!ok || !define_symbols(l))
+    if (!ok)
         return false;
 
     /*
@@ -711,6 +874,7 @@ bool link_run(Linker *l)
             }
         }
     }
+    l->placed = true;
     ok = apply_fixups(l);
     ok = check_asserts(l) && ok;
     /* Every export, used or not (each error is reported once, by eval_symbol). */

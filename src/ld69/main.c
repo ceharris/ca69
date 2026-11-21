@@ -1,5 +1,6 @@
 /* ld69: linker for ca69 object files (ld65-style configuration). */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,11 @@ static void usage(FILE *out)
           "  -u, --force-import SYM[:SIZE]\n"
           "                     Import SYM (SIZE absolute or direct), as if an\n"
           "                     object did\n"
+          "  -D, --define SYM=VALUE\n"
+          "                     Define SYM (VALUE $hex, 0xhex, 0octal or decimal)\n"
+          "  -S, --start-addr ADDR\n"
+          "                     Set %S in the configuration (default $200, or\n"
+          "                     its FEATURES STARTADDRESS)\n"
           "  -h, --help         Show this help and exit\n"
           "  -V, --version      Show the version and exit\n"
           "\n"
@@ -120,12 +126,17 @@ typedef struct Options {
     SearchPath obj_path;
     const char **forced;
     size_t nforced;
+    const char **defines;  /* SYM=VALUE */
+    size_t ndefines;
+    bool has_start;        /* -S */
+    uint32_t start;
 } Options;
 
 static void free_options(Options *o)
 {
     free(o->inputs);
     free(o->forced);
+    free(o->defines);
     free(o->lib_path.dirs);
     free(o->obj_path.dirs);
 }
@@ -155,12 +166,66 @@ static bool force_import(Linker *l, const char *arg)
     return true;
 }
 
+/*
+ * A number as ld65 reads -D's and -S's: $hex, or C's syntax (0x hex, a
+ * leading 0 octal, else decimal), from -2^31 to 2^32 - 1. False if it
+ * isn't one.
+ */
+static bool parse_number(const char *text, int32_t *value)
+{
+    int base = 0;
+    if (*text == '$') {
+        text++;
+        base = 16;
+    }
+    if (*text == '\0' || *text == '+' || *text == ' ' || (base == 16 && *text == '-'))
+        return false;
+    char *end;
+    long long v = strtoll(text, &end, base);
+    if (*end != '\0' || v < INT32_MIN || v > (long long)UINT32_MAX)
+        return false;
+    *value = (int32_t)(uint32_t)(v & 0xFFFFFFFF);
+    return true;
+}
+
+/* Whether `name` (of `len` bytes) is a symbol name: a letter or _, then letters, digits or _. */
+static bool is_symbol_name(const char *name, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        char c = name[i];
+        bool alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+        if (!alpha && !(i > 0 && c >= '0' && c <= '9'))
+            return false;
+    }
+    return len > 0;
+}
+
+/* Define -D's SYM=VALUE in the configuration; false after reporting an error. */
+static bool define_symbol(Config *cfg, const char *arg)
+{
+    const char *eq = strchr(arg, '=');
+    int32_t value;
+    if (!eq || !is_symbol_name(arg, (size_t)(eq - arg)) || !parse_number(eq + 1, &value)) {
+        diag_error(NULL, "invalid symbol definition '%s' (use -D SYM=VALUE)", arg);
+        return false;
+    }
+    char *name = xstrndup(arg, (size_t)(eq - arg));
+    config_define(cfg, name, value);
+    free(name);
+    return true;
+}
+
 /* Link the inputs; errors are reported through diag. */
 static void link_files(const Options *o)
 {
     Config cfg;
     config_init(&cfg);
-    if (config_read(&cfg, o->config_path)) {
+    bool defined = true;
+    for (size_t i = 0; i < o->ndefines; i++)
+        defined = define_symbol(&cfg, o->defines[i]) && defined;
+    if (o->has_start)
+        config_set_start_address(&cfg, o->start);
+    if (defined && config_read(&cfg, o->config_path)) {
         Linker l;
         link_init(&l, &cfg);
         bool ok = true;
@@ -205,6 +270,7 @@ int main(int argc, char **argv)
     o.output = "a.out";
     o.inputs = xcalloc((size_t)argc, sizeof *o.inputs);
     o.forced = xcalloc((size_t)argc, sizeof *o.forced);
+    o.defines = xcalloc((size_t)argc, sizeof *o.defines);
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         const char *v;
@@ -242,6 +308,21 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "-u") == 0 || strcmp(arg, "--force-import") == 0) {
             if ((v = option_arg(argc, argv, &i, "a symbol name")))
                 o.forced[o.nforced++] = v;
+        } else if (strcmp(arg, "-D") == 0 || strcmp(arg, "--define") == 0) {
+            if ((v = option_arg(argc, argv, &i, "SYM=VALUE")))
+                o.defines[o.ndefines++] = v;
+        } else if (strcmp(arg, "-S") == 0 || strcmp(arg, "--start-addr") == 0) {
+            int32_t a;
+            if (!(v = option_arg(argc, argv, &i, "an address"))) {
+                /* reported */
+            } else if (o.has_start) {
+                diag_error(NULL, "the start address is given twice");
+            } else if (!parse_number(v, &a) || (uint32_t)a > 0xFFFF) {
+                diag_error(NULL, "invalid start address '%s' (use $0000 to $FFFF)", v);
+            } else {
+                o.has_start = true;
+                o.start = (uint32_t)a;
+            }
         } else if (arg[0] == '-' && arg[1] != '\0') {
             diag_error(NULL, "unknown option '%s'", arg);
         } else {

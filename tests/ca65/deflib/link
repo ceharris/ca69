@@ -1,0 +1,5 @@
+# As in ld65, a symbol defined with --define counts as exported in the
+# search, even given after the library: the member that exports it isn't
+# linked.
+library t.lib needed
+link main.o t.lib --define need=$4444
