@@ -149,7 +149,8 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   string buffer (`strbuf`), string interning (`strpool`), source positions and
   file table (`srcpos`), diagnostics (`diag`), file reading (`fileio`),
   the 6809/6309 opcode table (`opcodes`), expression trees and their
-  evaluation (`expr`), object files (`objfile`), libraries (`libfile`).
+  evaluation (`expr`), object files (`objfile`; `objprint`, what `od69`
+  prints), libraries (`libfile`).
 - `src/ca69/` — the assembler. Everything but `main.c` is in the `ca69asm`
   library so unit tests can link it: `scanner` (tokens, and the options for how text is read), `input` (the
   stack of files and macro expansions being read, and finding included
@@ -163,7 +164,8 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   run as tokens become current),
   `structs` (`.struct`, `.union`, `.enum` and `.tag`), `objout`
   (the object file for an assembled source), `listing` (the lines read,
-  and the listing written from them with `-l`).
+  and the listing written from them with `-l`), `dbginfo` (the lines,
+  spans and symbol uses recorded for `-g`'s debug information).
   `ca69 --dump-tokens file` prints the token stream and
   `ca69 --dump-code file` the segment, address (outside `.org`, the offset
   in the segment) and bytes of each statement
