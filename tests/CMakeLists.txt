@@ -615,6 +615,106 @@ add_test(NAME ld69_unused_export_error
 set_tests_properties(ld69_unused_export_error PROPERTIES
     FIXTURES_REQUIRED unused_export
     PASS_REGULAR_EXPRESSION "^unused-export.s:5:1: error: division by zero\r?\n$")
+# Libraries (tests/link/lib/README.md): the fixture assembles the modules
+# and makes the libraries; each test links its own output file.
+set(LIB_TEST_DIR ${LINK_TEST_DIR}/lib)
+foreach(f main.s puts.s putc.s getc.s crlf.s late.s lib.cfg)
+    configure_file(link/lib/${f} ${LIB_TEST_DIR}/${f} COPYONLY)
+endforeach()
+file(MAKE_DIRECTORY ${LIB_TEST_DIR}/libdir ${LIB_TEST_DIR}/objdir)
+add_test(NAME ld69_lib_setup
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+            ${CMAKE_COMMAND} -E rm -f a.lib b.lib extra.lib libdir/alib
+            THEN $<TARGET_FILE:ca69> main.s
+            THEN $<TARGET_FILE:ca69> puts.s
+            THEN $<TARGET_FILE:ca69> putc.s
+            THEN $<TARGET_FILE:ca69> getc.s
+            THEN $<TARGET_FILE:ca69> crlf.s
+            THEN $<TARGET_FILE:ca69> late.s
+            THEN $<TARGET_FILE:ar69> r a.lib getc.o putc.o crlf.o puts.o
+            THEN $<TARGET_FILE:ar69> r b.lib puts.o putc.o getc.o
+            THEN $<TARGET_FILE:ar69> r extra.lib getc.o
+            THEN ${CMAKE_COMMAND} -E copy a.lib libdir/alib
+            THEN ${CMAKE_COMMAND} -E copy main.o objdir/main.o
+    WORKING_DIRECTORY ${LIB_TEST_DIR})
+set_tests_properties(ld69_lib_setup PROPERTIES FIXTURES_SETUP ld69_lib)
+# ld69_lib_test(<name> <expected-image> <ld69 args...>): link to
+# <name>.bin and compare it with tests/link/lib/<expected-image>.
+function(ld69_lib_test name expected)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                ${CMAKE_COMMAND} -E rm -f ${name}.bin
+                THEN $<TARGET_FILE:ld69> --config lib.cfg -o ${name}.bin ${ARGN}
+                THEN ${CMAKE_COMMAND} -E compare_files ${name}.bin
+                     ${CMAKE_CURRENT_SOURCE_DIR}/link/lib/${expected}
+        WORKING_DIRECTORY ${LIB_TEST_DIR})
+    set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED ld69_lib)
+endfunction()
+# Members pulled in by the program and by other members, in library
+# order; a library that adds nothing.
+ld69_lib_test(ld69_lib_order order-a.bin main.o a.lib extra.lib)
+ld69_lib_test(ld69_lib_order_other order-b.bin main.o b.lib)
+# -u pulls in a member nothing imports.
+ld69_lib_test(ld69_lib_force_import forced.bin -u crlf main.o a.lib)
+ld69_lib_test(ld69_lib_force_import_long forced.bin --force-import crlf:absolute main.o a.lib)
+# Search paths: -L, --obj-path, --lib for a name without .lib, and the
+# environment's directories.
+# (cmake takes -L as its own option, as it does -C, so -L is tested by
+# running ld69 directly, and the image compared by a second test.)
+add_test(NAME ld69_lib_paths
+    COMMAND ld69 --config lib.cfg -o paths.bin -L libdir --obj-path objdir main.o --lib alib
+    WORKING_DIRECTORY ${LIB_TEST_DIR})
+set_tests_properties(ld69_lib_paths PROPERTIES FIXTURES_REQUIRED ld69_lib
+    FIXTURES_SETUP ld69_lib_paths)
+add_test(NAME ld69_lib_paths_image
+    COMMAND ${CMAKE_COMMAND} -E compare_files paths.bin
+            ${CMAKE_CURRENT_SOURCE_DIR}/link/lib/order-a.bin
+    WORKING_DIRECTORY ${LIB_TEST_DIR})
+set_tests_properties(ld69_lib_paths_image PROPERTIES FIXTURES_REQUIRED ld69_lib_paths)
+ld69_lib_test(ld69_lib_long_paths order-a.bin --lib-path libdir --obj main.o --lib alib)
+add_test(NAME ld69_lib_env_paths
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+            ${CMAKE_COMMAND} -E rm -f env.bin
+            THEN ${CMAKE_COMMAND} -E env LD69_LIB=libdir LD69_OBJ=objdir
+                 $<TARGET_FILE:ld69> --config lib.cfg -o env.bin main.o --lib alib
+            THEN ${CMAKE_COMMAND} -E compare_files env.bin
+                 ${CMAKE_CURRENT_SOURCE_DIR}/link/lib/order-a.bin
+    WORKING_DIRECTORY ${LIB_TEST_DIR})
+set_tests_properties(ld69_lib_env_paths PROPERTIES FIXTURES_REQUIRED ld69_lib)
+# The map names members lib(member).
+add_test(NAME ld69_lib_map
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/link/lib/lib.map
+            ${CMAKE_COMMAND} -E rm -f map.bin lib.map
+            THEN $<TARGET_FILE:ld69> --config lib.cfg -o map.bin -m lib.map main.o a.lib extra.lib
+            THEN ${CMAKE_COMMAND} -E cat lib.map
+    WORKING_DIRECTORY ${LIB_TEST_DIR})
+set_tests_properties(ld69_lib_map PROPERTIES FIXTURES_REQUIRED ld69_lib)
+# ld69_lib_message_test(<name> <regex> <ld69 args...>)
+function(ld69_lib_message_test name regex)
+    add_test(NAME ${name} COMMAND ld69 --config lib.cfg -o ${name}.bin ${ARGN}
+        WORKING_DIRECTORY ${LIB_TEST_DIR})
+    set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED ld69_lib
+        PASS_REGULAR_EXPRESSION "${regex}")
+endfunction()
+# A library isn't searched for what comes after it.
+ld69_lib_message_test(ld69_lib_before_object
+    "main.s:3:17: error: 'puts' is imported, but nothing exports it" a.lib main.o)
+ld69_lib_message_test(ld69_lib_later_object
+    "late.s:2:17: error: 'getc' is imported, but nothing exports it" main.o a.lib late.o)
+ld69_lib_message_test(ld69_lib_force_unresolved
+    "ld69: error: 'nothere' is imported with -u, but nothing exports it" -u nothere main.o a.lib)
+ld69_lib_message_test(ld69_lib_force_direct
+    "ld69: warning: 'putc' is imported with -u as direct, but a.lib\\(putc.o\\) defines it as absolute"
+    -u putc:direct main.o a.lib)
+ld69_lib_message_test(ld69_lib_force_size
+    "ld69: error: address size 'zp' is unknown \\(use absolute or direct\\)" -u puts:zp main.o)
+ld69_lib_message_test(ld69_lib_not_found
+    "ld69: error: input file 'none.lib' not found" main.o none.lib)
+
 # The SB 6809 Mk2 ROM, ported from lwasm syntax (tests/link/mk2/README.md):
 # five modules linked into a 32K EEPROM image, identical to lwlink's.
 set(MK2_TEST_DIR ${LINK_TEST_DIR}/mk2)

@@ -2688,6 +2688,45 @@ ar65 does unless said:
   (`strpool`'s id 0), so the example in `docs/LIBRARY.md` is 396 bytes,
   not the 392 the plan's draft said.
 
+**Libraries in ld69 as built (milestone 8, task 2).** About 350 lines
+of non-test source (estimate 350), in `link.c` (the search, forced
+imports) and `main.c` (options and search paths). Details settled
+while building it:
+
+- The linker records, for each name, whether what is linked so far
+  imports or exports it; a name imported and not exported is what a
+  member must export to be linked. The search uses the library's
+  index; a member is decoded when it is chosen, and its imports count
+  from then on, in the same pass. A member that isn't a valid object
+  is an error then (`t.lib(bad.o): not a valid object file: ...`), and
+  only then: one never needed is never decoded.
+- An error in one input still doesn't stop the others being read, so
+  each is reported; a library after an error is searched with what was
+  read, and nothing is linked.
+- Extensions, as ld65 reads them: `.lib` and `.a` are libraries, `.o`
+  and `.obj` objects, each in lower or upper case. A name with no such
+  extension is used as given, unless `--lib` or `--obj` says what it is
+  (`--lib alib`).
+- A directory is joined to a name with `/` on every platform (as
+  ld65), which Windows accepts. `LD69_LIB` and `LD69_OBJ` each name
+  one directory, as ld65's variables do. "input file 'x.lib' not
+  found" when no directory has it.
+- `-u` and `--force-import` take `SYM`, `SYM:absolute` (`abs`) or
+  `SYM:direct`; another size is "address size 'zp' is unknown (use
+  absolute or direct)". Unresolved, "'x' is imported with -u, but
+  nothing exports it" (the plan had "unresolved import 'x' (forced
+  with -u)"; this is the message for an object's import, with "with
+  -u"); a direct forced import of an absolute symbol warns, as an
+  object's does. A forced import marks its symbol as referenced (the
+  map's R), but the map's imports list doesn't show it.
+- Options that take a value take it as the next argument (`-L dir`),
+  as ld69's others do; ld65 also takes `-Ldir`.
+- Tests: `tests/link/lib/` (its README), with expected images from
+  lwasm at fixed addresses, and unit tests in `test_link.c` (a member
+  pulled in on a second pass, one later in the same pass, a damaged
+  member). cmake takes `-L` as its own option, as it does `-C`, so the
+  test of `-L` runs `ld69` directly.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -2840,7 +2879,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 8, task 1 merged: #58). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 8, task 1 merged: #58; task 2 in review). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3098,14 +3137,15 @@ Python). `docs/TR69.md` is `tr69`'s user's guide.
 | Task | Work | Status |
 |---|---|---|
 | 1 | The library format and `ar69`: `docs/LIBRARY.md`, `src/common/libfile`, `src/ar69/` (`r`, `d`, `t`, `x`, `v`), `od69` on libraries. | merged (#58) |
-| 2 | Libraries in `ld69`: by magic, ld65's search and member order, `lib(member)` names, `--lib`, `--obj`, `-L`/`--lib-path`, `--obj-path`, `LD69_LIB`/`LD69_OBJ`, `-u`/`--force-import`. | not started |
+| 2 | Libraries in `ld69`: by magic, ld65's search and member order, `lib(member)` names, `--lib`, `--obj`, `-L`/`--lib-path`, `--obj-path`, `LD69_LIB`/`LD69_OBJ`, `-u`/`--force-import`. | in review |
 | 3 | `.forceimport`; tests of several modules compared with ld65; the Mk2 ROM linked from `mk2.lib`. Milestone 8 done. | not started |
 
 Estimates are about 550, 350 and 80 lines of non-test source (and
 task 3's part of `tools/ca65ref.py`). Task 1 came to about 840 (its
-notes are under "Libraries as built (milestone 8, task 1)").
+notes are under "Libraries as built (milestone 8, task 1)"), task 2 to
+about 350 ("Libraries in ld69 as built (milestone 8, task 2)").
 
-**Next: milestone 8, task 2** (libraries in `ld69`).
+**Next: review of task 2's PR**, then milestone 8, task 3.
 
 ## Open questions
 

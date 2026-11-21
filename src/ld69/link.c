@@ -8,6 +8,12 @@
 #include "common/mem.h"
 #include "common/strbuf.h"
 
+/* How a name has been used so far (Linker.name_use). */
+enum {
+    LINK_IMPORTED = 1,
+    LINK_EXPORTED = 2
+};
+
 void link_init(Linker *l, const Config *cfg)
 {
     memset(l, 0, sizeof *l);
@@ -40,11 +46,49 @@ void link_free(Linker *l)
     strpool_free(&l->names);
     free(l->syms);
     free(l->sym_of);
+    free(l->name_use);
+    free(l->forced);
     memset(l, 0, sizeof *l);
+}
+
+/* Record that `name` is imported or exported (`use`). */
+static void note_name(Linker *l, const char *name, uint8_t use)
+{
+    StrId id = strpool_intern(&l->names, name);
+    if (id >= l->name_use_cap) {
+        size_t old = l->name_use_cap;
+        l->name_use = xgrow(l->name_use, &l->name_use_cap, (size_t)id + 1, 1);
+        memset(l->name_use + old, 0, l->name_use_cap - old);
+    }
+    l->name_use[id] |= use;
+}
+
+/* Record an object's imports and exports, for library searches. */
+static void note_names(Linker *l, const ObjFile *obj)
+{
+    for (size_t i = 0; i < obj->nimports; i++)
+        note_name(l, strpool_str(&obj->pool, obj->imports[i].name), LINK_IMPORTED);
+    for (size_t i = 0; i < obj->nexports; i++)
+        note_name(l, strpool_str(&obj->pool, obj->exports[i].name), LINK_EXPORTED);
+}
+
+/* Whether `name` is imported, and not exported, by what is linked so far. */
+static bool unresolved(Linker *l, const char *name)
+{
+    StrId id = strpool_intern(&l->names, name);
+    return id < l->name_use_cap && l->name_use[id] == LINK_IMPORTED;
+}
+
+void link_force_import(Linker *l, const char *name, ObjAddrSize addrsize)
+{
+    l->forced = xgrow(l->forced, &l->forced_cap, l->nforced + 1, sizeof *l->forced);
+    l->forced[l->nforced++] = (LinkForced){ strpool_intern(&l->names, name), addrsize };
+    note_name(l, name, LINK_IMPORTED);
 }
 
 void link_add_object(Linker *l, ObjFile *obj, const char *name)
 {
+    note_names(l, obj);
     l->objs = xgrow(l->objs, &l->objs_cap, l->nobjs + 1, sizeof *l->objs);
     LinkObject *o = &l->objs[l->nobjs++];
     memset(o, 0, sizeof *o);
@@ -58,14 +102,67 @@ void link_add_object(Linker *l, ObjFile *obj, const char *name)
     o->import_sym = xcalloc(o->obj.nimports ? o->obj.nimports : 1, sizeof *o->import_sym);
 }
 
-bool link_read_object(Linker *l, const char *path)
+bool link_add_library(Linker *l, const LibFile *lib, const char *name)
 {
-    ObjFile obj;
-    obj_init(&obj);
-    bool ok = obj_read(&obj, path);
-    if (ok)
-        link_add_object(l, &obj, path);
-    obj_free(&obj);
+    size_t n = lib->nmembers;
+    ObjFile *objs = xmalloc((n ? n : 1) * sizeof *objs);
+    char **names = xcalloc(n ? n : 1, sizeof *names);
+    bool ok = true;
+    for (bool added = true; added && ok;) {
+        added = false;
+        for (size_t i = 0; i < n && ok; i++) {
+            const LibMember *m = &lib->members[i];
+            if (names[i])
+                continue;
+            size_t e = 0;
+            while (e < m->nexports && !unresolved(l, m->exports[e]))
+                e++;
+            if (e == m->nexports)
+                continue;
+            StrBuf member = STRBUF_INIT;
+            sb_printf(&member, "%s(%s)", name, m->name);
+            names[i] = sb_detach(&member);
+            obj_init(&objs[i]);
+            ok = obj_decode(&objs[i], names[i], m->data, m->size);
+            if (ok)
+                note_names(l, &objs[i]);
+            added = true;
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (!names[i])
+            continue;
+        if (ok)
+            link_add_object(l, &objs[i], names[i]);
+        obj_free(&objs[i]);
+        free(names[i]);
+    }
+    free(objs);
+    free(names);
+    return ok;
+}
+
+bool link_read_file(Linker *l, const char *path)
+{
+    StrBuf data = STRBUF_INIT;
+    bool ok = read_file(path, &data);
+    if (ok) {
+        const uint8_t *bytes = (const uint8_t *)sb_cstr(&data);
+        if (lib_is_library(bytes, data.len)) {
+            LibFile lib;
+            lib_init(&lib);
+            ok = lib_decode(&lib, path, bytes, data.len) && link_add_library(l, &lib, path);
+            lib_free(&lib);
+        } else {
+            ObjFile obj;
+            obj_init(&obj);
+            ok = obj_decode(&obj, path, bytes, data.len);
+            if (ok)
+                link_add_object(l, &obj, path);
+            obj_free(&obj);
+        }
+    }
+    sb_free(&data);
     return ok;
 }
 
@@ -546,6 +643,23 @@ static bool define_symbols(Linker *l)
                              name, definer(l, sym), addrsize_name(sym->addrsize));
                 diag_note(&sym->pos, "it is defined here");
             }
+        }
+    }
+    for (size_t i = 0; i < l->nforced; i++) {
+        const LinkForced *f = &l->forced[i];
+        const char *name = strpool_str(&l->names, f->name);
+        size_t s = symbol_of(l, f->name);
+        if (s == 0) {
+            diag_error(NULL, "'%s' is imported with -u, but nothing exports it", name);
+            ok = false;
+            continue;
+        }
+        l->syms[s - 1].referenced = true;
+        const LinkSymbol *sym = &l->syms[s - 1];
+        if (f->addrsize == OBJ_ADDR_DIRECT && sym->addrsize != OBJ_ADDR_DIRECT) {
+            diag_warning(NULL, "'%s' is imported with -u as direct, but %s defines it as %s",
+                         name, definer(l, sym), addrsize_name(sym->addrsize));
+            diag_note(&sym->pos, "it is defined here");
         }
     }
     return ok;
