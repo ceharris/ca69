@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include "common/diag.h"
+#include "common/fileio.h"
+#include "common/libfile.h"
 #include "common/objfile.h"
 #include "common/strbuf.h"
 #include "version.h"
@@ -14,7 +16,8 @@ static void usage(FILE *out)
     fputs("Usage: od69 [options] file...\n"
           "\n"
           "Prints the segments, fixups, imports, exports, assertions and labels of\n"
-          "each object file.\n"
+          "each object file. For a library, prints its members, with the names they\n"
+          "export, then each member as an object file.\n"
           "\n"
           "Options:\n"
           "  -h, --help       Show this help and exit\n"
@@ -22,20 +25,70 @@ static void usage(FILE *out)
           out);
 }
 
-/* Print one object file, after a "name:" line if there are several. */
-static void dump(const char *path, bool header)
+/* Print an object file; false after reporting an error. */
+static bool dump_object(StrBuf *out, const char *name, const uint8_t *data, size_t len)
 {
     ObjFile obj;
     obj_init(&obj);
-    if (obj_read(&obj, path)) {
+    bool ok = obj_decode(&obj, name, data, len);
+    if (ok)
+        obj_print(out, &obj);
+    obj_free(&obj);
+    return ok;
+}
+
+/*
+ * Print a library's index, then each member, after a "lib(member):" line;
+ * false after reporting an error.
+ */
+static bool dump_library(StrBuf *out, const char *path, const uint8_t *data, size_t len)
+{
+    LibFile lib;
+    lib_init(&lib);
+    bool ok = lib_decode(&lib, path, data, len);
+    if (ok) {
+        for (size_t i = 0; i < lib.nmembers; i++) {
+            const LibMember *m = &lib.members[i];
+            sb_printf(out, "member %s: %lu bytes, ", m->name, (unsigned long)m->size);
+            sb_append(out, m->nexports ? "exports" : "no exports");
+            for (size_t j = 0; j < m->nexports; j++)
+                sb_printf(out, " %s", m->exports[j]);
+            sb_appendc(out, '\n');
+        }
+        for (size_t i = 0; i < lib.nmembers; i++) {
+            const LibMember *m = &lib.members[i];
+            StrBuf name = STRBUF_INIT;
+            sb_printf(&name, "%s(%s)", path, m->name);
+            sb_printf(out, "\n%s:\n", sb_cstr(&name));
+            ok = dump_object(out, sb_cstr(&name), m->data, m->size);
+            sb_free(&name);
+            if (!ok)
+                break;
+        }
+    }
+    lib_free(&lib);
+    return ok;
+}
+
+/*
+ * Print one object file or library (told apart by their magic), after a
+ * "name:" line if there are several files.
+ */
+static void dump(const char *path, bool header)
+{
+    StrBuf data = STRBUF_INIT;
+    if (read_file(path, &data)) {
+        const uint8_t *bytes = (const uint8_t *)sb_cstr(&data);
         StrBuf out = STRBUF_INIT;
         if (header)
             sb_printf(&out, "%s:\n", path);
-        obj_print(&out, &obj);
-        fputs(sb_cstr(&out), stdout);
+        bool ok = lib_is_library(bytes, data.len) ? dump_library(&out, path, bytes, data.len)
+                                                  : dump_object(&out, path, bytes, data.len);
+        if (ok)
+            fputs(sb_cstr(&out), stdout);
         sb_free(&out);
     }
-    obj_free(&obj);
+    sb_free(&data);
 }
 
 int main(int argc, char **argv)

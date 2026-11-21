@@ -21,6 +21,7 @@ ca69_unit_test(test_diag)
 ca69_unit_test(test_fileio)
 ca69_unit_test(test_opcodes)
 ca69_unit_test(test_objfile)
+ca69_unit_test(test_libfile)
 ca69_unit_test(test_scanner LIBS ca69asm)
 ca69_unit_test(test_expr LIBS ca69asm)
 ca69_unit_test(test_symtab LIBS ca69asm)
@@ -230,6 +231,119 @@ ca69_output_test(od69_two_files od69-two.out
     $<TARGET_FILE:ca69> -o two-1.o object.s
     THEN $<TARGET_FILE:ca69> -o two-2.o basic.s
     THEN $<TARGET_FILE:od69> two-1.o two-2.o)
+
+# Libraries: ar69 makes and changes them, od69 prints them. The objects
+# are assembled once (the fixture ar69), in the build tree, and each test
+# makes its own library from them.
+set(AR69_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/ar69)
+foreach(f putc.s puts.s new/puts.s alt.s none.s)
+    configure_file(data/ar69/${f} ${AR69_TEST_DIR}/${f} COPYONLY)
+endforeach()
+# ar69_output_test(<name> <expected-file> <command> [args...] [THEN ...]),
+# as ca69_output_test, in AR69_TEST_DIR, with the expected file in
+# data/ar69.
+function(ar69_output_test name expected)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/ar69/${expected} ${ARGN}
+        WORKING_DIRECTORY ${AR69_TEST_DIR})
+    set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED ar69)
+endfunction()
+# The fixture also makes two libraries for the message tests: test.lib,
+# which they only read, and missing.lib, for d.
+add_test(NAME ar69_objects
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+            $<TARGET_FILE:ca69> putc.s
+            THEN $<TARGET_FILE:ca69> puts.s
+            THEN $<TARGET_FILE:ca69> -o new/puts.o new/puts.s
+            THEN $<TARGET_FILE:ca69> alt.s
+            THEN $<TARGET_FILE:ca69> none.s
+            THEN ${CMAKE_COMMAND} -E rm -f test.lib missing.lib
+            THEN $<TARGET_FILE:ar69> r test.lib putc.o puts.o
+            THEN $<TARGET_FILE:ar69> r missing.lib putc.o
+    WORKING_DIRECTORY ${AR69_TEST_DIR})
+set_tests_properties(ar69_objects PROPERTIES FIXTURES_SETUP ar69)
+# t lists the members in library order (the order of r).
+ar69_output_test(ar69_list ar69-list.out
+    ${CMAKE_COMMAND} -E rm -f list.lib
+    THEN $<TARGET_FILE:ar69> r list.lib puts.o putc.o none.o
+    THEN $<TARGET_FILE:ar69> t list.lib)
+# v (before the operation, or as its second letter) adds their sizes.
+ar69_output_test(ar69_list_verbose ar69-list-verbose.out
+    ${CMAKE_COMMAND} -E rm -f verbose.lib
+    THEN $<TARGET_FILE:ar69> r verbose.lib puts.o putc.o none.o
+    THEN $<TARGET_FILE:ar69> v t verbose.lib)
+ar69_output_test(ar69_list_tv ar69-list-verbose.out
+    ${CMAKE_COMMAND} -E rm -f tv.lib
+    THEN $<TARGET_FILE:ar69> r tv.lib puts.o putc.o none.o
+    THEN $<TARGET_FILE:ar69> tv tv.lib)
+# r says that it makes the library with v; with v v, it lists each
+# member's exports.
+ar69_output_test(ar69_add_verbose ar69-add-verbose.out
+    ${CMAKE_COMMAND} -E rm -f added.lib
+    THEN $<TARGET_FILE:ar69> v v r added.lib puts.o putc.o none.o)
+# od69 prints the index, then each member.
+ar69_output_test(od69_library od69-library.out
+    ${CMAKE_COMMAND} -E rm -f dump.lib
+    THEN $<TARGET_FILE:ar69> r dump.lib puts.o putc.o none.o
+    THEN $<TARGET_FILE:od69> dump.lib)
+# r replaces a member of the same name (the part of the file name after
+# its directories) in its place; the same name twice leaves the last.
+ar69_output_test(ar69_replace ar69-replace.out
+    ${CMAKE_COMMAND} -E rm -f replace.lib
+    THEN $<TARGET_FILE:ar69> r replace.lib puts.o putc.o
+    THEN $<TARGET_FILE:ar69> r replace.lib none.o new/puts.o
+    THEN $<TARGET_FILE:ar69> r replace.lib putc.o putc.o
+    THEN $<TARGET_FILE:od69> replace.lib)
+# d deletes members; x writes a member, byte for byte, to the file named.
+ar69_output_test(ar69_delete_extract ar69-delete.out
+    ${CMAKE_COMMAND} -E rm -f delete.lib
+    THEN $<TARGET_FILE:ar69> r delete.lib puts.o putc.o none.o
+    THEN $<TARGET_FILE:ar69> d delete.lib puts.o none.o
+    THEN $<TARGET_FILE:ar69> x delete.lib out/putc.o
+    THEN ${CMAKE_COMMAND} -E compare_files out/putc.o putc.o
+    THEN $<TARGET_FILE:ar69> t delete.lib)
+# The same inputs always make the same library (there are no times in it).
+ar69_output_test(ar69_reproducible ../empty.out
+    ${CMAKE_COMMAND} -E rm -f same-1.lib same-2.lib
+    THEN $<TARGET_FILE:ar69> r same-1.lib puts.o putc.o
+    THEN $<TARGET_FILE:ar69> r same-2.lib puts.o
+    THEN $<TARGET_FILE:ar69> r same-2.lib putc.o
+    THEN ${CMAKE_COMMAND} -E compare_files same-1.lib same-2.lib)
+file(MAKE_DIRECTORY ${AR69_TEST_DIR}/out)
+# ar69_message_test(<name> <regex> <command> [args...]): the command prints
+# a message matching the regex.
+function(ar69_message_test name regex)
+    add_test(NAME ${name} COMMAND ${ARGN} WORKING_DIRECTORY ${AR69_TEST_DIR})
+    set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED ar69
+        PASS_REGULAR_EXPRESSION "${regex}")
+endfunction()
+ar69_message_test(ar69_duplicate_export
+    "ar69: warning: export 'putc' of member 'putc.o' in library 'dup.lib' is duplicated in member 'alt.o'"
+    $<TARGET_FILE:ar69> r dup.lib putc.o alt.o)
+ar69_message_test(ar69_delete_missing
+    "ar69: warning: member 'getc.o' not found in library 'missing.lib'"
+    $<TARGET_FILE:ar69> d missing.lib getc.o)
+ar69_message_test(ar69_not_an_object
+    "ar69: error: putc.s: not a valid object file: it doesn't start with the ca69 object file header"
+    $<TARGET_FILE:ar69> r bad.lib putc.s)
+ar69_message_test(ar69_not_a_library
+    "ar69: error: putc.o: not a valid library: it doesn't start with the ca69 library header"
+    $<TARGET_FILE:ar69> t putc.o)
+ar69_message_test(ar69_no_library
+    "ar69: error: library 'nothing.lib' does not exist"
+    $<TARGET_FILE:ar69> t nothing.lib)
+ar69_message_test(ar69_extract_missing
+    "ar69: error: member 'getc.o' not found in library 'test.lib'"
+    $<TARGET_FILE:ar69> x test.lib getc.o)
+ar69_message_test(ar69_no_files "ar69: error: no object files to add"
+    $<TARGET_FILE:ar69> r test.lib)
+ar69_message_test(ar69_unknown_operation "ar69: error: unknown operation 'q'"
+    $<TARGET_FILE:ar69> q test.lib)
+add_test(NAME ar69_version COMMAND ar69 --version)
+set_tests_properties(ar69_version PROPERTIES
+    PASS_REGULAR_EXPRESSION "^ar69 ${PROJECT_VERSION}\r?\n$")
 
 # Listings (-l). The expected files are configured with the version that
 # the listing's first line shows, and the sources copied, so the listing

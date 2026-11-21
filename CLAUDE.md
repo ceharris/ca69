@@ -149,7 +149,7 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   string buffer (`strbuf`), string interning (`strpool`), source positions and
   file table (`srcpos`), diagnostics (`diag`), file reading (`fileio`),
   the 6809/6309 opcode table (`opcodes`), expression trees and their
-  evaluation (`expr`), object files (`objfile`).
+  evaluation (`expr`), object files (`objfile`), libraries (`libfile`).
 - `src/ca69/` — the assembler. Everything but `main.c` is in the `ca69asm`
   library so unit tests can link it: `scanner` (tokens, and the options for how text is read), `input` (the
   stack of files and macro expansions being read, and finding included
@@ -173,7 +173,10 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   configuration), `link` (placement, symbols, fixups, and output as raw
   binary, S-records or Intel HEX), `map` (the map file, `-m`, and the
   label file, `-Ln`).
-- `src/od69/` — the object file dumper (`od69 file.o...`).
+- `src/od69/` — the object file dumper (`od69 file.o...`; a library
+  is dumped as its index, then each member).
+- `src/ar69/` — the librarian (`ar69 r|d|t|x lib file...`, as ar65),
+  on the library model in `src/common/libfile`.
 - `src/tr69/` — the translator of legacy sources (`tr69 --dialect as9
   -o out.s --ld-config out.cfg file...`). Everything but `main.c` is in
   the `tr69lib` library, which `ca69` links too, for `--dialect`:
@@ -190,7 +193,9 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
 - `tests/data/` — input files and expected output for command-line tests.
   Tests that compare output use `ca69_output_test` (`tests/CMakeLists.txt`),
   which runs `tests/run_and_compare.cmake` on copies of the sources in the
-  build tree.
+  build tree. `tests/data/ar69/` has the modules and expected output of
+  the tests of `ar69` and of `od69` on libraries (`ar69_output_test`,
+  after the fixture `ar69_objects` assembles the modules).
 - `tests/data/listing/` — listing tests (`ca69_listing_test`): sources and
   expected listings, `.lst.in` files configured with the version that the
   listing's first line shows. To refresh one after a deliberate change,
@@ -252,6 +257,8 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   published (the repository is private), change it in place and keep
   version 1.0. After that, adding a section is a minor version and any
   other change to the format is a major version.
+- Likewise the library format: `docs/LIBRARY.md` and
+  `src/common/libfile.c`, changed together, under the same rules.
 
 ## Reference material
 

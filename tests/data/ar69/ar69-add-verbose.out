@@ -1,0 +1,6 @@
+ar69: Library 'added.lib' will be created.
+Member 'puts.o' (1 export):
+  puts
+Member 'putc.o' (1 export):
+  putc
+Member 'none.o' (0 exports):

@@ -1,9 +1,9 @@
 # ca69 library format
 
-Version 1.0 (a draft, from the milestone 8 plan; `src/common/libfile.c`
-will implement it in milestone 8, task 1). Written by `ar69`, read by
-`ar69`, `ld69` and `od69`. The design decisions behind it are in
+Version 1.0. Written by `ar69`, read by `ar69`, `od69` and (from
+milestone 8, task 2) `ld69`. The design decisions behind it are in
 `PLAN.md` ("Libraries (milestone 8)"); this file is the specification.
+`src/common/libfile.c` implements it.
 
 A library holds object files (its *members*), each whole, byte for byte
 as `ca69` wrote it, with an index of each member's name and exports. The
@@ -93,6 +93,9 @@ decodes the members it links, `od69` all of them.
 ## Example
 
 A library of one member, `l1.o` (an object of 300 bytes that exports
-`used`): the header (12 bytes), a directory of three entries (36), the
-strings `l1.o` and `used` (4 + 8 + 8 = 20), the members (4 + 4 + 4 + 4 +
-4 + 4 = 24) and the contents (300), 392 bytes in all.
+`used`), as `ar69` writes it: the header (12 bytes), a directory of
+three entries (36), the strings (24: the count, then the empty string,
+`l1.o` and `used`, numbered 0 to 2; `ar69`'s string table, like
+`ca69`'s, always starts with the empty string), the members (24: the
+count, then `l1.o`'s name 1, offset 0, size 300, one export, and its
+name 2) and the contents (300), 396 bytes in all.

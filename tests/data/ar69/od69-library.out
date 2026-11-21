@@ -1,0 +1,19 @@
+member puts.o: 254 bytes, exports puts
+member putc.o: 201 bytes, exports putc
+member none.o: 155 bytes, no exports
+
+dump.lib(puts.o):
+segment CODE: absolute, align 1, 10 bytes
+  0000: a6 80 27 05 bd 00 00 20 f7 39
+  fixup 0005 WORD = putc  at puts.s:6:13
+import putc: absolute  at puts.s:2:17
+export puts: absolute label = [CODE]  at puts.s:4:1
+
+dump.lib(putc.o):
+segment CODE: absolute, align 1, 4 bytes
+  0000: b7 e0 00 39
+export putc: absolute label = [CODE]  at putc.s:3:1
+
+dump.lib(none.o):
+segment CODE: absolute, align 1, 3 bytes
+  0000: 01 02 03

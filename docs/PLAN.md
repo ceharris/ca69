@@ -2650,6 +2650,44 @@ written to the object whether or not anything refers to it.
 Task 2 needs task 1; task 3's acceptance needs both, though
 `.forceimport` alone depends on nothing.
 
+**Libraries as built (milestone 8, task 1).** About 840 lines of
+non-test source (estimate 550): `libfile.c` about 470, of which some
+90 repeat `objfile.c`'s decoding helpers (reporting the first problem,
+reading little-endian fields and counts), `ar69` about 225, and
+`od69`'s part about 65. Details settled while building it, each as
+ar65 does unless said:
+
+- `v` as a separate argument counts before the operation only; as the
+  operation's second letter (`tv`, `rv`), it counts for every
+  operation, where ar65 counts it only for `t`. Other letters after
+  the first are ignored, as in ar65 (`ar69 rs` is `r`).
+- `t` takes the library and at most one more argument, which it
+  ignores; more is "too many arguments".
+- `d` takes members' names as written (`d x.lib puts.o`); `r` and `x`
+  take file names, and use the part after the last `/` or `\`.
+- Every write (`r`, `d`) warns once for each pair of members that
+  export the same name, naming the earlier one first: "export 'putc'
+  of member 'putc.o' in library 'dup.lib' is duplicated in member
+  'alt.o'". The library is written all the same.
+- `v` with `r` on a library that doesn't exist prints "ar69: Library
+  'x.lib' will be created."; `v v` with `r` or `d` prints each member's
+  exports as the library is written: "Member 'puts.o' (1 export):",
+  then "  puts" (ar65: "Module ... (1 exports)").
+- `x` stops at the first member it can't find or file it can't write
+  (files written before then stay), as ar65 does.
+- The other messages, in ca69's form: "library 'x.lib' does not
+  exist", "member 'getc.o' not found in library 'x.lib'" (an error for
+  `x`, a warning for `d`), "cannot make a member name from 'dir/'", "no
+  library name given", "no object files to add" (to extract; "no
+  members to delete"), "unknown operation 'q'", and a decoder's "not a
+  valid object file" or "not a valid library" with what is wrong.
+- `od69 x.lib` prints a line per member, `member puts.o: 254 bytes,
+  exports puts` (`no exports` for none), then each member after a
+  blank line and `x.lib(puts.o):`, as an object is printed.
+- As in object files, the string table starts with the empty string
+  (`strpool`'s id 0), so the example in `docs/LIBRARY.md` is 396 bytes,
+  not the 392 the plan's draft said.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -2802,7 +2840,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 8 planned, in review). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 8 planned: #57 merged; task 1 in review, #58). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3052,21 +3090,22 @@ built, about 1,450 (task 1 took in most of task 2's operand reading),
 65, 160 and 115, plus `tools/tr69check.py` (about 400 lines of
 Python). `docs/TR69.md` is `tr69`'s user's guide.
 
-**Milestone 8 — planning.** Libraries: `ar69`, the library format
+**Milestone 8 — in progress.** Libraries: `ar69`, the library format
 (`docs/LIBRARY.md`), libraries in `ld69`, `.forceimport`. Planned in
 #57 as these tasks (decisions under "Libraries (milestone
 8)", which has each task's scope):
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | The library format and `ar69`: `docs/LIBRARY.md`, `src/common/libfile`, `src/ar69/` (`r`, `d`, `t`, `x`, `v`), `od69` on libraries. | not started |
+| 1 | The library format and `ar69`: `docs/LIBRARY.md`, `src/common/libfile`, `src/ar69/` (`r`, `d`, `t`, `x`, `v`), `od69` on libraries. | in review |
 | 2 | Libraries in `ld69`: by magic, ld65's search and member order, `lib(member)` names, `--lib`, `--obj`, `-L`/`--lib-path`, `--obj-path`, `LD69_LIB`/`LD69_OBJ`, `-u`/`--force-import`. | not started |
 | 3 | `.forceimport`; tests of several modules compared with ld65; the Mk2 ROM linked from `mk2.lib`. Milestone 8 done. | not started |
 
 Estimates are about 550, 350 and 80 lines of non-test source (and
-task 3's part of `tools/ca65ref.py`).
+task 3's part of `tools/ca65ref.py`). Task 1 came to about 840 (its
+notes are under "Libraries as built (milestone 8, task 1)").
 
-**Next: review of #57**, then milestone 8, task 1.
+**Next: review of #58 (task 1)**, then milestone 8, task 2.
 
 ## Open questions
 
