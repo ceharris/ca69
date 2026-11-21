@@ -2769,8 +2769,8 @@ Planned 2026-11-21, from the outline under "Milestones 5, 6, 8 and 9"
 ("An entry point", "Debug information") and milestone 4's deferred
 list. Checked with ld65 and ca65 2.19, by probes and their source (cc65
 Git 16258d812: `src/ld65/config.c`, `cfgexpr.c`, `main.c`,
-`mapfile.c`, `exports.c`, `dbgsyms.c`, `dbgfile.c`). Questions for the
-user are marked **(question)** and listed under "Open questions".
+`mapfile.c`, `exports.c`, `dbgsyms.c`, `dbgfile.c`). The four questions the plan raised were settled by the
+user in review of #61 (each marked "decided" below).
 
 **What ld65 does** (checked):
 
@@ -2857,15 +2857,15 @@ user are marked **(question)** and listed under "Open questions".
 - `run`, `align_load`, `offset` and segment `fillval` as ld65's. The
   map's segment list shows run addresses, as ld65's; `-vm` also lists
   `__NAME_LOAD__` and `__NAME_RUN__`, which differ now.
-- **An entry point (question).** ld65 has none for S-records or Intel
-  HEX, so ld69's is its own. Proposed: `-e SYM` / `--entry SYM`
-  (lwlink's option), where `SYM` is a symbol (an export, a
+- **An entry point (decided in review of #61).** ld65 has none for
+  S-records or Intel HEX, so ld69's is its own: `-e SYM` / `--entry
+  SYM` (lwlink's option), where `SYM` is a symbol (an export, a
   configuration symbol, `-D`'s) or a number, written as the outline
   decided: the `S9` record's address, and an Intel HEX type 05 record
-  before the end record. Without it, output is as now. The other way
-  would be the outline's: `-S` sets both `%S` and the entry point; but
-  a ROM's entry is its reset routine, not the area's start, so the two
-  are different addresses in the configurations ld69 is for.
+  before the end record. Without it, output is as now. `-S` keeps
+  ld65's meaning (`%S` only), not the outline's (both): a ROM's entry
+  is its reset routine, not the area's start, so the two are different
+  addresses in the configurations ld69 is for.
 - **Label-file formats.** `--label-format vice` (with `-Ln`) writes
   VICE's `al 008000 .start` lines for the same symbols, in the same
   order, as the generic file (`--label-format generic`, the default),
@@ -2884,29 +2884,30 @@ user are marked **(question)** and listed under "Open questions".
   modules and segments only. (ca65 writes line records without `-g`;
   they say only which lines were read, and ca69 has kept objects
   unchanged without `-g` since milestone 4.)
-- **Modification times (question).** The debug file records each
-  source file's modification time, which ca65 reads with `stat`, a
-  POSIX call (MSVC has `_stat`). Proposed: write 0, as libraries leave
-  times out (decided in review of #57): standard C can't read them,
-  and an object then depends only on its sources. The size is
-  recorded, since standard C can find it. The other way is a small
-  `stat`/`_stat` wrapper in `fileio`, which makes `-g` objects differ
-  each time a file is touched.
-- **Address sizes in the debug file (question).** ld65 writes
-  `zeropage`, `absolute`, `far` or `long`; cc65's own reader
-  (`src/dbginfo/dbginfo.c`) skips the value, so it would read `direct`
-  too, but a reader written from ld65's files may not. Proposed: ld69
-  writes a direct symbol or segment as `zeropage`, the format's word;
-  the 6809 names are for sources, not for this file.
-- **`.dbg` (question).** ca65's `.dbg file`, `.dbg line`, `.dbg func`
-  and `.dbg sym` let a compiler put its own source's lines and C
-  symbols in the debug file. Proposed: left out, unless a compiler for
-  ca69 appears; `ca69 --dialect` already gives the original source's
-  lines (its line map), which `-g` records directly.
+- **Modification times (decided in review of #61).** The debug file
+  records each source file's modification time, which ca65 reads with
+  `stat`, a POSIX call (MSVC has `_stat`). ld69 writes 0
+  (`mtime=0x00000000`), as libraries leave times out (decided in
+  review of #57): standard C can't read them, and an object then
+  depends only on its sources. The size is recorded, since standard C
+  can find it. (Not chosen: a `stat`/`_stat` wrapper in `fileio`,
+  which would make `-g` objects differ each time a file is touched.)
+- **Address sizes in the debug file (decided in review of #61).** ld65
+  writes `zeropage`, `absolute`, `far` or `long`. ld69 writes
+  `direct` or `absolute`, the 6809 names, as everywhere else. cc65's
+  own reader (`src/dbginfo/dbginfo.c`) skips the value, so it reads
+  ld69's files; a reader written from ld65's files may expect
+  `zeropage` (the plan proposed it, for that reason).
+- **`.dbg` (decided in review of #61).** ca65's `.dbg file`, `.dbg
+  line`, `.dbg func` and `.dbg sym` let a compiler put its own source's
+  lines and C symbols in the debug file. Left out, unless a compiler
+  for ca69 appears; `ca69 --dialect` already gives the original
+  source's lines (its line map), which `-g` records directly. So the
+  debug file has no `csym` records.
 - `od69` prints the new sections.
-- The `type` records (cc65's type strings for data spans) and `csym`
-  records are settled in the task: written as ld65 writes them if a
-  reader needs them, else left out (`info` gives 0).
+- The `type` records (cc65's type strings for data spans) are settled
+  in the task: written as ld65 writes them if a reader needs them,
+  else left out (`info` gives 0).
 
 **Tests.**
 
@@ -2939,7 +2940,7 @@ user are marked **(question)** and listed under "Open questions".
 2. **Load and run addresses.** `run`, `align_load`, `offset`, segment
    `fillval`; the map at run addresses. About 250.
 3. **Entry point and VICE labels.** `-e`/`--entry` in `S9` and Intel
-   HEX type 05 (as the question is settled), `--label-format vice`.
+   HEX type 05, `--label-format vice`.
    About 120.
 4. **Debug information in objects.** `ca69 -g`'s new sections (file
    sizes, lines and spans, scopes, symbols), `docs/OBJECT.md`, `od69`.
@@ -3390,18 +3391,10 @@ source.
 
 ## Open questions
 
-From milestone 9's plan (each under "Linker features and debug
-information (milestone 9)", with what is proposed):
-
-- An entry point: `-e SYM` / `--entry SYM`, separate from `-S` (which
-  in ld65 sets only `%S`), or the outline's `-S` for both?
-- Modification times in the debug file: 0, or read with a
-  `stat`/`_stat` wrapper?
-- Direct address sizes in the debug file: `zeropage`, the word ld65
-  writes, or `direct`?
-- `.dbg`: left out unless a compiler for ca69 appears?
-
-Settled before: modification times in libraries in review of #57
+None at present. Settled before: milestone 9's four (the entry
+point, modification times and address sizes in the debug file, `.dbg`)
+in review of #61, under "Linker features and debug information
+(milestone 9)"; modification times in libraries in review of #57
 (left out; see "Libraries (milestone 8)"). Parentheses in the `as9` dialect were settled when
 milestone 7 was designed: see "Translating legacy sources (milestone
 7)". The label-file formats and `--bin-include-dir` were settled in
