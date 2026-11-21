@@ -3051,7 +3051,7 @@ Python). `docs/TR69.md` is `tr69`'s user's guide.
 
 **Milestone 8 — planning.** Libraries: `ar69`, the library format
 (`docs/LIBRARY.md`), libraries in `ld69`, `.forceimport`. Planned in
-the planning PR as these tasks (decisions under "Libraries (milestone
+#57 as these tasks (decisions under "Libraries (milestone
 8)", which has each task's scope):
 
 | Task | Work | Status |
@@ -3063,7 +3063,7 @@ the planning PR as these tasks (decisions under "Libraries (milestone
 Estimates are about 550, 350 and 80 lines of non-test source (and
 task 3's part of `tools/ca65ref.py`).
 
-**Next: the planning PR's review**, then milestone 8, task 1.
+**Next: review of #57**, then milestone 8, task 1.
 
 ## Open questions
 
