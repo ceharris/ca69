@@ -2840,7 +2840,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 8 planned: #57 merged; task 1 in review, #58). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 8, task 1 merged: #58). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3097,7 +3097,7 @@ Python). `docs/TR69.md` is `tr69`'s user's guide.
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | The library format and `ar69`: `docs/LIBRARY.md`, `src/common/libfile`, `src/ar69/` (`r`, `d`, `t`, `x`, `v`), `od69` on libraries. | in review |
+| 1 | The library format and `ar69`: `docs/LIBRARY.md`, `src/common/libfile`, `src/ar69/` (`r`, `d`, `t`, `x`, `v`), `od69` on libraries. | merged (#58) |
 | 2 | Libraries in `ld69`: by magic, ld65's search and member order, `lib(member)` names, `--lib`, `--obj`, `-L`/`--lib-path`, `--obj-path`, `LD69_LIB`/`LD69_OBJ`, `-u`/`--force-import`. | not started |
 | 3 | `.forceimport`; tests of several modules compared with ld65; the Mk2 ROM linked from `mk2.lib`. Milestone 8 done. | not started |
 
@@ -3105,7 +3105,7 @@ Estimates are about 550, 350 and 80 lines of non-test source (and
 task 3's part of `tools/ca65ref.py`). Task 1 came to about 840 (its
 notes are under "Libraries as built (milestone 8, task 1)").
 
-**Next: review of #58 (task 1)**, then milestone 8, task 2.
+**Next: milestone 8, task 2** (libraries in `ld69`).
 
 ## Open questions
 
