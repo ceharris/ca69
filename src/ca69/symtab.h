@@ -112,6 +112,8 @@ typedef struct Symbol {
                           import's is never NONE after symtab_end_input);
                           for SYM_SEGMENT, the segment's */
     SrcPos size_pos;   /* where `size` was first declared */
+    bool forced;    /* a SYM_IMPORT by .forceimport: written to the object
+                       even if nothing refers to it */
     bool known;     /* value is set */
     int32_t value;
     uint32_t base;  /* a label in a relocatable segment: the segment's
@@ -338,13 +340,16 @@ Symbol *symtab_define_unnamed(SymTab *t, const SrcPos *pos);
 
 /*
  * Import `name` with the address size `size` (absolute or direct), at
- * `pos`. Importing a symbol twice is allowed; one that is defined in this
- * file or exported is reported as an error.
+ * `pos`; `forced` for .forceimport, whose import is written to the
+ * object even if nothing refers to it. Importing a symbol twice is
+ * allowed, but not once with .import and once with .forceimport (as in
+ * ca65); one that is defined in this file or exported is reported as
+ * an error.
  *
  * In this and the next two functions, declaring an address size other
  * than one declared before is an error.
  */
-void symtab_import(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos);
+void symtab_import(SymTab *t, StrId name, SymAddrSize size, bool forced, const SrcPos *pos);
 
 /*
  * Export `name`, with the address size `size` if not SYM_SIZE_NONE, at

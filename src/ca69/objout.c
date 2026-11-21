@@ -39,24 +39,31 @@ typedef struct Builder {
     size_t labels_cap;
 } Builder;
 
+/* Number the imported symbol `handle`, if it isn't numbered yet. */
+static void add_import(Builder *b, uint32_t handle)
+{
+    Asm *a = b->a;
+    if (b->import_of[handle] == 0) {
+        /* Imports are by name: the same name imported in two scopes is one. */
+        StrId name = symtab_get(&a->syms, handle)->name;
+        for (size_t i = 0; i < b->nimports && b->import_of[handle] == 0; i++) {
+            if (symtab_get(&a->syms, b->imports[i])->name == name)
+                b->import_of[handle] = (uint32_t)i + 1;
+        }
+    }
+    if (b->import_of[handle] == 0) {
+        b->imports = xgrow(b->imports, &b->imports_cap, b->nimports + 1, sizeof *b->imports);
+        b->imports[b->nimports++] = handle;
+        b->import_of[handle] = (uint32_t)b->nimports;
+    }
+}
+
 /* A leaf for a link-time base: an imported symbol or a segment's start. */
 static Expr *base_leaf(Builder *b, uint32_t handle, SrcPos pos)
 {
     Asm *a = b->a;
     if (symtab_get(&a->syms, handle)->kind == SYM_IMPORT) {
-        if (b->import_of[handle] == 0) {
-            /* Imports are by name: the same name imported in two scopes is one. */
-            StrId name = symtab_get(&a->syms, handle)->name;
-            for (size_t i = 0; i < b->nimports && b->import_of[handle] == 0; i++) {
-                if (symtab_get(&a->syms, b->imports[i])->name == name)
-                    b->import_of[handle] = (uint32_t)i + 1;
-            }
-        }
-        if (b->import_of[handle] == 0) {
-            b->imports = xgrow(b->imports, &b->imports_cap, b->nimports + 1, sizeof *b->imports);
-            b->imports[b->nimports++] = handle;
-            b->import_of[handle] = (uint32_t)b->nimports;
-        }
+        add_import(b, handle);
         return expr_symbol(pos, handle);
     }
     for (size_t i = 0; i < a->nsegs; i++) {
@@ -255,6 +262,13 @@ bool objout_build(Asm *a, ObjFile *obj)
         p->sym = (uint32_t)i;
         p->pos = as->pos;
         p->expr = convert(&b, as->expr);
+    }
+
+    /* Imports by .forceimport, whether used or not, after those used. */
+    for (uint32_t h = 1; h <= a->syms.count; h++) {
+        const Symbol *s = symtab_get(&a->syms, h);
+        if (s->kind == SYM_IMPORT && s->forced)
+            add_import(&b, h);
     }
 
     /* Segments with bytes or references, then imports, then the rest. */
