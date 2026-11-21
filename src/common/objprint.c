@@ -112,7 +112,7 @@ static void print_debug_info(StrBuf *out, const ObjFile *obj, Namer *n)
             expr_print(out, sym->expr, leaf_name, n);
         }
         print_lines(out, "def", sym->lines, sym->ndefs);
-        print_lines(out, "ref", sym->lines + sym->ndefs, sym->nrefs);
+        print_lines(out, "ref", sym->lines ? sym->lines + sym->ndefs : NULL, sym->nrefs);
         print_pos(out, &sym->pos);
         sb_appendc(out, '\n');
     }

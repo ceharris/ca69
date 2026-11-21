@@ -514,7 +514,7 @@ static void encode_symbols(Encoder *e, StrBuf *out)
         put_u32(out, sym->size);
         put_pos(e, out, &sym->pos);
         put_indices(out, sym->lines, sym->ndefs);
-        put_indices(out, sym->lines + sym->ndefs, sym->nrefs);
+        put_indices(out, sym->lines ? sym->lines + sym->ndefs : NULL, sym->nrefs);
         if (sym->kind == OBJ_SYM_IMPORT)
             put_u32(out, sym->import);
         else if (value)
