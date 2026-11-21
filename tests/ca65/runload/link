@@ -1,0 +1,2 @@
+# Two modules, each with pieces of DATA and BSS.
+link main.o more.o

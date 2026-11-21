@@ -1058,6 +1058,143 @@ static void test_config_symbol_errors(void)
     teardown();
 }
 
+/*
+ * A segment that loads in ROM and runs in RAM: its bytes are in ROM, its
+ * addresses in RAM, and it takes up its size in both.
+ */
+static void test_load_and_run(void)
+{
+    /* ROM comes first, but DATA's size depends on where it runs, so RAM is placed first. */
+    setup("MEMORY { ROM: start = $8000, size = $10, fillval = $FF;\n"
+          "         RAM: start = $401, size = $10, fillval = $55; }\n"
+          "SEGMENTS { CODE: load = ROM;\n"
+          "           DATA: load = ROM, run = RAM, align_load = 2, fillval = $EE, define = yes;\n"
+          "           INIT: load = RAM; TAIL: load = ROM; }");
+    ObjFile *a = object();
+    uint32_t code = segment(a, "CODE", 1, "c10000");
+    uint32_t data = segment(a, "DATA", 1, "d10000");
+    segment(a, "INIT", 1, "a1");
+    segment(a, "TAIL", 1, "e1");
+    ObjFile *b = object();
+    uint32_t bdata = segment(b, "DATA", 4, "d2");
+    fixup(a, code, 1, OBJ_FIX_WORD, seg_plus(data, 1), 1);
+    fixup(a, data, 1, OBJ_FIX_WORD, seg_plus(data, 0), 2);
+    export(b, "bdat", seg_plus(bdata, 0), 3);
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    /* At $401: a's 3 bytes, then b's aligned to 4 at $404 (none between). */
+    CHECK_INT_EQ(lk.segs[1].start, 0x401);
+    CHECK_INT_EQ(lk.segs[1].load, 0x8004);
+    CHECK_INT_EQ(lk.segs[1].size, 4);
+    CHECK_INT_EQ(value_of("__DATA_LOAD__"), 0x8004);
+    CHECK_INT_EQ(value_of("__DATA_RUN__"), 0x401);
+    CHECK_INT_EQ(value_of("__DATA_SIZE__"), 4);
+    CHECK_INT_EQ(value_of("bdat"), 0x404);
+    CHECK_INT_EQ(lk.segs[2].start, 0x405);
+    CHECK_INT_EQ(lk.segs[3].start, 0x8008);
+    CHECK_STR_EQ(image(0), "c10402ffd10401d2e1");
+    /* RAM is written too (to %O): DATA's space there has its fillval. */
+    CHECK_STR_EQ(image(1), "eeeeeeeea1");
+    teardown();
+
+    /*
+     * A segment's fillval, for its uninitialized bytes and the padding
+     * between its pieces, in its load area and in its run area.
+     */
+    setup("MEMORY { ROM: start = $8000, size = $10, fillval = $FF;\n"
+          "         RAM: start = $400, size = $10, fillval = $55; }\n"
+          "SEGMENTS { CODE: load = ROM;\n"
+          "           DATA: load = ROM, run = RAM, fillval = $EE; INIT: load = RAM; }");
+    a = object();
+    segment(a, "CODE", 1, "c1");
+    reserved(a, "DATA", 3, 1, "d1");
+    segment(a, "INIT", 1, "a1");
+    b = object();
+    segment(b, "DATA", 2, "d2");
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    CHECK_STR_EQ(image(0), "c1eed1eeeed2");
+    CHECK_STR_EQ(image(1), "eeeeeeeeeea1");
+    CHECK_INT_EQ(lk.segs[2].start, 0x405);
+    teardown();
+
+    /* offset, and start for the run address. */
+    setup("MEMORY { ROM: start = $8000, size = $10; RAM: start = $400, size = $10; }\n"
+          "SEGMENTS { CODE: load = ROM; VEC: load = ROM, offset = $C;\n"
+          "           DATA: load = ROM, run = RAM, start = $408; }");
+    a = object();
+    segment(a, "CODE", 1, "c1");
+    segment(a, "VEC", 1, "f1f2");
+    segment(a, "DATA", 1, "d1");
+    CHECK(do_link());
+    CHECK_INT_EQ(lk.segs[1].start, 0x800C);
+    CHECK_INT_EQ(lk.segs[2].start, 0x408);
+    CHECK_INT_EQ(lk.segs[2].load, 0x800E);
+    CHECK_STR_EQ(image(0), "c10000000000000000000000f1f2d1");
+    teardown();
+}
+
+static void test_load_and_run_errors(void)
+{
+    /* A segment that runs elsewhere takes up its size in both areas. */
+    setup("MEMORY { ROM: start = $8000, size = $10; RAM: start = $400, size = 2; }\n"
+          "SEGMENTS { DATA: load = ROM, run = RAM; }");
+    segment(object(), "DATA", 1, "d1d2d3");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "2:12: segment 'DATA' overflows memory area 'RAM' by 1 byte");
+    teardown();
+
+    setup("MEMORY { ROM: start = $8000, size = 2; RAM: start = $400, size = $10; }\n"
+          "SEGMENTS { CODE: load = ROM; DATA: load = ROM, run = RAM, align_load = 2; }");
+    ObjFile *a = object();
+    segment(a, "CODE", 1, "c1");
+    segment(a, "DATA", 1, "d1");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "2:30: segment 'DATA' overflows memory area 'ROM' by 1 byte");
+    teardown();
+
+    setup("MEMORY { ROM: start = $8000, size = $10; }\n"
+          "SEGMENTS { CODE: load = ROM; VEC: load = ROM, offset = 2; }");
+    a = object();
+    segment(a, "CODE", 1, "c1c2c3");
+    segment(a, "VEC", 1, "f1");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "2:30: segment 'VEC' is at offset $2, but the segments before it in 'ROM' end "
+                 "at offset $3");
+    teardown();
+
+    setup("MEMORY { ROM: start = $8000, size = $10; }\n"
+          "SEGMENTS { VEC: load = ROM, offset = $11; }");
+    segment(object(), "VEC", 1, "f1");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "2:12: segment 'VEC' is at offset $11, past the end of memory area 'ROM' "
+                 "(size $10)");
+    teardown();
+
+    setup("MEMORY { ROM: start = $8000, size = $10; }\n"
+          "SEGMENTS { ODD: load = ROM, offset = 3, align = 2; }");
+    segment(object(), "ODD", 1, "f1");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "2:12: segment 'ODD' starts at $8003, which isn't a multiple of its alignment "
+                 "($2)");
+    teardown();
+
+    /* Each area needs the other placed first. */
+    setup("MEMORY { A: start = 0, size = $10; B: start = $100, size = $10; }\n"
+          "SEGMENTS { X: load = A, run = B; Y: load = B, run = A; }");
+    a = object();
+    segment(a, "X", 1, "01");
+    segment(a, "Y", 1, "02");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "2:34: can't place segment 'Y' in memory area 'B': it runs in 'A', which "
+                 "can't be placed until 'B' is");
+    teardown();
+}
+
 int main(void)
 {
     RUN_TEST(test_library);
@@ -1083,6 +1220,8 @@ int main(void)
     RUN_TEST(test_config_symbols);
     RUN_TEST(test_config_symbols_in_libraries);
     RUN_TEST(test_config_symbol_errors);
+    RUN_TEST(test_load_and_run);
+    RUN_TEST(test_load_and_run_errors);
     sb_free(&messages);
     sb_free(&image_text);
     return test_finish();

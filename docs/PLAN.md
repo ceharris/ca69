@@ -986,7 +986,9 @@ SEGMENTS {
   from ROM to RAM), `offset`, `align_load`, `bank`, `FILES` (output
   format, milestone 4) and `FEATURES`. (Expressions, `SYMBOLS` and
   `FEATURES` came in milestone 9, task 1: see "Expressions and symbols
-  in the configuration as built".)
+  in the configuration as built"; `run`, `offset`, `align_load` and a
+  segment's `fillval` in task 2: see "Load and run addresses as
+  built". `bank` stays out.)
 
 How the config is read (milestone 2, task 5; `src/ld69/config.c`):
 
@@ -3024,6 +3026,69 @@ checked with ld65 2.19:
   `test_link.c` (the symbols' values, library searches, errors), and
   command-line tests of `-D` and `-S`.
 
+**Load and run addresses as built (milestone 9, task 2).** About 280
+lines of non-test source changed, 170 more than before (estimate 250),
+in `config.c` (the attributes) and `link.c` (placement). Details
+settled while building it, checked with ld65 2.19 (its `config.c`
+`CfgProcess`, `bin.c` `BinWriteMem`, `segments.c` `SegWrite`):
+
+- **Placement**, as ld65's: each memory area's segments are those that
+  run or load in it, in `SEGMENTS` order. Where a segment runs, `start`,
+  `offset` or `align` place it and its pieces; where it only loads,
+  `align_load` does. It takes up its size in both areas, so either can
+  overflow, and an area's `__M_LAST__` counts both kinds.
+- **Order.** ld69 aligns each piece at its run address, so a segment's
+  size is known only once it is placed where it runs (ld65 aligns
+  pieces from the segment's start, and warns when that start isn't
+  aligned enough). So an area that a segment loads in is placed after
+  the area it runs in: areas are placed in `MEMORY` order, and one
+  that needs another placed first places it then. Two areas that each
+  need the other first are an error ("can't place segment 'Y' in memory
+  area 'B': it runs in 'A', which can't be placed until 'B' is"); ld65
+  has no such case, and no configuration of the usual kind (code and
+  data loaded in ROM, run in RAM) makes one.
+- **Fill values.** Gaps between segments (and before an aligned,
+  `start` or `offset` segment, or an `align_load`ed one) take the
+  area's `fillval`. The space inside a segment (`.res`, `.align`, the
+  padding between pieces) takes the segment's `fillval`, by default its
+  load area's, in its load area and in its run area alike
+  (`tests/ca65/runload`).
+- **A run area's image.** ld65 leaves a segment that only runs in an
+  area out of that area's file: the bytes after it come right after
+  those before it, so they are no longer at their addresses' offsets
+  (it does the same with `bss` segments). ld69 keeps an area's image at
+  its addresses, as it already did for `bss`: the segment's space there
+  is uninitialized (its `fillval`, where the image includes it).
+  ld65's and ld69's files differ only when such an area is written and
+  holds bytes after the segment; the tests' run areas have `file = ""`.
+- **`offset`** is a run address from the run area's start, at most
+  $FFFF. `start` and `offset` together are an error ("segment 'S' has
+  both a start and an offset"); ld65 also rejects `align` with either,
+  but ld69 has taken `align` with `start` since milestone 2 (the address
+  must be a multiple of it), and takes it with `offset` the same way.
+  An offset past the area's end is "segment 'VEC' is at offset $11,
+  past the end of memory area 'ROM' (size $10)", and one before the
+  segments ahead of it "segment 'VEC' is at offset $2, but the segments
+  before it in 'ROM' end at offset $3" (ld65 warns that it is too
+  small, then fails with an overflow).
+- `align_load` is a power of two up to $10000, as `align` is (ld65 takes
+  any number). Warnings, as in ld65: `align_load` on a segment that runs
+  where it loads ("does nothing"), and a `bss` segment with a run area
+  apart from its load area (space is kept in both, as in ld65).
+- `__NAME_LOAD__` is the load address and `__NAME_RUN__` the run
+  address; the map's segment list is at run addresses, as in ld65
+  (`tests/link/run.map`). S-records and Intel HEX
+  have each segment's bytes at its load address.
+- `bank` stays unsupported ("memory area attribute 'bank' is not
+  supported").
+- Tests: `tests/ca65/runload` (two modules: `run`, `align_load`,
+  `fillval` in `.res` space, `.align` and between pieces, `bss` after a
+  run segment) and `tests/ca65/offset` (`offset` with `fill = yes`,
+  `start` in the run area), images from ld65; `tests/link/run` (a 6809
+  ROM that copies its code and data to RAM and calls the code, checked
+  against lwasm) and its map; unit tests in `test_config.c` and
+  `test_link.c` (placement, fill values, the errors).
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -3177,7 +3242,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 9, task 1 merged: #62). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 9, task 1 merged: #62; task 2 in review). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3452,16 +3517,17 @@ and debug information (milestone 9)", which has each task's scope):
 | Task | Work | Status |
 |---|---|---|
 | 1 | Expressions and symbols in the configuration: `SYMBOLS`, `-D`/`--define`, `%S` with `-S`/`--start-addr` and `STARTADDRESS`, memory areas' `define`. | merged (#62) |
-| 2 | Load and run addresses: `run`, `align_load`, `offset`, segment `fillval`. | not started |
+| 2 | Load and run addresses: `run`, `align_load`, `offset`, segment `fillval`. | in review |
 | 3 | An entry point (`-e`/`--entry`) in `S9` and Intel HEX type 05; `--label-format vice`. | not started |
 | 4 | Debug information in objects: `ca69 -g`'s file sizes, lines and spans, scopes and symbols; `docs/OBJECT.md`; `od69`. | not started |
 | 5 | `--dbgfile`: cc65's debug file. Milestone 9 done. | not started |
 
 Estimates are about 400, 250, 120, 500 and 400 lines of non-test
 source. Task 1 came to about 850 ("Expressions and symbols in the
-configuration as built (milestone 9, task 1)").
+configuration as built (milestone 9, task 1)"), task 2 to about 280
+("Load and run addresses as built (milestone 9, task 2)").
 
-**Next: milestone 9, task 2** (load and run addresses).
+**Next: review of task 2's PR**, then milestone 9, task 3.
 
 ## Open questions
 

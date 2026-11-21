@@ -42,6 +42,7 @@ void link_free(Linker *l)
         free(l->objs[i].seg_addr);
         free(l->objs[i].seg_fill);
         free(l->objs[i].seg_area);
+        free(l->objs[i].seg_load);
         free(l->objs[i].import_sym);
     }
     free(l->objs);
@@ -112,6 +113,7 @@ void link_add_object(Linker *l, ObjFile *obj, const char *name)
     o->seg_addr = xcalloc(n, sizeof *o->seg_addr);
     o->seg_fill = xcalloc(n, sizeof *o->seg_fill);
     o->seg_area = xcalloc(n, sizeof *o->seg_area);
+    o->seg_load = xcalloc(n, sizeof *o->seg_load);
     o->import_sym = xcalloc(o->obj.nimports ? o->obj.nimports : 1, sizeof *o->import_sym);
 }
 
@@ -248,67 +250,143 @@ static uint64_t align_up(uint64_t addr, uint32_t align)
     return (addr + align - 1) / align * align;
 }
 
-/* Place the segments that load into memory area `m`. False after reporting an error. */
-static bool place_area(Linker *l, size_t m)
+/* How far memory areas have been placed. */
+typedef enum AreaState { AREA_TODO, AREA_BUSY, AREA_DONE } AreaState;
+
+static bool place_area(Linker *l, size_t m, uint8_t *state);
+
+/*
+ * Place segment `s` at its run address in memory area `m` (its run
+ * area), from *pc: at its `start` or `offset`, or aligned to its
+ * `align`, then its pieces, each aligned to its own alignment. False
+ * after reporting an error that stops the placement of `m`; *ok is set
+ * false after reporting one that doesn't.
+ */
+static bool place_run(Linker *l, size_t m, size_t s, uint64_t *pc, bool *ok)
+{
+    const CfgMemory *mem = &l->cfg->mems[m];
+    const CfgSegment *cs = &l->cfg->segs[s];
+    LinkSegment *ls = &l->segs[s];
+    uint64_t limit = (uint64_t)mem->start + mem->size;
+    const char *name = cfg_seg_name(l, s);
+    if (cs->has_start || cs->has_offset) {
+        uint64_t at = cs->has_start ? cs->start : (uint64_t)mem->start + cs->offset;
+        if (cs->has_offset && at > limit) {
+            diag_error(&cs->pos, "segment '%s' is at offset $%X, past the end of memory area "
+                       "'%s' (size $%X)", name, (unsigned)cs->offset, cfg_mem_name(l, m),
+                       (unsigned)mem->size);
+            return false;
+        }
+        if (cs->has_start && (at < mem->start || at >= limit)) {
+            diag_error(&cs->pos, "segment '%s' starts at $%04X, outside memory area '%s' "
+                       "($%04X-$%04X)", name, (unsigned)at, cfg_mem_name(l, m),
+                       (unsigned)mem->start, (unsigned)(limit - 1));
+            return false;
+        }
+        if (at < *pc) {
+            if (cs->has_offset)
+                diag_error(&cs->pos, "segment '%s' is at offset $%X, but the segments before "
+                           "it in '%s' end at offset $%X", name, (unsigned)cs->offset,
+                           cfg_mem_name(l, m), (unsigned)(*pc - mem->start));
+            else
+                diag_error(&cs->pos, "segment '%s' starts at $%04X, but the segments before "
+                           "it in '%s' end at $%04X", name, (unsigned)at, cfg_mem_name(l, m),
+                           (unsigned)*pc);
+            return false;
+        }
+        if (at % cs->align != 0) {
+            diag_error(&cs->pos, "segment '%s' starts at $%04X, which isn't a multiple of "
+                       "its alignment ($%X)", name, (unsigned)at, (unsigned)cs->align);
+            *ok = false;
+        }
+        *pc = at;
+    } else {
+        *pc = align_up(*pc, cs->align);
+    }
+    ls->start = (uint32_t)(*pc < limit ? *pc : limit);
+    for (size_t i = 0; i < ls->npieces; i++) {
+        LinkObject *o = &l->objs[ls->pieces[i].obj];
+        size_t j = ls->pieces[i].seg;
+        uint64_t before = *pc;
+        *pc = align_up(*pc, o->obj.segs[j].align);
+        o->seg_fill[j] = (uint32_t)(*pc - before);
+        o->seg_addr[j] = (uint32_t)(*pc < limit ? *pc : limit);
+        *pc += o->obj.segs[j].size;
+    }
+    ls->size = (uint32_t)(*pc - ls->start);
+    ls->run_placed = true;
+    if (ls->addrsize == OBJ_ADDR_DIRECT && ls->size > 0
+        && ls->start >> 8 != (ls->start + ls->size - 1) >> 8) {
+        diag_error(&cs->pos, "direct segment '%s' ($%04X-$%04X) crosses a page boundary",
+                   name, (unsigned)ls->start, (unsigned)(ls->start + ls->size - 1));
+        *ok = false;
+    }
+    return true;
+}
+
+/*
+ * Place segment `s`, which runs in another area, at its load address in
+ * memory area `m`, from *pc: aligned to its `align_load`. Its size is
+ * known once its run area is placed, so that area is placed first. False
+ * after reporting an error.
+ */
+static bool place_load(Linker *l, size_t m, size_t s, uint64_t *pc, uint8_t *state)
+{
+    const CfgSegment *cs = &l->cfg->segs[s];
+    LinkSegment *ls = &l->segs[s];
+    if (!ls->run_placed) {
+        if (state[cs->run] == AREA_BUSY)
+            diag_error(&cs->pos, "can't place segment '%s' in memory area '%s': it runs in "
+                       "'%s', which can't be placed until '%s' is", cfg_seg_name(l, s),
+                       cfg_mem_name(l, m), cfg_mem_name(l, cs->run), cfg_mem_name(l, m));
+        /* (An area placed already has reported why the segment isn't in it.) */
+        if (state[cs->run] != AREA_TODO || !place_area(l, cs->run, state) || !ls->run_placed)
+            return false;
+    }
+    uint64_t limit = (uint64_t)l->cfg->mems[m].start + l->cfg->mems[m].size;
+    *pc = align_up(*pc, cs->align_load);
+    ls->load = (uint32_t)(*pc < limit ? *pc : limit);
+    *pc += ls->size;
+    return true;
+}
+
+/*
+ * Place the segments that run or load in memory area `m`, in the order
+ * SEGMENTS lists them, as ld65 does. A segment that runs in another area
+ * takes up its size in both. False after reporting an error.
+ */
+static bool place_area(Linker *l, size_t m, uint8_t *state)
 {
     const CfgMemory *mem = &l->cfg->mems[m];
     uint64_t limit = (uint64_t)mem->start + mem->size;
     uint64_t pc = mem->start;
     bool ok = true;
+    state[m] = AREA_BUSY;
     for (size_t s = 0; s < l->cfg->nsegs; s++) {
         const CfgSegment *cs = &l->cfg->segs[s];
-        LinkSegment *ls = &l->segs[s];
-        if (cs->load != m)
-            continue;
-        const char *name = cfg_seg_name(l, s);
-        if (cs->has_start) {
-            if (cs->start < mem->start || cs->start >= limit) {
-                diag_error(&cs->pos, "segment '%s' starts at $%04X, outside memory area '%s' "
-                           "($%04X-$%04X)", name, (unsigned)cs->start, cfg_mem_name(l, m),
-                           (unsigned)mem->start, (unsigned)(limit - 1));
-                return false;
-            }
-            if (cs->start < pc) {
-                diag_error(&cs->pos, "segment '%s' starts at $%04X, but the segments before it "
-                           "in '%s' end at $%04X", name, (unsigned)cs->start,
-                           cfg_mem_name(l, m), (unsigned)pc);
-                return false;
-            }
-            if (cs->start % cs->align != 0) {
-                diag_error(&cs->pos, "segment '%s' starts at $%04X, which isn't a multiple of "
-                           "its alignment ($%X)", name, (unsigned)cs->start, (unsigned)cs->align);
-                ok = false;
-            }
-            pc = cs->start;
+        bool placed;
+        if (cs->run == m) {
+            placed = place_run(l, m, s, &pc, &ok);
+            if (cs->load == m)
+                l->segs[s].load = l->segs[s].start;
+        } else if (cs->load == m) {
+            placed = place_load(l, m, s, &pc, state);
         } else {
-            pc = align_up(pc, cs->align);
+            continue;
         }
-        ls->start = (uint32_t)(pc < limit ? pc : limit);
-        for (size_t i = 0; i < ls->npieces; i++) {
-            LinkObject *o = &l->objs[ls->pieces[i].obj];
-            size_t j = ls->pieces[i].seg;
-            uint64_t before = pc;
-            pc = align_up(pc, o->obj.segs[j].align);
-            o->seg_fill[j] = (uint32_t)(pc - before);
-            o->seg_addr[j] = (uint32_t)(pc < limit ? pc : limit);
-            o->seg_area[j] = m;
-            pc += o->obj.segs[j].size;
+        if (placed && pc > limit) {
+            diag_error(&cs->pos, "segment '%s' overflows memory area '%s' by %llu byte%s",
+                       cfg_seg_name(l, s), cfg_mem_name(l, m),
+                       (unsigned long long)(pc - limit), pc - limit == 1 ? "" : "s");
+            placed = false;
         }
-        if (pc > limit) {
-            diag_error(&cs->pos, "segment '%s' overflows memory area '%s' by %llu byte%s", name,
-                       cfg_mem_name(l, m), (unsigned long long)(pc - limit),
-                       pc - limit == 1 ? "" : "s");
-            return false;
-        }
-        ls->size = (uint32_t)(pc - ls->start);
-        if (ls->addrsize == OBJ_ADDR_DIRECT && ls->size > 0
-            && ls->start >> 8 != (ls->start + ls->size - 1) >> 8) {
-            diag_error(&cs->pos, "direct segment '%s' ($%04X-$%04X) crosses a page boundary",
-                       name, (unsigned)ls->start, (unsigned)(ls->start + ls->size - 1));
+        if (!placed) {
             ok = false;
+            break;
         }
     }
     l->area_end[m] = (uint32_t)(pc < limit ? pc : limit);
+    state[m] = AREA_DONE;
     return ok;
 }
 
@@ -392,7 +470,7 @@ static EvalStatus placed_value(const Linker *l, const LinkSymbol *sym, int32_t *
     const CfgMemory *mem = sym->gen >= LGEN_MEM_START ? &l->cfg->mems[sym->exp] : NULL;
     uint32_t v = 0;
     switch (sym->gen) {
-    case LGEN_SEG_LOAD:
+    case LGEN_SEG_LOAD: v = l->segs[sym->exp].load; break;
     case LGEN_SEG_RUN: v = l->segs[sym->exp].start; break;
     case LGEN_SEG_SIZE: v = l->segs[sym->exp].size; break;
     case LGEN_MEM_START: v = mem->start; break;
@@ -541,7 +619,7 @@ static bool apply_fixups(Linker *l)
         for (size_t j = 0; j < o->obj.nsegs; j++) {
             const ObjSegment *sg = &o->obj.segs[j];
             const CfgMemory *mem = &l->cfg->mems[o->seg_area[j]];
-            uint8_t *data = l->areas[o->seg_area[j]].data + (o->seg_addr[j] - mem->start);
+            uint8_t *data = l->areas[o->seg_area[j]].data + (o->seg_load[j] - mem->start);
             for (size_t k = 0; k < sg->nfixups; k++) {
                 const ObjFixup *f = &sg->fixups[k];
                 int32_t v;
@@ -841,14 +919,30 @@ bool link_run(Linker *l)
     if (!config_resolve(l->cfg, config_lookup, l) || !ok)
         return false;
     l->area_end = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *l->area_end);
-    for (size_t m = 0; m < cfg->nmems; m++)
-        ok = place_area(l, m) && ok;
+    uint8_t *state = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *state);
+    for (size_t m = 0; m < cfg->nmems; m++) {
+        if (state[m] == AREA_TODO)
+            ok = place_area(l, m, state) && ok;
+    }
+    free(state);
     if (!ok)
         return false;
+    /* Each piece's bytes are at its load address, in its segment's load area. */
+    for (size_t s = 0; s < cfg->nsegs; s++) {
+        const LinkSegment *ls = &l->segs[s];
+        for (size_t i = 0; i < ls->npieces; i++) {
+            LinkObject *o = &l->objs[ls->pieces[i].obj];
+            size_t j = ls->pieces[i].seg;
+            o->seg_area[j] = cfg->segs[s].load;
+            o->seg_load[j] = ls->load + (o->seg_addr[j] - ls->start);
+        }
+    }
 
     /*
-     * Each area starts out as fillval, which uninitialized bytes keep, and
-     * its image ends at its last initialized byte unless `fill = yes`.
+     * Each area starts out as its fillval, and the space of each segment
+     * in it (where it loads, and where it runs) as the segment's;
+     * uninitialized bytes keep them. An area's image ends at its last
+     * initialized byte unless `fill = yes`.
      */
     l->areas = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *l->areas);
     for (size_t m = 0; m < cfg->nmems; m++) {
@@ -859,12 +953,22 @@ bool link_run(Linker *l)
         a->init = xcalloc(mem->size ? mem->size : 1, sizeof *a->init);
         a->len = mem->fill ? mem->size : 0;
     }
+    for (size_t s = 0; s < cfg->nsegs; s++) {
+        const CfgSegment *cs = &cfg->segs[s];
+        const LinkSegment *ls = &l->segs[s];
+        uint8_t fillval = cs->has_fillval ? cs->fillval : cfg->mems[cs->load].fillval;
+        memset(l->areas[cs->load].data + (ls->load - cfg->mems[cs->load].start), fillval,
+               ls->size);
+        if (cs->run != cs->load)
+            memset(l->areas[cs->run].data + (ls->start - cfg->mems[cs->run].start), fillval,
+                   ls->size);
+    }
     for (size_t i = 0; i < l->nobjs; i++) {
         const LinkObject *o = &l->objs[i];
         for (size_t j = 0; j < o->obj.nsegs; j++) {
             const ObjSegment *sg = &o->obj.segs[j];
             LinkArea *a = &l->areas[o->seg_area[j]];
-            uint32_t base = o->seg_addr[j] - cfg->mems[o->seg_area[j]].start;
+            uint32_t base = o->seg_load[j] - cfg->mems[o->seg_area[j]].start;
             for (size_t k = 0; k < sg->nruns; k++) {
                 const ObjRun *r = &sg->runs[k];
                 memcpy(a->data + base + r->offset, sg->data + r->offset, r->len);

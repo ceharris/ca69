@@ -104,7 +104,11 @@ static void test_defaults(void)
     const CfgSegment *s = &cfg.segs[0];
     CHECK(!s->writable);
     CHECK_INT_EQ(s->align, 1);
+    CHECK_INT_EQ(s->align_load, 1);
+    CHECK_INT_EQ(s->run, s->load);
     CHECK(!s->has_start);
+    CHECK(!s->has_offset);
+    CHECK(!s->has_fillval);
     CHECK(!s->optional);
     CHECK(!s->define);
 }
@@ -226,11 +230,10 @@ static void test_unsupported(void)
     CHECK_STR_EQ(errors("MEMORY {}\nSTUFF {}"), "2:1: unknown section 'STUFF'");
     /* Attributes are reported, and parsing goes on. */
     CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, bank = 2, colour = red; }\n"
-                        "SEGMENTS { S: load = M, run = M, offset = 4; }"),
-                 "1:34: memory area attribute 'bank' is not supported yet\n"
+                        "SEGMENTS { S: load = M, bank = 1; }"),
+                 "1:34: memory area attribute 'bank' is not supported\n"
                  "1:44: unknown memory area attribute 'colour'\n"
-                 "2:25: segment attribute 'run' is not supported yet\n"
-                 "2:34: segment attribute 'offset' is not supported yet");
+                 "2:25: unknown segment attribute 'bank'");
 }
 
 static void test_syntax_errors(void)
@@ -424,6 +427,67 @@ static void test_pending(void)
                  "1:23: division by zero");
 }
 
+/* run, offset, align_load and a segment's fillval. */
+static void test_load_and_run(void)
+{
+    CHECK(parse("MEMORY { ROM: start = $8000, size = $100; RAM: start = 0, size = $100; }\n"
+                "SEGMENTS {\n"
+                "  DATA: load = ROM, run = RAM, align = 4, align_load = $10, fillval = $EE;\n"
+                "  VEC: load = ROM, offset = $F0 + 2;\n"
+                "  ZERO: load = RAM, offset = 0, align = 2;\n"
+                "}"));
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    const CfgSegment *s = &cfg.segs[0];
+    CHECK_INT_EQ(s->load, 0);
+    CHECK_INT_EQ(s->run, 1);
+    CHECK_INT_EQ(s->align, 4);
+    CHECK_INT_EQ(s->align_load, 0x10);
+    CHECK(s->has_fillval);
+    CHECK_INT_EQ(s->fillval, 0xEE);
+    CHECK(!s->has_offset);
+    s = &cfg.segs[1];
+    CHECK_INT_EQ(s->run, 0);
+    CHECK(s->has_offset);
+    CHECK_INT_EQ(s->offset, 0xF2);
+    CHECK(!s->has_start);
+    CHECK(cfg.segs[2].has_offset);
+    CHECK_INT_EQ(cfg.segs[2].offset, 0);
+
+    /* Areas may be defined after the segments that name them. */
+    CHECK(parse("SEGMENTS { D: load = ROM, run = RAM; }\n"
+                "MEMORY { RAM: start = 0, size = 1; ROM: start = 1, size = 1; }"));
+    CHECK_INT_EQ(cfg.segs[0].load, 1);
+    CHECK_INT_EQ(cfg.segs[0].run, 0);
+
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
+                        "SEGMENTS { S: load = M, run = R; }"),
+                 "2:31: there is no memory area 'R'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
+                        "SEGMENTS { S: load = M, start = 0, offset = 0; }"),
+                 "2:12: segment 'S' has both a start and an offset");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
+                        "SEGMENTS { S: load = M, run = M, run = M; }"),
+                 "2:34: 'run' is given twice");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
+                        "SEGMENTS { S: load = M, offset = $10000, align = 6,\n"
+                        "           fillval = $100; T: load = M, run = N, align_load = 0; }"),
+                 "2:34: offset must be at most $FFFF\n"
+                 "2:50: align must be a power of two\n"
+                 "3:22: fillval must be at most $FF\n"
+                 "3:63: align_load must be a power of two\n"
+                 "3:47: there is no memory area 'N'");
+
+    /* As in ld65, warnings: align_load where it runs where it loads, and bss loaded apart. */
+    CHECK(parse("MEMORY { M: start = 0, size = 1; R: start = 1, size = 1; }\n"
+                "SEGMENTS { S: load = M, align_load = 2; T: load = M, run = M, align_load = 4;\n"
+                "           B: load = M, run = R, type = bss; }"));
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "2:12: segment 'S' runs in its load area, so align_load does nothing\n"
+                 "2:41: segment 'T' runs in its load area, so align_load does nothing\n"
+                 "3:12: segment 'B' is bss, but it has a load area apart from its run area "
+                 "(space is kept in both)");
+}
+
 static void test_symbols(void)
 {
     config_free(&cfg);
@@ -498,6 +562,7 @@ int main(void)
     RUN_TEST(test_token_errors);
     RUN_TEST(test_expressions);
     RUN_TEST(test_pending);
+    RUN_TEST(test_load_and_run);
     RUN_TEST(test_symbols);
     RUN_TEST(test_features);
     config_free(&cfg);
