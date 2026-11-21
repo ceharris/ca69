@@ -415,7 +415,7 @@ foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg r
         org.s org.cfg direct-main.s direct-lib.s direct.cfg direct-checks.s direct-checks-abs.s
         direct-cross.cfg assert.s assert.cfg assert-moved.cfg setdp.s setdp.cfg setdp-moved.cfg
         hex.s hex-srec.cfg hex-ihex.cfg map-a.s map-b.s map.cfg unused-export.s unused-zero.s
-        unused-export.cfg scopes.s scopes.cfg)
+        unused-export.cfg scopes.s scopes.cfg run.s run.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -558,6 +558,22 @@ foreach(fmt srec ihex)
         THEN $<TARGET_FILE:ld69> --config hex-${fmt}.cfg -o hex.${ext} hex-${fmt}.o
         THEN ${CMAKE_COMMAND} -E compare_files hex.${ext} ${CMAKE_CURRENT_SOURCE_DIR}/link/hex.${ext})
 endforeach()
+# Code and data that load in ROM and run in RAM (run, align_load,
+# offset), and its map, with the segments at their run addresses.
+ld69_link_test(ld69_link_run
+    ${CMAKE_COMMAND} -E rm -f run.o run.bin
+    THEN $<TARGET_FILE:ca69> run.s
+    THEN $<TARGET_FILE:ld69> --config run.cfg -o run.bin run.o
+    THEN ${CMAKE_COMMAND} -E compare_files run.bin ${CMAKE_CURRENT_SOURCE_DIR}/link/run.bin)
+add_test(NAME ld69_map_run
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/link/run.map
+            ${CMAKE_COMMAND} -E rm -f run-map.o run-map.map
+            THEN $<TARGET_FILE:ca69> -o run-map.o run.s
+            THEN $<TARGET_FILE:ld69> --config run.cfg -o run-map.bin --mapfile run-map.map
+                 run-map.o
+            THEN ${CMAKE_COMMAND} -E cat run-map.map
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
 # Map files (-m, -vm), compared as text (cmake -E cat; see
 # run_and_compare.cmake).
 foreach(kind map map-verbose)

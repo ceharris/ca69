@@ -17,6 +17,14 @@
  *         CODE: load = ROM, type = ro;
  *     }
  *
+ * A segment runs where it loads unless `run = AREA` says where it runs:
+ * its bytes are then in its load area, at its load address, and its
+ * labels have addresses in its run area (code copies it there). `start`,
+ * `offset` (from the run area's start) and `align` give its run address,
+ * `align_load` its load address. Its `fillval` fills the space inside it
+ * (`.res` space and the padding between its pieces); by default, its
+ * load area's.
+ *
  * FILES gives the format of a file that MEMORY writes: bin (or binary,
  * the default), srec or ihex. Each file's format may be given once.
  * Section, attribute and keyword names (yes, ro, ...) are matched
@@ -96,14 +104,21 @@ typedef struct CfgMemory {
 typedef struct CfgSegment {
     StrId name;
     SrcPos pos;
-    size_t load;       /* index into Config.mems */
+    size_t load;       /* index into Config.mems: where its bytes are */
+    size_t run;        /* index into Config.mems: where it runs (`run`, else `load`) */
     bool writable;     /* type = rw or bss; default ro */
     bool bss;          /* type = bss: no initialized bytes */
-    uint32_t align;    /* a power of two; default 1 */
+    uint32_t align;    /* a power of two, for its run address; default 1 */
+    uint32_t align_load; /* a power of two, for its load address if it runs
+                            elsewhere; default 1 */
     bool has_start;
-    uint32_t start;    /* has_start: a fixed address, 0 to $FFFF */
+    uint32_t start;    /* has_start: a fixed run address, 0 to $FFFF */
+    bool has_offset;
+    uint32_t offset;   /* has_offset: a fixed run address, from its run area's start */
+    bool has_fillval;
+    uint8_t fillval;   /* has_fillval: for the space inside it (else its load area's) */
     bool optional;     /* not an error if no object has the segment */
-    bool define;       /* define __NAME_LOAD__ and __NAME_SIZE__ */
+    bool define;       /* define __NAME_LOAD__, __NAME_RUN__ and __NAME_SIZE__ */
 } CfgSegment;
 
 /* %S without -S or STARTADDRESS, as in ld65. */

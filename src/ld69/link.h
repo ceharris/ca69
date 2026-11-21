@@ -17,10 +17,14 @@
  *   in the order the objects were added, each aligned to its own
  *   alignment.
  * - Segments are placed in the order SEGMENTS lists them within each
- *   memory area, from the area's start or a segment's `start`, aligned to
- *   the segment's `align`. Gaps and uninitialized bytes are filled with
- *   the area's `fillval`. A segment of type bss may have no initialized
- *   bytes.
+ *   memory area, from the area's start or a segment's `start` or
+ *   `offset`, aligned to the segment's `align`. A segment with `run =
+ *   AREA` is placed so in its run area, where its labels are, and also
+ *   in its load area (aligned to its `align_load`), where its bytes are;
+ *   it takes up space in both. Gaps between segments are filled with the
+ *   area's `fillval`, and a segment's uninitialized bytes and the
+ *   padding between its pieces with its own (by default, its load
+ *   area's). A segment of type bss may have no initialized bytes.
  * - A segment is direct when its objects say so, and they must agree. A
  *   direct segment must lie within one 256-byte page.
  * - Fixups are evaluated with each segment leaf the address of that
@@ -42,7 +46,8 @@
  * area with `define = yes` __NAME_START__, __NAME_SIZE__, __NAME_LAST__
  * (the address after its last segment) and __NAME_FILEOFFS__ (its
  * offset in its file); for each segment with `define = yes`
- * __NAME_LOAD__ and __NAME_RUN__ (its address) and __NAME_SIZE__; each
+ * __NAME_LOAD__ and __NAME_RUN__ (its load and run addresses) and
+ * __NAME_SIZE__; each
  * object's exports; and SYMBOLS's weak symbols that nothing else
  * defines. Every import (an object's, -u's or SYMBOLS's) must name one
  * of them, and no name may be defined twice. -D's symbols and SYMBOLS's
@@ -77,9 +82,10 @@
 typedef struct LinkObject {
     char *name;         /* for messages; owned */
     ObjFile obj;
-    uint32_t *seg_addr; /* per object segment: where it is placed */
+    uint32_t *seg_addr; /* per object segment: where it is placed (runs) */
     uint32_t *seg_fill; /* per object segment: alignment padding before it */
-    size_t *seg_area;   /* per object segment: its memory area */
+    size_t *seg_area;   /* per object segment: the memory area its bytes are in */
+    uint32_t *seg_load; /* per object segment: the address of its bytes there */
     size_t *import_sym; /* per import: index into Linker.syms */
 } LinkObject;
 
@@ -95,8 +101,10 @@ typedef struct LinkSegment {
     size_t npieces;
     size_t pieces_cap;
     ObjAddrSize addrsize; /* its first piece's */
-    uint32_t start;     /* its address */
+    uint32_t start;     /* its (run) address */
+    uint32_t load;      /* its load address: `start` unless it runs elsewhere */
     uint32_t size;      /* in bytes, including gaps for alignment */
+    bool run_placed;    /* `start` and `size` are set */
 } LinkSegment;
 
 /* A memory area's contents. */

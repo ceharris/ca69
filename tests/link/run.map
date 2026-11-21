@@ -1,0 +1,50 @@
+Modules list:
+-------------
+run-map.o:
+    CODE              Offs=0000  Size=002E  Align=00001  Fill=0000
+    RAMCODE           Offs=0000  Size=0010  Align=00001  Fill=0000
+    DATA              Offs=0000  Size=0004  Align=00001  Fill=0000
+    VECTORS           Offs=0000  Size=0002  Align=00001  Fill=0000
+
+
+Segment list:
+-------------
+Name                 Start   End  Size  Align
+---------------------------------------------
+RAMCODE               0400  040F  0010  00010
+DATA                  0410  0413  0004  00010
+CODE                  E000  E02D  002E  00001
+VECTORS               E0FE  E0FF  0002  00001
+
+
+Exports list by name:
+---------------------
+__DATA_LOAD__             E040 RLA    __DATA_RUN__              0410 RLA
+__DATA_SIZE__             0004 REA    __RAMCODE_LOAD__          E030 RLA
+__RAMCODE_RUN__           0400 RLA    __RAMCODE_SIZE__          0010 REA
+
+
+
+Exports list by value:
+----------------------
+__DATA_SIZE__             0004 REA    __RAMCODE_SIZE__          0010 REA
+__RAMCODE_RUN__           0400 RLA    __DATA_RUN__              0410 RLA
+__RAMCODE_LOAD__          E030 RLA    __DATA_LOAD__             E040 RLA
+
+
+
+Imports list:
+-------------
+__DATA_LOAD__ ([linker generated]):
+    run-map.o                 run.s:6
+__DATA_RUN__ ([linker generated]):
+    run-map.o                 run.s:6
+__DATA_SIZE__ ([linker generated]):
+    run-map.o                 run.s:6
+__RAMCODE_LOAD__ ([linker generated]):
+    run-map.o                 run.s:5
+__RAMCODE_RUN__ ([linker generated]):
+    run-map.o                 run.s:5
+__RAMCODE_SIZE__ ([linker generated]):
+    run-map.o                 run.s:5
+

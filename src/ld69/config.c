@@ -55,10 +55,12 @@ typedef struct Parser {
     Tok tok;
     bool failed;
     bool start_feature;  /* STARTADDRESS was given */
-    /* per segment: the memory area named by `load`, until it is resolved */
-    StrId *load_name;
-    SrcPos *load_pos;
-    size_t loads_cap;
+    /* per segment: the memory areas it names, until they are resolved */
+    struct SegAreas {
+        StrId load, run;     /* 0 if not given */
+        SrcPos load_pos, run_pos;
+        bool align_load;     /* given */
+    } *areas;
 } Parser;
 
 static char lower(char c)
@@ -264,6 +266,9 @@ typedef enum AttrId {
     A_ALIGN,
     A_OPTIONAL,
     A_DEFINE,
+    A_RUN,
+    A_OFFSET,
+    A_ALIGN_LOAD,
     A_COUNT
 } AttrId;
 
@@ -278,20 +283,21 @@ static const AttrName memory_attrs[] = {
     { "define", A_DEFINE },
 };
 static const AttrName segment_attrs[] = {
-    { "load", A_LOAD },         { "type", A_TYPE },     { "align", A_ALIGN },
-    { "start", A_START },       { "optional", A_OPTIONAL }, { "define", A_DEFINE },
+    { "load", A_LOAD },     { "run", A_RUN },         { "type", A_TYPE },
+    { "align", A_ALIGN },   { "align_load", A_ALIGN_LOAD }, { "start", A_START },
+    { "offset", A_OFFSET }, { "fillval", A_FILLVAL }, { "optional", A_OPTIONAL },
+    { "define", A_DEFINE },
 };
 
-/* ld65 attributes that come in a later milestone. */
+/* ld65 attributes that ld69 doesn't have. */
 static const char *const memory_later[] = { "bank" };
-static const char *const segment_later[] = { "run", "offset", "align_load", "fillval" };
 
 typedef struct Value {
     SrcPos pos;
     uint32_t num;  /* booleans and types */
-    StrId name;    /* load; file */
+    StrId name;    /* load, run; file */
     CfgFile file;
-    Expr *expr;    /* numbers: start, size, fillval, align */
+    Expr *expr;    /* numbers: start, size, fillval, align, offset, align_load */
 } Value;
 
 static const char *attr_name(AttrId id)
@@ -454,21 +460,27 @@ static bool set_number(Config *cfg, bool segment, size_t index, AttrId id, int32
                        SrcPos pos)
 {
     uint32_t v = (uint32_t)value;
-    uint32_t max = id == A_START ? 0xFFFF : id == A_FILLVAL ? 0xFF : 0x10000;
+    uint32_t max = id == A_START || id == A_OFFSET ? 0xFFFF : id == A_FILLVAL ? 0xFF : 0x10000;
     if (v > max) {
         diag_error(&pos, "%s must be at most $%X", attr_name(id), (unsigned)max);
         return false;
     }
-    if (id == A_ALIGN && (v == 0 || (v & (v - 1)) != 0)) {
-        diag_error(&pos, "align must be a power of two");
+    if ((id == A_ALIGN || id == A_ALIGN_LOAD) && (v == 0 || (v & (v - 1)) != 0)) {
+        diag_error(&pos, "%s must be a power of two", attr_name(id));
         return false;
     }
     if (segment) {
         CfgSegment *sg = &cfg->segs[index];
         if (id == A_ALIGN)
             sg->align = v;
+        else if (id == A_ALIGN_LOAD)
+            sg->align_load = v;
         else if (id == A_START)
             sg->start = v;
+        else if (id == A_OFFSET)
+            sg->offset = v;
+        else if (id == A_FILLVAL)
+            sg->fillval = (uint8_t)v;
     } else {
         CfgMemory *m = &cfg->mems[index];
         if (id == A_START)
@@ -575,6 +587,8 @@ static bool parse_value(Parser *p, AttrId id, ItemKind kind, Value *v)
     case A_SIZE:
     case A_FILLVAL:
     case A_ALIGN:
+    case A_OFFSET:
+    case A_ALIGN_LOAD:
         v->expr = parse_expr(p);
         return v->expr != NULL;
     case A_FILL:
@@ -584,6 +598,7 @@ static bool parse_value(Parser *p, AttrId id, ItemKind kind, Value *v)
     case A_TYPE:
         return parse_type(p, kind, v);
     case A_LOAD:
+    case A_RUN:
         if (p->tok.kind != T_IDENT)
             return expected(p, "a memory area name");
         v->name = strpool_intern_n(&p->cfg->pool, p->tok.text, p->tok.len);
@@ -647,12 +662,16 @@ static void set_segment_attr(Parser *p, size_t index, AttrId id, const Value *v)
 {
     CfgSegment *s = &p->cfg->segs[index];
     switch (id) {
-    case A_LOAD: p->load_name[index] = v->name; p->load_pos[index] = v->pos; break;
+    case A_LOAD: p->areas[index].load = v->name; p->areas[index].load_pos = v->pos; break;
+    case A_RUN: p->areas[index].run = v->name; p->areas[index].run_pos = v->pos; break;
     case A_TYPE:
         s->writable = v->num != 0;
         s->bss = v->num == 2;
         break;
     case A_START: s->has_start = true; break;
+    case A_OFFSET: s->has_offset = true; break;
+    case A_ALIGN_LOAD: p->areas[index].align_load = true; break;
+    case A_FILLVAL: s->has_fillval = true; break;
     case A_OPTIONAL: s->optional = v->num != 0; break;
     case A_DEFINE: s->define = v->num != 0; break;
     default: break;
@@ -686,17 +705,15 @@ static size_t add_item(Parser *p, ItemKind kind, StrId name, SrcPos pos)
     }
     size_t cap = cfg->segs_cap;
     cfg->segs = xgrow(cfg->segs, &cfg->segs_cap, cfg->nsegs + 1, sizeof *cfg->segs);
-    if (cfg->segs_cap != cap) {
-        p->load_name = xrealloc(p->load_name, cfg->segs_cap * sizeof *p->load_name);
-        p->load_pos = xrealloc(p->load_pos, cfg->segs_cap * sizeof *p->load_pos);
-    }
+    if (cfg->segs_cap != cap)
+        p->areas = xrealloc(p->areas, cfg->segs_cap * sizeof *p->areas);
     CfgSegment *s = &cfg->segs[cfg->nsegs];
     memset(s, 0, sizeof *s);
     s->name = name;
     s->pos = pos;
     s->align = 1;
-    p->load_name[cfg->nsegs] = 0;
-    p->load_pos[cfg->nsegs] = SRCPOS_NONE;
+    s->align_load = 1;
+    p->areas[cfg->nsegs] = (struct SegAreas){ 0, 0, SRCPOS_NONE, SRCPOS_NONE, false };
     return cfg->nsegs++;
 }
 
@@ -762,9 +779,8 @@ static bool parse_item(Parser *p, ItemKind kind)
         next(p);
         if (a == nattrs) {
             bool later = kind == ITEM_MEMORY
-                ? in_list(&attr, memory_later, sizeof memory_later / sizeof memory_later[0])
-                : in_list(&attr, segment_later, sizeof segment_later / sizeof segment_later[0]);
-            diag_error(&attr.pos, later ? "%s attribute '%.*s' is not supported yet"
+                && in_list(&attr, memory_later, sizeof memory_later / sizeof memory_later[0]);
+            diag_error(&attr.pos, later ? "%s attribute '%.*s' is not supported"
                                         : "unknown %s attribute '%.*s'",
                        what, (int)attr.len, attr.text);
             p->failed = true;
@@ -804,9 +820,15 @@ static bool parse_item(Parser *p, ItemKind kind)
         } else if (!is_pending(cfg, false, index) && !check_memory_end(cfg, index)) {
             p->failed = true;
         }
-    } else if (!given[A_LOAD]) {
-        diag_error(&pos, "segment '%s' needs a load area (load = ...)", name_str);
-        p->failed = true;
+    } else {
+        if (!given[A_LOAD]) {
+            diag_error(&pos, "segment '%s' needs a load area (load = ...)", name_str);
+            p->failed = true;
+        }
+        if (given[A_START] && given[A_OFFSET]) {
+            diag_error(&pos, "segment '%s' has both a start and an offset", name_str);
+            p->failed = true;
+        }
     }
     return true;
 }
@@ -1143,21 +1165,43 @@ static bool parse_feature(Parser *p)
     return true;
 }
 
-/* Find each segment's load area, now that every area is defined. */
-static void resolve_loads(Parser *p)
+/* The memory area a segment names, now that every area is defined; false after reporting. */
+static bool find_area(Parser *p, StrId name, const SrcPos *pos, size_t *index)
+{
+    const char *s = strpool_str(&p->cfg->pool, name);
+    long m = config_find_memory(p->cfg, s);
+    if (m < 0) {
+        diag_error(pos, "there is no memory area '%s'", s);
+        p->failed = true;
+        return false;
+    }
+    *index = (size_t)m;
+    return true;
+}
+
+/*
+ * Find each segment's load and run areas, now that every area is
+ * defined, and warn about what has no effect where it runs where it
+ * loads, or doesn't load (as ld65 does).
+ */
+static void resolve_areas(Parser *p)
 {
     Config *cfg = p->cfg;
     for (size_t i = 0; i < cfg->nsegs; i++) {
-        if (p->load_name[i] == 0)
+        CfgSegment *s = &cfg->segs[i];
+        const struct SegAreas *a = &p->areas[i];
+        if (a->load == 0 || !find_area(p, a->load, &a->load_pos, &s->load))
             continue;
-        const char *name = strpool_str(&cfg->pool, p->load_name[i]);
-        long m = config_find_memory(cfg, name);
-        if (m < 0) {
-            diag_error(&p->load_pos[i], "there is no memory area '%s'", name);
-            p->failed = true;
-        } else {
-            cfg->segs[i].load = (size_t)m;
-        }
+        s->run = s->load;
+        if (a->run != 0 && !find_area(p, a->run, &a->run_pos, &s->run))
+            continue;
+        const char *name = strpool_str(&cfg->pool, s->name);
+        if (s->run == s->load && a->align_load)
+            diag_warning(&s->pos, "segment '%s' runs in its load area, so align_load does "
+                         "nothing", name);
+        if (s->run != s->load && s->bss)
+            diag_warning(&s->pos, "segment '%s' is bss, but it has a load area apart from its "
+                         "run area (space is kept in both)", name);
     }
 }
 
@@ -1228,11 +1272,10 @@ bool config_parse(Config *cfg, const char *name, const char *text, size_t len)
 
     bool ok = parse_sections(&p);
     if (ok) {
-        resolve_loads(&p);
+        resolve_areas(&p);
         resolve_files(&p);
     }
-    free(p.load_name);
-    free(p.load_pos);
+    free(p.areas);
     return ok && !p.failed;
 }
 
