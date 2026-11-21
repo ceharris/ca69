@@ -35,8 +35,9 @@ static void usage(FILE *out)
           "                   Look for .include files in DIR too\n"
           "  --bin-include-dir DIR\n"
           "                   Look for .incbin files in DIR too\n"
-          "  -g, --debug-info Write the labels that aren't exported into the object\n"
-          "                   file too, for ld69's label file (-Ln)\n"
+          "  -g, --debug-info Write debug information into the object file too: the\n"
+          "                   symbols, lines, scopes and files, for ld69's label\n"
+          "                   file (-Ln)\n"
           "  -l FILE, --listing FILE\n"
           "                   Write a listing to FILE\n"
           "  --list-bytes N   List at most N bytes for a line: 4 to 255, or 0 for\n"
@@ -304,6 +305,8 @@ static void assemble(const char *path, const Tr69Options *dialect, const char *o
     asm_init(&a, opt);
     size_t len;
     const char *text = source_text(&src, &len);
+    if (src.translated) /* the debug information has the original's size, not the translation's */
+        dbg_file(&a.dbg, srcfile_add(path), src.text.len);
     bool ok = src.translated
                   ? asm_assemble_mapped(&a, path, text, len, src.tr.lines, src.tr.nlines)
                   : asm_assemble(&a, path, text, len);

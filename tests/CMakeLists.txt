@@ -223,7 +223,7 @@ ca69_output_test(ca69_object_not_written_after_error empty.out
     THEN FAILS $<TARGET_FILE:ca69> error.s
     THEN FAILS $<TARGET_FILE:od69> error.o)
 # Scopes: exports by name alone, one import for a name imported in two
-# scopes, and labels (-g) with the names of their scopes.
+# scopes, and the debug information (-g): scopes, lines and symbols.
 ca69_output_test(ca69_object_scopes scopes.od69
     $<TARGET_FILE:ca69> -g scopes.s
     THEN $<TARGET_FILE:od69> scopes.o)

@@ -15,9 +15,9 @@ static void usage(FILE *out)
 {
     fputs("Usage: od69 [options] file...\n"
           "\n"
-          "Prints the segments, fixups, imports, exports, assertions and labels of\n"
-          "each object file. For a library, prints its members, with the names they\n"
-          "export, then each member as an object file.\n"
+          "Prints the segments, fixups, imports, exports, assertions and debug\n"
+          "information of each object file. For a library, prints its members, with\n"
+          "the names they export, then each member as an object file.\n"
           "\n"
           "Options:\n"
           "  -h, --help       Show this help and exit\n"

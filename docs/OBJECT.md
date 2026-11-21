@@ -7,7 +7,8 @@ the specification. `src/common/objfile.c` implements it.
 An object file holds the code of one assembled source file: its segments
 (bytes, some of which may be uninitialized, plus fixups for the values
 the linker fills in), the symbols it imports, the symbols it exports,
-the assertions the linker checks, and (with `ca69 -g`) its other labels.
+the assertions the linker checks, and (with `ca69 -g`) debug
+information: its symbols, lines, scopes and source files.
 
 ## Conventions
 
@@ -62,7 +63,10 @@ listed below are skipped.
 | 4 | imports |
 | 5 | exports |
 | 6 | assertions |
-| 7 | labels (only with `ca69 -g`) |
+| 7 | symbols (debug information) |
+| 8 | lines (debug information) |
+| 9 | scopes (debug information) |
+| 10 | file sizes (debug information) |
 
 Each section's entries must fill it exactly.
 
@@ -188,22 +192,103 @@ none. A kind 2 assertion has failed unless its value is an address
 starts in. The segment must be in the linker's configuration, and
 direct. A failed error makes the link fail.
 
-### Labels (id 7)
+### Debug information (ids 7 to 10)
 
-Written only by `ca69 -g` (`--debug-info`), and only if there are
-labels; without it the section is absent. A count, then for each label
-that isn't exported, in the order their names first appear in the
-source:
+Written only by `ca69 -g` (`--debug-info`); without it the four
+sections are absent. Each is written only if it has entries. The
+linker uses the labels for its label file (`ld69 -Ln`), and all of it
+for its debug file (`--dbgfile`, cc65's format).
+
+A *span* is 12 bytes: `u32` segment (an index into the segments), `u32`
+offset in it and `u32` size, at least 1; the bytes must lie within the
+segment. A *span list* is a count, then the spans. A *line list* is a
+count, then each line as a `u32` index into the lines.
+
+#### Symbols (id 7)
+
+A count, then for each symbol of the source, numbered from 0, in the
+order their names first appear in it: labels, constants (`=`, `.set`,
+the members of a `.struct`, `.union` or `.enum`, `-D`'s) and imports.
+Unnamed labels aren't written, nor imports the imports section hasn't
+got (ones nothing used). A variable (`.set`) is one symbol, with its
+last value and the lines of all its definitions, as in ca65.
 
 | Type | Contents |
 |---|---|
-| string | name: not empty, with the names of the scopes it is in (`pr::inner`; anonymous scopes left out); a cheap local with its `@` (`pr::@c`). The same name may appear more than once. |
-| position | where it is defined |
-| expression | its address: a segment + an offset, or a constant in an `.org` region |
+| string | name: not empty; its own, without the names of its scopes; a cheap local with its `@` (`@c`) |
+| `u8` | kind: 1 for a label, 2 for a constant, 3 for an import |
+| address size | as an export's would be: declared, or its value's |
+| `u8` | flags: bit 0 exported, bit 1 has a value (others reserved: 0); an import has no value |
+| `u8` | reserved: 0 |
+| `u32` | scope: an index into the scopes |
+| `u32` | parent: for a cheap local, 1 + the index of the label or constant it belongs to (the one whose definition started its scope); 0 for none |
+| `u32` | size in bytes: a label's is the bytes its line made, a structure member's the member's; 0 for none |
+| position | where it is defined (an import: its `.import`) |
+| line list | the lines defining it |
+| line list | the lines referring to it (`.export` and `.global` count) |
 
-Unnamed labels aren't written, nor `=` constants that aren't exported.
-(Exports and imports are named without their scopes, as in ca65.)
-The linker uses labels only for its label file (`ld69 -Ln`).
+then for an import:
+
+| Type | Contents |
+|---|---|
+| `u32` | an index into the imports |
+
+and for a label or constant that has a value (flag bit 1):
+
+| Type | Contents |
+|---|---|
+| expression | its value: a label's a segment + an offset, or a constant in an `.org` region |
+
+A constant whose value names an import the imports section hasn't got
+has no value, so `-g` doesn't add imports.
+
+#### Lines (id 8)
+
+A count, then for each line that made bytes, or defines or refers to a
+symbol, numbered from 0:
+
+| Type | Contents |
+|---|---|
+| position | its file and line (column 0) |
+| `u8` | type: 0 for a line of a file or of a `.repeat`'s body, 2 for a line of a macro's body |
+| `u8` | reserved: 0 |
+| `u16` | reserved: 0 |
+| `u32` | count: for type 2, the macro expansions open, its own included; for type 0, the `.repeat`s open (0 for a file's line) |
+| span list | the bytes it made: one span in each segment each time it was being read |
+
+These are ca65's line records. While a statement is assembled, these
+lines are active and get its bytes: the line of the innermost file
+being read (a line that calls a macro, or ends a `.repeat`, has all
+the expansion's bytes), the line of the body that each macro
+expansion being read is at, and that of each `.repeat`. A line is its
+file, line, type and count: a body line read in two expansions is one
+line, with a span for each.
+
+#### Scopes (id 9)
+
+A count, then for each scope, numbered from 0; scope 0 is the file's,
+and each other scope is in one before it:
+
+| Type | Contents |
+|---|---|
+| string | name: empty for the file's scope and anonymous ones |
+| `u8` | kind: 0 for the file's, 1 for `.scope`, 2 for `.proc`, 3 for `.struct` or `.union`, 4 for `.enum` |
+| `u8` | reserved: 0 |
+| `u16` | reserved: 0 |
+| `u32` | parent: 1 + the index of the scope it is in; 0 for the file's |
+| `u32` | size in bytes: for a `.scope` or `.proc`, the bytes it put in the segment it opened in; for a structure, its size; for the file's, the bytes of `CODE`; 0 for an enum |
+| `u32` | 1 + the index of the symbol naming it (a `.proc`'s label), or 0 |
+| span list | the bytes made in it: one span in each segment |
+
+#### File sizes (id 10)
+
+A count, then for each source file read (the main file, those it
+includes, and those read by `.incbin`):
+
+| Type | Contents |
+|---|---|
+| `u32` | the file: 1 + an index into the file table |
+| `u32` | its size in bytes (a translated source's, `ca69 --dialect`: the original's) |
 
 ## Expressions
 

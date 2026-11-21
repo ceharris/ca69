@@ -5,8 +5,29 @@ segment CODE: absolute, align 1, 12 bytes
 import putc: absolute  at scopes.s:7:17
 export reset_count: direct constant = 3  at scopes.s:8:1
 export shared: absolute label = (+ [CODE] 10)  at scopes.s:22:1
-label reset = [CODE]  at scopes.s:5:17
-label reset::inner = [CODE]  at scopes.s:9:1
-label reset::@loop = (+ [CODE] 3)  at scopes.s:10:1
-label io::inner = (+ [CODE] 8)  at scopes.s:17:1
-label io::deep = (+ [CODE] 9)  at scopes.s:19:1
+file scopes.s: 596 bytes
+scope 0: file, 12 bytes, spans [CODE] 0000-000B
+scope 1 reset: proc in 0, 5 bytes, symbol 0, spans [CODE] 0000-0004
+scope 2 io: scope in 0, 5 bytes, spans [CODE] 0005-0009
+scope 3: scope in 2, 1 bytes, spans [CODE] 0009-0009
+line 0: scopes.s:5
+line 1: scopes.s:6
+line 2: scopes.s:7
+line 3: scopes.s:8
+line 4: scopes.s:9, spans [CODE] 0000-0002
+line 5: scopes.s:10, spans [CODE] 0003-0004
+line 6: scopes.s:14
+line 7: scopes.s:15
+line 8: scopes.s:16, spans [CODE] 0005-0007
+line 9: scopes.s:17, spans [CODE] 0008-0008
+line 10: scopes.s:19, spans [CODE] 0009-0009
+line 11: scopes.s:22, spans [CODE] 000A-000B
+symbol 0 reset: absolute label, scope 0, 5 bytes = [CODE] def 0  at scopes.s:5:17
+symbol 1 reset_count: direct constant exported, scope 1 = 3 def 3 ref 1  at scopes.s:8:1
+symbol 2 putc: absolute import, scope 1 = putc def 2 ref 4  at scopes.s:7:17
+symbol 3 inner: absolute label, scope 1, 3 bytes = [CODE] def 4  at scopes.s:9:1
+symbol 4 @loop: absolute label, scope 1, of 3, 2 bytes = (+ [CODE] 3) def 5 ref 5  at scopes.s:10:1
+symbol 5 putc: absolute import, scope 2 = putc def 7 ref 8  at scopes.s:15:17
+symbol 6 inner: absolute label, scope 2, 1 bytes = (+ [CODE] 8) def 9  at scopes.s:17:1
+symbol 7 deep: absolute label, scope 3, 1 bytes = (+ [CODE] 9) def 10  at scopes.s:19:1
+symbol 8 shared: absolute label exported, scope 0, 2 bytes = (+ [CODE] 10) def 11 ref 6  at scopes.s:22:1

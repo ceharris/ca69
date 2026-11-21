@@ -67,6 +67,8 @@ typedef struct InputLineStart {
 
 typedef struct InputSource {
     InputKind kind;
+    uint32_t dbg_act; /* 1 + the debug information's activation of the line
+                         it is reading (dbginfo.h), or 0 */
     /* A file: */
     Scanner scanner;
     StrBuf text;    /* the file's contents */

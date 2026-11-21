@@ -43,6 +43,7 @@
 #include <stdint.h>
 
 #include "common/expr.h"
+#include "ca69/dbginfo.h"
 #include "ca69/exprparse.h"
 #include "ca69/input.h"
 #include "ca69/listing.h"
@@ -85,7 +86,7 @@ typedef struct AsmOptions {
     const char *const *bin_include_dirs; /* likewise by .incbin
                                             (--bin-include-dir); not owned */
     size_t nbin_include_dirs;
-    bool debug_info;   /* write labels into the object (-g) */
+    bool debug_info;   /* write the debug information into the object (-g) */
     bool listing;      /* record lines for a listing (-l) */
     bool list_expansions; /* list macro expansions' lines (--list-expansions) */
     uint32_t list_bytes;  /* bytes listed a line at most, 0 for no limit
@@ -145,6 +146,8 @@ typedef struct AsmStmt {
     size_t frag;   /* while assembling: the fragment holding its bytes */
     size_t line;   /* the listing line it is listed with (Listing.lines),
                       or LISTING_NONE */
+    uint32_t dbg_set; /* the lines active when it started (dbginfo.h), or
+                         DBG_NONE */
 } AsmStmt;
 
 /* How an operand value is stored, and the values it accepts. */
@@ -422,6 +425,7 @@ typedef struct Asm {
 
     InputStack input; /* while assembling: the files being read */
     Listing list;
+    DbgInfo dbg;      /* for the debug information (always recorded) */
     AsmMacro *macros;
     size_t nmacros;
     size_t macros_cap;

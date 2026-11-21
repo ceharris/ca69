@@ -417,8 +417,10 @@ static bool dir_include(Asm *a)
     }
     StrBuf text = STRBUF_INIT;
     bool ok = read_file(path, &text);
-    if (ok)
+    if (ok) {
         input_push(&a->input, path, sb_cstr(&text), text.len);
+        dbg_file(&a->dbg, srcfile_add(path), text.len);
+    }
     sb_free(&text);
     free(path);
     return ok;
@@ -432,6 +434,8 @@ static bool dir_incbin(Asm *a)
         return false;
     StrBuf data = STRBUF_INIT;
     bool ok = read_file(path, &data);
+    if (ok)
+        dbg_file(&a->dbg, srcfile_add(path), data.len);
     free(path);
     size_t start = 0, size = data.len;
     for (int i = 0; ok && i < 2 && asm_cur(a)->kind == TOK_COMMA; i++) {

@@ -7,3 +7,5 @@
 *.dat binary
 # A legacy source with CR LF line ends, kept as they are.
 tests/data/tr69/sample.asm binary
+# A source whose size an expected object dump records (scopes.od69).
+tests/data/scopes.s text eol=lf
