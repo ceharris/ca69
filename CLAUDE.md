@@ -209,7 +209,9 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   Tests that check ld69's messages assemble in a fixture
   (`FIXTURES_SETUP`) and match stderr with `PASS_REGULAR_EXPRESSION`.
   `tests/link/mk2/` is the SB 6809 Mk2 ROM, ported from lwasm; its
-  README says how its expected image was built.
+  README says how its expected image was built. `tests/link/lib/` has
+  the tests of linking libraries (its README). cmake also takes `-L`
+  as its own option, so a test of ld69's `-L` runs ld69 directly.
 - `tests/golden/` — golden instruction-encoding files; format in its README.
   `test_encoding` compares ca69 with the files listed in
   `CA69_ENCODING_FILES` (`tests/CMakeLists.txt`).
