@@ -2488,7 +2488,7 @@ Git 16258d812: `src/ar65/`, `src/ld65/library.c`, `main.c`,
 - A member is named by the file name without its directories
   (`d/l1.o` is `l1.o`). `r` with a name already there replaces that
   member in its place (silently, unless the file is older than the
-  member: see "Open questions", modification times); otherwise the member goes at the
+  member: ar69 leaves modification times out, below); otherwise the member goes at the
   end. The same name twice in one command leaves one member, the last.
   `r` creates the library if there is none ("Library 'x' will be
   created" with `v`); `d`, `t` and `x` need one to exist.
@@ -2570,9 +2570,12 @@ Git 16258d812: `src/ar65/`, `src/ld65/library.c`, `main.c`,
 - `x` writes the member's bytes exactly as `r` read them, so an
   extracted object is identical to the one added (a test compares
   them).
-- No modification times (an open question below): ar65 records each
-  file's, warns when replacing a member by an older file, and gives an
-  extracted file the member's time. Standard C can't read or set them.
+- No modification times (decided by the user in review of #57): ar65
+  records each file's, warns when replacing a member by an older file,
+  and gives an extracted file the member's time. Standard C can't read
+  or set them (`src/` uses no POSIX APIs), and without them a library
+  depends only on its members' bytes and order: the same inputs always
+  make the same file, which tests can compare.
 - `od69` also reads libraries (recognized by their magic): it prints
   the index, then each member as it prints an object, after a line
   naming it. It is how the tests see the index.
@@ -3067,18 +3070,8 @@ task 3's part of `tools/ca65ref.py`).
 
 ## Open questions
 
-For the milestone 8 plan (see "Libraries (milestone 8)"):
-
-1. **Modification times.** ar65 records each member's file time,
-   warns when `r` replaces a member by an older file, and gives an
-   extracted file the member's time. Standard C (`src/` uses no POSIX
-   APIs) can read neither, nor set them. Proposed: leave them out, so a
-   library depends only on its members' bytes and order (the same
-   inputs always make the same file, which tests can compare).
-   Otherwise: a small portability layer over `stat` / `_stat` and
-   `utime` / `_utime`, and the time in the index.
-
-(Earlier: Parentheses in the `as9` dialect were settled when
+None at present. (Modification times in libraries were settled in
+review of #57: left out; see "Libraries (milestone 8)". Parentheses in the `as9` dialect were settled when
 milestone 7 was designed: see "Translating legacy sources (milestone
 7)". The label-file formats and `--bin-include-dir` were settled in
 review of #32: see "Milestone 4 outputs".)
