@@ -51,6 +51,7 @@ configure_file(src/common/version.h.in ${PROJECT_BINARY_DIR}/generated/version.h
 enable_testing()
 
 add_subdirectory(src/common)
+add_subdirectory(src/ar69)
 add_subdirectory(src/ca69)
 add_subdirectory(src/ld69)
 add_subdirectory(src/od69)
