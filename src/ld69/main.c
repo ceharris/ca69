@@ -5,14 +5,19 @@
 #include <string.h>
 
 #include "common/diag.h"
+#include "common/fileio.h"
 #include "common/mem.h"
+#include "common/strbuf.h"
 #include "ld69/config.h"
 #include "ld69/link.h"
 #include "version.h"
 
 static void usage(FILE *out)
 {
-    fputs("Usage: ld69 -C config [options] file.o...\n"
+    fputs("Usage: ld69 -C config [options] file...\n"
+          "\n"
+          "The files are object files and libraries, linked in the order given; a\n"
+          "library links only the members that what comes before it needs.\n"
           "\n"
           "Options:\n"
           "  -C, --config FILE  Read the linker configuration from FILE\n"
@@ -23,92 +28,230 @@ static void usage(FILE *out)
           "  -Ln FILE           Write a label file (NAME=0xVALUE lines) to FILE:\n"
           "                     every export, then the labels of objects\n"
           "                     assembled with ca69 -g\n"
+          "  --lib FILE         Link the library FILE (looked for as a library)\n"
+          "  --obj FILE         Link the object file FILE (looked for as an object)\n"
+          "  -L, --lib-path DIR Look for libraries in DIR too\n"
+          "  --obj-path DIR     Look for object files in DIR too\n"
+          "  -u, --force-import SYM[:SIZE]\n"
+          "                     Import SYM (SIZE absolute or direct), as if an\n"
+          "                     object did\n"
           "  -h, --help         Show this help and exit\n"
-          "  -V, --version      Show the version and exit\n",
+          "  -V, --version      Show the version and exit\n"
+          "\n"
+          "A file named *.lib or *.a, or given with --lib, is looked for in the\n"
+          "current directory, then each -L directory, then the directory in\n"
+          "LD69_LIB; one named *.o or *.obj, or given with --obj, likewise with\n"
+          "--obj-path and LD69_OBJ. Other names are used as given.\n",
           out);
 }
 
-/* Link the objects; errors are reported through diag. */
-static void link_files(const char *config_path, const char **inputs, size_t ninputs,
-                       const char *output, const char *map, bool verbose_map,
-                       const char *labels)
+typedef enum InputKind {
+    INPUT_ANY,          /* by its name's extension */
+    INPUT_LIB,
+    INPUT_OBJ
+} InputKind;
+
+typedef struct Input {
+    const char *name;
+    InputKind kind;
+} Input;
+
+/* Directories to look for files in. */
+typedef struct SearchPath {
+    const char **dirs;
+    size_t ndirs;
+    size_t cap;
+} SearchPath;
+
+static void add_dir(SearchPath *p, const char *dir)
+{
+    if (!dir || !*dir)
+        return;
+    p->dirs = xgrow(p->dirs, &p->cap, p->ndirs + 1, sizeof *p->dirs);
+    p->dirs[p->ndirs++] = dir;
+}
+
+/* What an input's name says it is, as ld65 reads extensions. */
+static InputKind kind_of(const char *name)
+{
+    static const char *const libs[] = { "lib", "LIB", "a", "A" };
+    static const char *const objs[] = { "o", "O", "obj", "OBJ" };
+    const char *dot = strrchr(name, '.');
+    if (!dot || strchr(dot, '/') || strchr(dot, '\\'))
+        return INPUT_ANY;
+    for (int i = 0; i < 4; i++) {
+        if (strcmp(dot + 1, libs[i]) == 0)
+            return INPUT_LIB;
+        if (strcmp(dot + 1, objs[i]) == 0)
+            return INPUT_OBJ;
+    }
+    return INPUT_ANY;
+}
+
+/*
+ * The file to read for an input: its name, if a file is there, or else
+ * the first of the directories that has it. NULL after reporting an error
+ * if none does; the caller frees the result.
+ */
+static char *find_input(const Input *in, const SearchPath *path)
+{
+    if (file_exists(in->name) || !path)
+        return xstrdup(in->name);
+    for (size_t i = 0; i < path->ndirs; i++) {
+        StrBuf name = STRBUF_INIT;
+        sb_printf(&name, "%s/%s", path->dirs[i], in->name);
+        if (file_exists(sb_cstr(&name)))
+            return sb_detach(&name);
+        sb_free(&name);
+    }
+    diag_error(NULL, "input file '%s' not found", in->name);
+    return NULL;
+}
+
+typedef struct Options {
+    const char *config_path;
+    const char *output;
+    const char *map;
+    bool verbose_map;
+    const char *labels;
+    Input *inputs;
+    size_t ninputs;
+    SearchPath lib_path;
+    SearchPath obj_path;
+    const char **forced;
+    size_t nforced;
+} Options;
+
+/* Add a forced import, "SYM" or "SYM:SIZE"; false after reporting an error. */
+static bool force_import(Linker *l, const char *arg)
+{
+    const char *colon = strchr(arg, ':');
+    ObjAddrSize size = OBJ_ADDR_ABSOLUTE;
+    if (colon) {
+        const char *s = colon + 1;
+        if (strcmp(s, "direct") == 0) {
+            size = OBJ_ADDR_DIRECT;
+        } else if (strcmp(s, "absolute") != 0 && strcmp(s, "abs") != 0) {
+            diag_error(NULL, "address size '%s' is unknown (use absolute or direct)", s);
+            return false;
+        }
+    }
+    size_t len = colon ? (size_t)(colon - arg) : strlen(arg);
+    if (len == 0) {
+        diag_error(NULL, "-u needs a symbol name");
+        return false;
+    }
+    char *name = xstrndup(arg, len);
+    link_force_import(l, name, size);
+    free(name);
+    return true;
+}
+
+/* Link the inputs; errors are reported through diag. */
+static void link_files(const Options *o)
 {
     Config cfg;
     config_init(&cfg);
-    if (config_read(&cfg, config_path)) {
+    if (config_read(&cfg, o->config_path)) {
         Linker l;
         link_init(&l, &cfg);
         bool ok = true;
-        for (size_t i = 0; i < ninputs; i++)
-            ok = link_read_object(&l, inputs[i]) && ok;
-        if (ok && link_run(&l) && link_write(&l, output)) {
-            if (map)
-                link_write_map(&l, map, verbose_map);
-            if (labels)
-                link_write_labels(&l, labels);
+        for (size_t i = 0; i < o->nforced; i++)
+            ok = force_import(&l, o->forced[i]) && ok;
+        for (size_t i = 0; i < o->ninputs; i++) {
+            const Input *in = &o->inputs[i];
+            InputKind kind = in->kind == INPUT_ANY ? kind_of(in->name) : in->kind;
+            const SearchPath *path = kind == INPUT_LIB   ? &o->lib_path
+                                     : kind == INPUT_OBJ ? &o->obj_path
+                                                         : NULL;
+            char *file = find_input(in, path);
+            ok = file && link_read_file(&l, file) && ok;
+            free(file);
+        }
+        if (ok && link_run(&l) && link_write(&l, o->output)) {
+            if (o->map)
+                link_write_map(&l, o->map, o->verbose_map);
+            if (o->labels)
+                link_write_labels(&l, o->labels);
         }
         link_free(&l);
     }
     config_free(&cfg);
 }
 
+/* The argument after option `arg`, or NULL after reporting that it's missing. */
+static const char *option_arg(int argc, char **argv, int *i, const char *what)
+{
+    if (*i + 1 < argc)
+        return argv[++*i];
+    diag_error(NULL, "%s needs %s", argv[*i], what);
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
     diag_set_program("ld69");
 
-    const char *config_path = NULL;
-    const char *output = "a.out";
-    const char *map = NULL;
-    bool verbose_map = false;
-    const char *labels = NULL;
-    const char **inputs = xcalloc((size_t)argc, sizeof *inputs);
-    size_t ninputs = 0;
+    Options o;
+    memset(&o, 0, sizeof o);
+    o.output = "a.out";
+    o.inputs = xcalloc((size_t)argc, sizeof *o.inputs);
+    o.forced = xcalloc((size_t)argc, sizeof *o.forced);
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
+        const char *v;
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             usage(stdout);
-            free(inputs);
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("ld69 %s\n", CA69_VERSION_STRING);
-            free(inputs);
             return 0;
         } else if (strcmp(arg, "-C") == 0 || strcmp(arg, "--config") == 0) {
-            if (i + 1 < argc)
-                config_path = argv[++i];
-            else
-                diag_error(NULL, "%s needs a file name", arg);
+            if ((v = option_arg(argc, argv, &i, "a file name")))
+                o.config_path = v;
         } else if (strcmp(arg, "-o") == 0) {
-            if (i + 1 < argc)
-                output = argv[++i];
-            else
-                diag_error(NULL, "-o needs a file name");
+            if ((v = option_arg(argc, argv, &i, "a file name")))
+                o.output = v;
         } else if (strcmp(arg, "-m") == 0 || strcmp(arg, "--mapfile") == 0) {
-            if (i + 1 < argc)
-                map = argv[++i];
-            else
-                diag_error(NULL, "%s needs a file name", arg);
+            if ((v = option_arg(argc, argv, &i, "a file name")))
+                o.map = v;
         } else if (strcmp(arg, "-Ln") == 0) {
-            if (i + 1 < argc)
-                labels = argv[++i];
-            else
-                diag_error(NULL, "-Ln needs a file name");
+            if ((v = option_arg(argc, argv, &i, "a file name")))
+                o.labels = v;
         } else if (strcmp(arg, "-vm") == 0) {
-            verbose_map = true; /* as in ld65, nothing without -m */
+            o.verbose_map = true; /* as in ld65, nothing without -m */
+        } else if (strcmp(arg, "--lib") == 0 || strcmp(arg, "--obj") == 0) {
+            if ((v = option_arg(argc, argv, &i, "a file name")))
+                o.inputs[o.ninputs++] = (Input){ v, arg[2] == 'l' ? INPUT_LIB : INPUT_OBJ };
+        } else if (strcmp(arg, "-L") == 0 || strcmp(arg, "--lib-path") == 0) {
+            if ((v = option_arg(argc, argv, &i, "a directory")))
+                add_dir(&o.lib_path, v);
+        } else if (strcmp(arg, "--obj-path") == 0) {
+            if ((v = option_arg(argc, argv, &i, "a directory")))
+                add_dir(&o.obj_path, v);
+        } else if (strcmp(arg, "-u") == 0 || strcmp(arg, "--force-import") == 0) {
+            if ((v = option_arg(argc, argv, &i, "a symbol name")))
+                o.forced[o.nforced++] = v;
         } else if (arg[0] == '-' && arg[1] != '\0') {
             diag_error(NULL, "unknown option '%s'", arg);
         } else {
-            inputs[ninputs++] = arg;
+            o.inputs[o.ninputs++] = (Input){ arg, INPUT_ANY };
         }
     }
+    /* After the options' directories, the environment's. */
+    add_dir(&o.lib_path, getenv("LD69_LIB"));
+    add_dir(&o.obj_path, getenv("LD69_OBJ"));
     if (diag_error_count() == 0) {
-        if (!config_path)
+        if (!o.config_path)
             diag_error(NULL, "no linker configuration (use -C file)");
-        else if (ninputs == 0)
+        else if (o.ninputs == 0)
             diag_error(NULL, "no input files (try 'ld69 --help')");
     }
     if (diag_error_count() == 0)
-        link_files(config_path, inputs, ninputs, output, map, verbose_map, labels);
-    free(inputs);
+        link_files(&o);
+    free(o.inputs);
+    free(o.forced);
+    free(o.lib_path.dirs);
+    free(o.obj_path.dirs);
     return diag_error_count() ? 1 : 0;
 }

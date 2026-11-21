@@ -1,0 +1,36 @@
+Modules list:
+-------------
+main.o:
+    CODE              Offs=0000  Size=000A  Align=00001  Fill=0000
+a.lib(putc.o):
+    CODE              Offs=000A  Size=0004  Align=00001  Fill=0000
+a.lib(puts.o):
+    CODE              Offs=000E  Size=000A  Align=00001  Fill=0000
+
+
+Segment list:
+-------------
+Name                 Start   End  Size  Align
+---------------------------------------------
+CODE                  C000  C017  0018  00001
+
+
+Exports list by name:
+---------------------
+putc                      C00A RLA    puts                      C00E RLA
+
+
+
+Exports list by value:
+----------------------
+putc                      C00A RLA    puts                      C00E RLA
+
+
+
+Imports list:
+-------------
+putc (a.lib(putc.o)):
+    a.lib(puts.o)             puts.s:2
+puts (a.lib(puts.o)):
+    main.o                    main.s:3
+

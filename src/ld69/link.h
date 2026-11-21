@@ -5,6 +5,13 @@
  * Linking: object files and a configuration in, one image per memory area
  * out (docs/PLAN.md, "Linker").
  *
+ * - Objects are added in command-line order. A library is searched where
+ *   it is added, as ld65 does (docs/PLAN.md, "Libraries (milestone 8)"):
+ *   a member is linked if it exports a name that something already linked
+ *   imports (or -u forces) and nothing linked exports, and the members are
+ *   gone through again until none is added. The members linked are added
+ *   then, in library order, named `lib(member)`.
+ *
  * - Every segment of every object must be in the configuration's SEGMENTS.
  *   The pieces of a segment (one per object that has it) are concatenated
  *   in the order the objects were added, each aligned to its own
@@ -51,6 +58,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "common/libfile.h"
 #include "common/objfile.h"
 #include "ld69/config.h"
 
@@ -110,6 +118,12 @@ typedef struct LinkSymbol {
     int32_t value;
 } LinkSymbol;
 
+/* An import forced on the command line (-u). */
+typedef struct LinkForced {
+    StrId name;         /* in Linker.names */
+    ObjAddrSize addrsize;
+} LinkForced;
+
 typedef struct Linker {
     const Config *cfg;
     LinkObject *objs;
@@ -123,6 +137,12 @@ typedef struct Linker {
     size_t syms_cap;
     size_t *sym_of;     /* per name in `names`: 1 + index into syms, or 0 */
     size_t sym_of_cap;
+    uint8_t *name_use;  /* per name in `names`: imported or exported so far
+                           (LINK_IMPORTED, LINK_EXPORTED), for library searches */
+    size_t name_use_cap;
+    LinkForced *forced;
+    size_t nforced;
+    size_t forced_cap;
 } Linker;
 
 void link_init(Linker *l, const Config *cfg);
@@ -131,8 +151,25 @@ void link_free(Linker *l);
 /* Add an object, taking its contents (*obj is left empty). */
 void link_add_object(Linker *l, ObjFile *obj, const char *name);
 
-/* Read an object file and add it; false after reporting an error. */
-bool link_read_object(Linker *l, const char *path);
+/*
+ * Search a library, adding the members needed so far (see above); `name`
+ * is the library's, for messages and the map. False after reporting an
+ * error (a member that isn't a valid object).
+ */
+bool link_add_library(Linker *l, const LibFile *lib, const char *name);
+
+/*
+ * Read an object file or a library (told apart by their magic) and add
+ * it; false after reporting an error.
+ */
+bool link_read_file(Linker *l, const char *path);
+
+/*
+ * Import `name` as if an object did (ld69 -u), before any object is
+ * added: it pulls in the library member that exports it, and must be
+ * exported by something.
+ */
+void link_force_import(Linker *l, const char *name, ObjAddrSize addrsize);
 
 /*
  * Place the segments and fill in the fixups, into Linker.areas. Returns

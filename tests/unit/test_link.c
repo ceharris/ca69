@@ -6,6 +6,7 @@
 
 #include "common/diag.h"
 #include "common/fileio.h"
+#include "common/mem.h"
 #include "common/strbuf.h"
 #include "ld69/config.h"
 #include "ld69/link.h"
@@ -778,8 +779,106 @@ static void test_write(void)
     remove("test_link_b.tmp");
 }
 
+/* Add object `o` to `lib` as member `name`. */
+static void member(LibFile *lib, const char *name, ObjFile *o)
+{
+    StrBuf enc = STRBUF_INIT;
+    CHECK(obj_encode(o, &enc));
+    CHECK(lib_add(lib, name, (const uint8_t *)sb_cstr(&enc), enc.len, name));
+    sb_free(&enc);
+}
+
+/*
+ * A library: the program imports `two`, which imports `one` (a member
+ * before it, linked on a second pass) and `three` (after it, on the same
+ * pass); `none` is never needed. Members come in library order, after
+ * the objects before the library and before those after it.
+ */
+static void test_library(void)
+{
+    setup("MEMORY { ROM: start = $8000, size = $100; }\n"
+          "SEGMENTS { CODE: load = ROM; }");
+    ObjFile *p = object(), *one = object(), *two = object(), *three = object();
+    segment(p, "CODE", 1, "aa");
+    uint32_t t = import(p, "two", 1);
+    fixup(p, 0, 0, OBJ_FIX_BYTE, expr_unary(at(0), OP_LOBYTE, expr_symbol(at(0), t)), 1);
+    segment(one, "CODE", 1, "01");
+    export(one, "one", seg_plus(0, 0), 1);
+    segment(two, "CODE", 1, "02");
+    export(two, "two", seg_plus(0, 0), 1);
+    import(two, "one", 1);
+    import(two, "three", 1);
+    fixup(two, 0, 0, OBJ_FIX_BYTE, expr_binary(at(0), OP_SUB, expr_symbol(at(0), 1),
+                                              expr_symbol(at(0), 0)), 1);
+    segment(three, "CODE", 1, "03");
+    export(three, "three", seg_plus(0, 0), 1);
+    ObjFile none;
+    obj_init(&none);
+    segment(&none, "CODE", 1, "ff");
+    export(&none, "none", seg_plus(0, 0), 1);
+
+    LibFile lib;
+    lib_init(&lib);
+    member(&lib, "none.o", &none);
+    member(&lib, "one.o", one);
+    member(&lib, "two.o", two);
+    member(&lib, "three.o", three);
+    obj_free(&none);
+
+    link_init(&lk, &cfg);
+    link_add_object(&lk, p, "p.o");
+    diag_set_sink(capture_sink, NULL);
+    CHECK(link_add_library(&lk, &lib, "t.lib"));
+    bool ok = link_run(&lk);
+    diag_set_sink(NULL, NULL);
+    CHECK(ok);
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    CHECK_INT_EQ(lk.nobjs, 4);
+    CHECK_STR_EQ(lk.objs[1].name, "t.lib(one.o)");
+    CHECK_STR_EQ(lk.objs[2].name, "t.lib(two.o)");
+    CHECK_STR_EQ(lk.objs[3].name, "t.lib(three.o)");
+    /* p's byte is the low byte of two ($8002); two's is three - one. */
+    CHECK_STR_EQ(image(0), "02010203");
+    lib_free(&lib);
+    teardown();
+}
+
+/* A member whose object is damaged is an error when it is needed. */
+static void test_library_damaged(void)
+{
+    setup("MEMORY { ROM: start = $8000, size = $100; }\n"
+          "SEGMENTS { CODE: load = ROM; }");
+    ObjFile *p = object();
+    segment(p, "CODE", 1, "aa");
+    import(p, "x", 1);
+    LibFile lib;
+    lib_init(&lib);
+    lib.members = xcalloc(1, sizeof *lib.members);
+    lib.nmembers = lib.members_cap = 1;
+    lib.members[0].name = xstrdup("bad.o");
+    lib.members[0].data = xmalloc(12);
+    memcpy(lib.members[0].data, "CA69\2\0\0\0\0\0\0\0", 12); /* version 2.0 */
+    lib.members[0].size = 12;
+    lib.members[0].exports = xmalloc(sizeof(char *));
+    lib.members[0].exports[0] = xstrdup("x");
+    lib.members[0].nexports = 1;
+
+    link_init(&lk, &cfg);
+    link_add_object(&lk, p, "p.o");
+    diag_set_sink(capture_sink, NULL);
+    CHECK(!link_add_library(&lk, &lib, "t.lib"));
+    diag_set_sink(NULL, NULL);
+    CHECK_STR_EQ(sb_cstr(&messages), "0:0: t.lib(bad.o): not a valid object file: it is "
+                                     "version 2.0, and only version 1.x is supported");
+    CHECK_INT_EQ(lk.nobjs, 1);
+    lib_free(&lib);
+    teardown();
+}
+
 int main(void)
 {
+    RUN_TEST(test_library);
+    RUN_TEST(test_library_damaged);
     RUN_TEST(test_concatenate);
     RUN_TEST(test_alignment_and_start);
     RUN_TEST(test_uninitialized);
