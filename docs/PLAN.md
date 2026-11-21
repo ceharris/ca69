@@ -3104,7 +3104,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 8 done: #60; milestone 9's plan in review). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 9 planned: #61; task 1 next). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3372,8 +3372,8 @@ about 350 ("Libraries in ld69 as built (milestone 8, task 2)"), task
 3 to about 45 and the tool's 90 ("`.forceimport` and acceptance as
 built (milestone 8, task 3)").
 
-**Milestone 9 — planned, in review.** Linker features and debug
-information. Planned as these tasks (decisions under "Linker features
+**Milestone 9 — in progress.** Linker features and debug
+information. Planned in #61 as these tasks (decisions under "Linker features
 and debug information (milestone 9)", which has each task's scope):
 
 | Task | Work | Status |
@@ -3387,7 +3387,7 @@ and debug information (milestone 9)", which has each task's scope):
 Estimates are about 400, 250, 120, 500 and 400 lines of non-test
 source.
 
-**Next: review of milestone 9's plan**, then milestone 9, task 1.
+**Next: milestone 9, task 1.**
 
 ## Open questions
 
