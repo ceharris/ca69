@@ -122,6 +122,14 @@ typedef struct Options {
     size_t nforced;
 } Options;
 
+static void free_options(Options *o)
+{
+    free(o->inputs);
+    free(o->forced);
+    free(o->lib_path.dirs);
+    free(o->obj_path.dirs);
+}
+
 /* Add a forced import, "SYM" or "SYM:SIZE"; false after reporting an error. */
 static bool force_import(Linker *l, const char *arg)
 {
@@ -202,9 +210,11 @@ int main(int argc, char **argv)
         const char *v;
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             usage(stdout);
+            free_options(&o);
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("ld69 %s\n", CA69_VERSION_STRING);
+            free_options(&o);
             return 0;
         } else if (strcmp(arg, "-C") == 0 || strcmp(arg, "--config") == 0) {
             if ((v = option_arg(argc, argv, &i, "a file name")))
@@ -249,9 +259,6 @@ int main(int argc, char **argv)
     }
     if (diag_error_count() == 0)
         link_files(&o);
-    free(o.inputs);
-    free(o.forced);
-    free(o.lib_path.dirs);
-    free(o.obj_path.dirs);
+    free_options(&o);
     return diag_error_count() ? 1 : 0;
 }
