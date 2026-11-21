@@ -16,7 +16,7 @@
 | `ca69` | Assembler: source → object file (+ optional listing)        | Milestone 1–4 |
 | `ld69` | Linker: object files + config → binary/S-record/Intel HEX, map, labels | Milestone 2–4 |
 | `od69` | Object file dumper (debugging aid, like `od65`)             | Milestone 2 |
-| `ar69` | Library archiver; linker pulls only needed members          | Later (design for it now) |
+| `ar69` | Library archiver; linker pulls only needed members          | Milestone 8 |
 
 All tools share a common library (`src/common`).
 
@@ -1974,7 +1974,9 @@ generic label file (`-Ln`) writes the qualified name instead
 can strip the qualifier. A `vice` format (milestone 9) writes plain
 names, as ld65's.
 
-**Libraries (milestone 8).** `ar69` with ar65's operations (`r` add or
+**Libraries (milestone 8).** (The outline as first decided; the plan
+is under "Libraries (milestone 8)" after milestone 7's section.)
+`ar69` with ar65's operations (`r` add or
 replace members, `d` delete, `t` list, `x` extract, `v` more verbose),
 and a library format of ca69's own, specified in `docs/LIBRARY.md`,
 holding the objects whole plus an index of each member's exports.
@@ -2468,6 +2470,186 @@ Each task depends on the one before. Task 1 can't produce every
 program's bytes on its own (forward references come in task 2), so its
 `tests/as9/` sources use backward references.
 
+### Libraries (milestone 8)
+
+Planned 2026-11-21, from the outline under "Milestones 5, 6, 8 and
+9". Checked with ar65 and ld65 2.19, by probes and their source (cc65
+Git 16258d812: `src/ar65/`, `src/ld65/library.c`, `main.c`,
+`filepath.c`). The library format is specified in `docs/LIBRARY.md`.
+
+**What ar65 does** (checked):
+
+- The command is `ar65 <operation> lib file...`: `r` adds or replaces
+  members (`a` too, for compatibility), `d` deletes, `t` lists (`l`
+  too), `x` extracts, and `v`, as a separate argument before the
+  operation (`ar65 v t x.lib`) or as `tv`, makes it more verbose. Only
+  the first letter of the operation counts, and the operation ends
+  the command line: everything after the library is a file.
+- A member is named by the file name without its directories
+  (`d/l1.o` is `l1.o`). `r` with a name already there replaces that
+  member in its place (silently, unless the file is older than the
+  member: ar69 leaves modification times out, below); otherwise the member goes at the
+  end. The same name twice in one command leaves one member, the last.
+  `r` creates the library if there is none ("Library 'x' will be
+  created" with `v`); `d`, `t` and `x` need one to exist.
+- `r` checks that each file is an object of the version ar65 reads
+  ("'c.s' is not an object file" otherwise). An export already
+  exported by another member is a warning ("External symbol 'used' in
+  module 'l1.o', library 'w3.lib', is duplicated in module 'dup.o'"),
+  and both stay.
+- `t` prints the members' names in library order, one per line; with
+  `v`, each name after its size in bytes (`%5lu `). `v v` with `r` or
+  `d` prints each member's exports as the index is written
+  (`Module 'l1.o' (1 exports):` then `  used`).
+- `x` finds the member by the file name's last part and writes it to
+  the file as named (`x t.lib out/l1.o` writes `out/l1.o`), byte for
+  byte as it was added. `d` of a member that isn't there is a warning
+  ("Module 'nothere.o' not found in library 't.lib'").
+- Every change writes the whole library again; an error leaves the old
+  one.
+
+**What ld65 does** (checked):
+
+- An input file is a library or an object by its magic, whatever its
+  name. A file named `*.lib`, or given with `--lib`, is looked for in
+  the current directory, then each `-L`/`--lib-path` directory, then
+  the directory in `LD65_LIB`; one named `*.o` or given with `--obj`,
+  likewise with `--obj-path` and `LD65_OBJ`. Other names are used as
+  given. (ld65 also looks under `CC65_HOME` and a directory compiled
+  in.)
+- Files are taken in command-line order, and a library is searched
+  where it appears: a member is linked if it exports a name that an
+  object or member already linked imports and nothing has exported
+  yet. The search goes through the library's members in library order,
+  again and again, until a pass adds nothing; so a member can pull in
+  another member of the same library, before or after it. A later
+  object's imports are never looked for in an earlier library (`ld65
+  t.lib m.o` leaves `m.o`'s imports unresolved), and a library's
+  imports are never looked for in an earlier library either, except in
+  a group (below).
+- The members linked are added, in library order (not the order they
+  were needed in), where the library is on the command line: their
+  pieces of each segment come after those of the objects before the
+  library and before those after it. Probe: `m.o` imports `used`
+  (in `l1.o`, which imports `helper`, in `l2.o`) and forces `forced`
+  (`l3.o`); with the library `l4 l1 l3 l2 l5`, `CODE` is `m.o`, `l1`,
+  `l3`, `l2`. A library none of whose members is needed is dropped
+  without a message.
+- The map's module list names a member `t.lib(l1.o)`, the library as
+  it was found.
+- `-u sym` (`--force-import sym`, with `sym:addrsize` for an address
+  size) imports `sym` as if an object did, wherever on the command line
+  it is: ld65 takes the options before any file. An unresolved forced
+  import is an error without a position.
+- `-(` ... `-)` (`--start-group` ... `--end-group`) makes a group:
+  every library in it is searched again and again, together, until
+  nothing is added (`ld65 m.o u.lib v.lib` fails when `v.lib`'s member
+  imports from `u.lib`; with the two in a group it links).
+- The configuration's symbols (`define = yes`) are made after the
+  libraries are searched, so they don't count as exported in the
+  search: an import of `__CODE_SIZE__` links a member that exports
+  that name, and the link then fails with a duplicate.
+- `.forceimport name` in ca65 is `.import` written to the object even
+  if nothing refers to `name`; ca65 doesn't write an import nothing
+  refers to (nor does ca69). It takes `name: direct` as `.import` does.
+
+**ar69.** As ar65, with these decisions:
+
+- `ar69 [v...] OP lib [file...]`, `OP` one of `r` (`a`), `d`, `t`
+  (`l`), `x`, with `v` allowed as its second letter (`tv`, `rv`); `-h`
+  / `--help`, and `-V` / `--version` as in the other programs (ar65's
+  version is `V`, an operation). The messages are ar65's, in ca69's
+  form (`ar69: warning: ...`; `diag.h`).
+- A member's name is the file name after its last `/` or `\`, on every
+  platform. Names are compared exactly (case matters, as in ar65).
+- `r` checks each file by decoding it as an object (so a damaged object
+  is refused, not only a wrong magic), and takes its exports for the
+  index from it.
+- The new library is built in memory and written with `write_file`
+  once every operation has worked, so an error leaves the old file.
+- `x` writes the member's bytes exactly as `r` read them, so an
+  extracted object is identical to the one added (a test compares
+  them).
+- No modification times (decided by the user in review of #57): ar65
+  records each file's, warns when replacing a member by an older file,
+  and gives an extracted file the member's time. Standard C can't read
+  or set them (`src/` uses no POSIX APIs), and without them a library
+  depends only on its members' bytes and order: the same inputs always
+  make the same file, which tests can compare.
+- `od69` also reads libraries (recognized by their magic): it prints
+  the index, then each member as it prints an object, after a line
+  naming it. It is how the tests see the index.
+
+**ld69.** As ld65, with these decisions:
+
+- Libraries by magic; `--lib FILE` and `--obj FILE`; `-L DIR` /
+  `--lib-path DIR`, `--obj-path DIR`, `LD69_LIB` and `LD69_OBJ`, used
+  as ld65's are (current directory, then the options' directories in
+  order, then the variable's one directory). Not `CC65_HOME`'s
+  equivalent or a compiled-in directory: ld69 installs no libraries.
+- The search as ld65's: at the library's place, members in library
+  order, repeated until nothing is added, the configuration's symbols
+  not counting. Each member linked is an object like any other, named
+  `lib(member)` (`mk2.lib(monitor.o)`) in the map and in messages that
+  name an object.
+- `-u sym` / `--force-import sym[:size]`, the size `absolute` (`abs`)
+  or `direct` (the 6809 names: "Direct page segments"), taken before
+  any file as in ld65. Unresolved, it is reported as "unresolved import
+  'sym' (forced with -u)".
+- Library groups stay out unless needed (decided earlier, under
+  "Milestones 5, 6, 8 and 9"). They would be about 40 lines in task 2:
+  the search already loops over a library, so a group just loops over
+  several.
+
+**ca69.** `.forceimport name[: direct], ...`, as `.import`, the import
+written to the object whether or not anything refers to it.
+
+**Tests.**
+
+- Unit tests of the library format (round trips, and each rejection
+  `docs/LIBRARY.md` lists), as `objfile`'s.
+- Command-line tests of `ar69` (`ca69_output_test`): what `t`, `v t`
+  and `v v r` print, warnings and errors, and the library's contents
+  through `od69`; `x` compared byte for byte with the object added.
+- Link tests in `tests/link/`, as the others: a member pulled in by an
+  object, a member by another member (before and after it in the
+  library), members in library order, an unneeded library, an object
+  after the library left unresolved, `-L` and `--lib`, `-u`, and the
+  map's `lib(member)` names. Expected images as for the other link
+  tests (from lwasm, the same program at fixed addresses).
+- Tests compared with ld65: `tests/ca65/` takes tests of several
+  modules, some of them in libraries made with ar65 (by
+  `tools/ca65ref.py`) and ar69 (by ctest), linked in a given order, so
+  member selection and order are checked against ld65's, not only
+  against the probes above. The form of such a test (a file naming its
+  modules, libraries and command line) is settled in task 3.
+- Acceptance (the milestone table): the Mk2 ROM's modules other than
+  `vectors.s`, which imports `monitor` and `acia_isr`, in `mk2.lib`
+  (`monitor acia stdio registers`); `ld69 vectors.o mk2.lib` gives
+  `mk2.bin`, the same image as from the objects (every member is
+  needed, and in library order they come in the same order as in
+  `ld69_link_mk2`'s command line, since `vectors.o` has only
+  `VECTORS`). The map is compared too, the same as `mk2.map` but for
+  the members' names.
+
+**Tasks** (estimates in lines of non-test source):
+
+1. **The library format and `ar69`.** `docs/LIBRARY.md` (drafted with
+   this plan); `src/common/libfile` (model, encoding, decoding);
+   `src/ar69/` with `r`, `d`, `t`, `x`, `v`; `od69` on libraries.
+   About 550.
+2. **Libraries in `ld69`.** Libraries on the command line by magic,
+   the search and the members' order, `lib(member)` names, `--lib`,
+   `--obj`, `-L`/`--lib-path`, `--obj-path`, `LD69_LIB`/`LD69_OBJ`,
+   `-u`/`--force-import`. About 350.
+3. **`.forceimport` and acceptance.** `.forceimport` in `ca69`; tests
+   of several modules compared with ld65 (`tools/ca65ref.py` and
+   `tests/ca65/`); the Mk2 ROM from `mk2.lib`. Milestone 8 done. About
+   80, and the tool's part.
+
+Task 2 needs task 1; task 3's acceptance needs both, though
+`.forceimport` alone depends on nothing.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -2505,11 +2687,18 @@ program's bytes on its own (forward references come in task 2), so its
 ### Linker (`src/ld69`)
 
 1. Config file parser.
-2. Object (and later library) loader.
+2. Object and library loader (libraries from milestone 8: members
+   linked only when needed).
 3. Segment collection and placement.
 4. Symbol resolution.
 5. Fixup and assertion evaluation.
 6. Output writers (binary, S-record, Intel HEX), map file, label file.
+
+### Archiver (`src/ar69`, milestone 8)
+
+`ar69`'s operations, on the library model in `src/common/libfile`
+(the format of `docs/LIBRARY.md`, as `objfile` is `docs/OBJECT.md`'s),
+which `ld69` and `od69` read too.
 
 ### Translator (`src/tr69`, milestone 7)
 
@@ -2613,7 +2802,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-20 (milestone 7, task 4 merged: #56; milestone 7 done). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 8 planned, in review). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -2863,14 +3052,26 @@ built, about 1,450 (task 1 took in most of task 2's operand reading),
 65, 160 and 115, plus `tools/tr69check.py` (about 400 lines of
 Python). `docs/TR69.md` is `tr69`'s user's guide.
 
-**Next: milestone 8 (libraries).** Plan its tasks first, as earlier
-milestones were (a planning PR), from "Libraries (milestone 8)" and
-what milestone 6 left for it (above); the library format is to be
-specified in `docs/LIBRARY.md`.
+**Milestone 8 — planning.** Libraries: `ar69`, the library format
+(`docs/LIBRARY.md`), libraries in `ld69`, `.forceimport`. Planned in
+#57 as these tasks (decisions under "Libraries (milestone
+8)", which has each task's scope):
+
+| Task | Work | Status |
+|---|---|---|
+| 1 | The library format and `ar69`: `docs/LIBRARY.md`, `src/common/libfile`, `src/ar69/` (`r`, `d`, `t`, `x`, `v`), `od69` on libraries. | not started |
+| 2 | Libraries in `ld69`: by magic, ld65's search and member order, `lib(member)` names, `--lib`, `--obj`, `-L`/`--lib-path`, `--obj-path`, `LD69_LIB`/`LD69_OBJ`, `-u`/`--force-import`. | not started |
+| 3 | `.forceimport`; tests of several modules compared with ld65; the Mk2 ROM linked from `mk2.lib`. Milestone 8 done. | not started |
+
+Estimates are about 550, 350 and 80 lines of non-test source (and
+task 3's part of `tools/ca65ref.py`).
+
+**Next: review of #57**, then milestone 8, task 1.
 
 ## Open questions
 
-None at present. (Parentheses in the `as9` dialect were settled when
+None at present. (Modification times in libraries were settled in
+review of #57: left out; see "Libraries (milestone 8)". Parentheses in the `as9` dialect were settled when
 milestone 7 was designed: see "Translating legacy sources (milestone
 7)". The label-file formats and `--bin-include-dir` were settled in
 review of #32: see "Milestone 4 outputs".)
