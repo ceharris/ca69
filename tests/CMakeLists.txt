@@ -558,6 +558,36 @@ foreach(fmt srec ihex)
         THEN $<TARGET_FILE:ld69> --config hex-${fmt}.cfg -o hex.${ext} hex-${fmt}.o
         THEN ${CMAKE_COMMAND} -E compare_files hex.${ext} ${CMAKE_CURRENT_SOURCE_DIR}/link/hex.${ext})
 endforeach()
+# ... with an entry point (-e): the S9 record's address, and an Intel HEX
+# type 05 record before the end record (checked with srec_info). A symbol
+# for S-records, the same address as a number for Intel HEX.
+ld69_link_test(ld69_link_entry_srec
+    ${CMAKE_COMMAND} -E rm -f hex-entry-srec.o hex-entry.srec
+    THEN $<TARGET_FILE:ca69> -o hex-entry-srec.o hex.s
+    THEN $<TARGET_FILE:ld69> --config hex-srec.cfg -o hex-entry.srec -e start hex-entry-srec.o
+    THEN ${CMAKE_COMMAND} -E compare_files hex-entry.srec
+         ${CMAKE_CURRENT_SOURCE_DIR}/link/hex-entry.srec)
+set_tests_properties(ld69_link_entry_srec PROPERTIES FIXTURES_SETUP entry)
+ld69_link_test(ld69_link_entry_ihex
+    ${CMAKE_COMMAND} -E rm -f hex-entry-ihex.o hex-entry.hex
+    THEN $<TARGET_FILE:ca69> -o hex-entry-ihex.o hex.s
+    THEN $<TARGET_FILE:ld69> --config hex-ihex.cfg -o hex-entry.hex --entry 0xE000
+         hex-entry-ihex.o
+    THEN ${CMAKE_COMMAND} -E compare_files hex-entry.hex
+         ${CMAKE_CURRENT_SOURCE_DIR}/link/hex-entry.hex)
+add_test(NAME ld69_entry_invalid COMMAND ld69 --config x.cfg -e 0x10000 x.o)
+set_tests_properties(ld69_entry_invalid PROPERTIES
+    PASS_REGULAR_EXPRESSION
+    "invalid entry point '0x10000' \\(use a symbol, or an address from \\$0000 to \\$FFFF\\)")
+add_test(NAME ld69_entry_twice COMMAND ld69 --config x.cfg -e a --entry b x.o)
+set_tests_properties(ld69_entry_twice PROPERTIES
+    PASS_REGULAR_EXPRESSION "the entry point is given twice")
+add_test(NAME ld69_entry_undefined
+    COMMAND ld69 --config hex-srec.cfg -o hex-entry-undefined.srec -e nope hex-entry-srec.o
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+set_tests_properties(ld69_entry_undefined PROPERTIES
+    FIXTURES_REQUIRED entry
+    PASS_REGULAR_EXPRESSION "'nope' is imported by -e, but nothing exports it")
 # Code and data that load in ROM and run in RAM (run, align_load,
 # offset), and its map, with the segments at their run addresses.
 ld69_link_test(ld69_link_run
@@ -616,6 +646,21 @@ add_test(NAME ld69_label_file_scopes
             THEN $<TARGET_FILE:ld69> --config scopes.cfg -o scopes.bin -Ln scopes.lbl scopes.o
             THEN ${CMAKE_COMMAND} -E cat scopes.lbl
     WORKING_DIRECTORY ${LINK_TEST_DIR})
+# ... in VICE's format: the same labels, with plain names (checked
+# against ld65's file for the same labels, which lists them in another
+# order and the exported start twice).
+add_test(NAME ld69_label_file_vice
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/link/scopes-vice.lbl
+            ${CMAKE_COMMAND} -E rm -f scopes-vice.o scopes-vice.lbl
+            THEN $<TARGET_FILE:ca69> -g -o scopes-vice.o scopes.s
+            THEN $<TARGET_FILE:ld69> --config scopes.cfg -o scopes-vice.bin
+                 -Ln scopes-vice.lbl --label-format vice scopes-vice.o
+            THEN ${CMAKE_COMMAND} -E cat scopes-vice.lbl
+    WORKING_DIRECTORY ${LINK_TEST_DIR})
+add_test(NAME ld69_label_format_unknown COMMAND ld69 --config x.cfg --label-format ld65 x.o)
+set_tests_properties(ld69_label_format_unknown PROPERTIES
+    PASS_REGULAR_EXPRESSION "unknown label-file format 'ld65' \\(use generic or vice\\)")
 add_test(NAME ld69_label_file_needs_value COMMAND ld69 --config x.cfg x.o -Ln)
 set_tests_properties(ld69_label_file_needs_value PROPERTIES
     PASS_REGULAR_EXPRESSION "-Ln needs a file name")

@@ -26,9 +26,12 @@ static void usage(FILE *out)
           "  -m, --mapfile FILE Write a map file to FILE\n"
           "  -vm                Make the map file verbose: list empty segments\n"
           "                     and every export\n"
-          "  -Ln FILE           Write a label file (NAME=0xVALUE lines) to FILE:\n"
-          "                     every export, then the labels of objects\n"
-          "                     assembled with ca69 -g\n"
+          "  -Ln FILE           Write a label file to FILE: every export, then the\n"
+          "                     labels of objects assembled with ca69 -g\n"
+          "  --label-format FMT Write the label file as FMT: generic (NAME=0xVALUE\n"
+          "                     lines, the default) or vice (al 00VALUE .NAME)\n"
+          "  -e, --entry SYM    Give the entry point, a symbol or an address, in\n"
+          "                     S-records' S9 record and an Intel HEX type 05 record\n"
           "  --lib FILE         Link the library FILE (looked for as a library)\n"
           "  --obj FILE         Link the object file FILE (looked for as an object)\n"
           "  -L, --lib-path DIR Look for libraries in DIR too\n"
@@ -120,6 +123,10 @@ typedef struct Options {
     const char *map;
     bool verbose_map;
     const char *labels;
+    LabelFormat label_format;
+    const char *entry;     /* -e's symbol, or NULL */
+    bool has_entry;        /* -e */
+    uint32_t entry_addr;   /* -e's address, if not a symbol */
     Input *inputs;
     size_t ninputs;
     SearchPath lib_path;
@@ -228,6 +235,10 @@ static void link_files(const Options *o)
     if (defined && config_read(&cfg, o->config_path)) {
         Linker l;
         link_init(&l, &cfg);
+        if (o->entry)
+            link_set_entry_symbol(&l, o->entry);
+        else if (o->has_entry)
+            link_set_entry_address(&l, o->entry_addr);
         bool ok = true;
         for (size_t i = 0; i < o->nforced; i++)
             ok = force_import(&l, o->forced[i]) && ok;
@@ -245,7 +256,7 @@ static void link_files(const Options *o)
             if (o->map)
                 link_write_map(&l, o->map, o->verbose_map);
             if (o->labels)
-                link_write_labels(&l, o->labels);
+                link_write_labels(&l, o->labels, o->label_format);
         }
         link_free(&l);
     }
@@ -294,6 +305,33 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "-Ln") == 0) {
             if ((v = option_arg(argc, argv, &i, "a file name")))
                 o.labels = v;
+        } else if (strcmp(arg, "--label-format") == 0) {
+            if (!(v = option_arg(argc, argv, &i, "a format"))) {
+                /* reported */
+            } else if (strcmp(v, "generic") == 0) {
+                o.label_format = LABELS_GENERIC;
+            } else if (strcmp(v, "vice") == 0) {
+                o.label_format = LABELS_VICE; /* as -vm, nothing without -Ln */
+            } else {
+                diag_error(NULL, "unknown label-file format '%s' (use generic or vice)", v);
+            }
+        } else if (strcmp(arg, "-e") == 0 || strcmp(arg, "--entry") == 0) {
+            int32_t a;
+            if (!(v = option_arg(argc, argv, &i, "a symbol or an address"))) {
+                /* reported */
+            } else if (o.has_entry) {
+                diag_error(NULL, "the entry point is given twice");
+            } else if (is_symbol_name(v, strlen(v))) {
+                o.has_entry = true;
+                o.entry = v;
+            } else if (parse_number(v, &a) && (uint32_t)a <= 0xFFFF) {
+                o.has_entry = true;
+                o.entry_addr = (uint32_t)a;
+            } else {
+                diag_error(NULL, "invalid entry point '%s' (use a symbol, or an address "
+                                 "from $0000 to $FFFF)",
+                           v);
+            }
         } else if (strcmp(arg, "-vm") == 0) {
             o.verbose_map = true; /* as in ld65, nothing without -m */
         } else if (strcmp(arg, "--lib") == 0 || strcmp(arg, "--obj") == 0) {

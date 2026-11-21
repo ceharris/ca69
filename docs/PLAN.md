@@ -3089,6 +3089,49 @@ settled while building it, checked with ld65 2.19 (its `config.c`
   against lwasm) and its map; unit tests in `test_config.c` and
   `test_link.c` (placement, fill values, the errors).
 
+**Entry point and VICE labels as built (milestone 9, task 3).** About
+140 lines of non-test source (estimate 120), in `main.c` (the
+options), `link.c` (the entry point, the end records) and `map.c` (the
+format). Details settled while building it:
+
+- **`-e SYM` / `--entry SYM`** takes a symbol name (a letter or `_`,
+  then letters, digits or `_`) or a number as `-S` reads one (`$hex`,
+  `0x` hex, octal, decimal), from $0000 to $FFFF; anything else is
+  "invalid entry point '1x' (use a symbol, or an address from $0000 to
+  $FFFF)", and a second `-e` is "the entry point is given twice", both
+  before any file is read. A symbol is an import, as `-u`'s: it pulls
+  in the library member that exports it, and nothing exporting it is
+  "'nope' is imported by -e, but nothing exports it". Any symbol an
+  import can name will do (an object's export, `SYMBOLS`'s, `-D`'s, the
+  linker's), not a label that isn't exported. Its value must be an
+  address: "the entry point 'big' is $12345, which is not an address".
+- **Where it is written.** Every S-record file ends with `S903<addr>`
+  (`S9030000FC` without `-e`, as before), and every Intel HEX file has
+  `:04000005` `0000<addr>` before `:00000001FF` (no type 05 record
+  without `-e`, as before). A link that writes several such files
+  writes the entry point in each, since ld69 can't tell which one a
+  loader starts from. Raw binary has nowhere for it, and gets no
+  warning: a configuration may write a binary ROM image and S-records
+  for the same link. `srec_info` reads the address in both formats
+  (`tests/link/hex-entry.srec`, `hex-entry.hex`), and `srec_cat`
+  converts one to the other.
+- **`--label-format vice`** (with `-Ln`) writes `al %06X .NAME`
+  lines, as ld65 does: the value's 32 bits in at least 6 uppercase hex
+  digits (`al FFFFFFFF .konst` for -1, as ld65), and a scoped label by
+  its plain name (the part after the last `::`; cheap locals `@c`, as
+  ld65's `.@c`). The symbols and their order are the generic file's:
+  ld65 sorts the exports by name, then lists the `-g` labels in
+  reverse, and lists an exported label twice; ld69's VICE file has the
+  same lines as ld65's otherwise (checked with `tests/link/scopes.s`
+  rewritten for ca65: `tests/link/scopes-vice.lbl`). `--label-format
+  generic` is the default; an unknown format is "unknown label-file
+  format 'ld65' (use generic or vice)". Without `-Ln` the option does
+  nothing, as `-vm` without `-m`.
+- Tests: `ld69_link_entry_srec` and `_ihex` (`tests/link/hex.s` with
+  `-e start` and `--entry 0xE000`), `ld69_label_file_vice`, the option
+  errors, and unit tests in `test_link.c` (a library member pulled in
+  by `-e`, both end records, the link errors).
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -3242,7 +3285,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 9, task 2 merged: #63). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 9, task 2 merged: #63; task 3 in review). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3518,16 +3561,17 @@ and debug information (milestone 9)", which has each task's scope):
 |---|---|---|
 | 1 | Expressions and symbols in the configuration: `SYMBOLS`, `-D`/`--define`, `%S` with `-S`/`--start-addr` and `STARTADDRESS`, memory areas' `define`. | merged (#62) |
 | 2 | Load and run addresses: `run`, `align_load`, `offset`, segment `fillval`. | merged (#63) |
-| 3 | An entry point (`-e`/`--entry`) in `S9` and Intel HEX type 05; `--label-format vice`. | not started |
+| 3 | An entry point (`-e`/`--entry`) in `S9` and Intel HEX type 05; `--label-format vice`. | in review |
 | 4 | Debug information in objects: `ca69 -g`'s file sizes, lines and spans, scopes and symbols; `docs/OBJECT.md`; `od69`. | not started |
 | 5 | `--dbgfile`: cc65's debug file. Milestone 9 done. | not started |
 
 Estimates are about 400, 250, 120, 500 and 400 lines of non-test
 source. Task 1 came to about 850 ("Expressions and symbols in the
 configuration as built (milestone 9, task 1)"), task 2 to about 280
-("Load and run addresses as built (milestone 9, task 2)").
+("Load and run addresses as built (milestone 9, task 2)"), task 3 to about
+140 ("Entry point and VICE labels as built (milestone 9, task 3)").
 
-**Next: milestone 9, task 3.**
+**Next: review of task 3's PR**, then milestone 9, task 4.
 
 ## Open questions
 

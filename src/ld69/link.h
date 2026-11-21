@@ -40,7 +40,11 @@
  * initialized bytes are written, at their addresses: not the gaps
  * between segments, uninitialized bytes or `fill = yes` padding. Records
  * hold at most 16 bytes, and a new one starts where initialized bytes
- * resume after a gap; lines end with CR LF on every platform.
+ * resume after a gap; lines end with CR LF on every platform. Each file
+ * ends with its end record, an S9 or the Intel HEX type 01 record. The
+ * entry point (-e), if one is given, is the S9 record's address (else
+ * 0), and is written in a type 05 record before the Intel HEX end
+ * record (else there is none); every such file has it.
  *
  * Symbols: those defined with -D and SYMBOLS's exports; for each memory
  * area with `define = yes` __NAME_START__, __NAME_SIZE__, __NAME_LAST__
@@ -137,6 +141,12 @@ typedef enum LinkGen {
     LGEN_MEM_FILEOFFS
 } LinkGen;
 
+/* Label-file formats (-Ln, --label-format). */
+typedef enum LabelFormat {
+    LABELS_GENERIC,     /* NAME=0xVALUE, scoped names qualified */
+    LABELS_VICE         /* al 00VALUE .NAME, plain names (VICE's, as ld65's) */
+} LabelFormat;
+
 /* A symbol that imports can name. */
 typedef struct LinkSymbol {
     StrId name;         /* in Linker.names */
@@ -178,6 +188,10 @@ typedef struct Linker {
     LinkForced *forced;
     size_t nforced;
     size_t forced_cap;
+    bool has_entry;     /* an entry point is given (-e) */
+    bool entry_named;   /* ... as a symbol, entry_name; else as `entry` */
+    StrId entry_name;   /* in `names` */
+    uint32_t entry;     /* its address, after link_run */
 } Linker;
 
 /*
@@ -211,6 +225,15 @@ bool link_read_file(Linker *l, const char *path);
 void link_force_import(Linker *l, const char *name, ObjAddrSize addrsize);
 
 /*
+ * Give the entry point (-e), before any object is added: a symbol, which
+ * counts as an import (as -u's: it pulls in the library member that
+ * exports it, and must be exported by something), or an address. Its
+ * value must be an address ($0000 to $FFFF).
+ */
+void link_set_entry_symbol(Linker *l, const char *name);
+void link_set_entry_address(Linker *l, uint32_t addr);
+
+/*
  * Place the segments and fill in the fixups, into Linker.areas. Returns
  * false after reporting every error found.
  */
@@ -240,11 +263,14 @@ bool link_write_map(const Linker *l, const char *path, bool verbose);
 
 /*
  * Write the label file to `path` after a successful link_run (map.c):
- * one `NAME=0xVALUE` line for each export (in the order of the objects
- * and of the exports in each, the configuration's symbols first), then
- * for each label of each object. False after reporting an error.
+ * one line for each export (in the order of the objects and of the
+ * exports in each, the configuration's symbols first), then for each
+ * label of each object. In the generic format a line is `NAME=0xVALUE`
+ * (at least 4 hex digits; a scoped label's name qualified, `pr::inner`);
+ * in VICE's, `al 00VALUE .NAME` (at least 6 hex digits; the plain name,
+ * `.inner`). False after reporting an error.
  */
-bool link_write_labels(Linker *l, const char *path);
+bool link_write_labels(Linker *l, const char *path, LabelFormat format);
 
 /*
  * Evaluate `e`, an expression of object `obj`, after link_run; reports

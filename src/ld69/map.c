@@ -196,18 +196,28 @@ bool link_write_map(const Linker *l, const char *path, bool verbose)
     return ok;
 }
 
-/* A label file line: NAME=0xVALUE, the value with at least 4 hex digits. */
-static void label_line(StrBuf *out, const char *name, int32_t value)
+/*
+ * A label file line: NAME=0xVALUE, the value with at least 4 hex digits;
+ * or in VICE's format, al 00VALUE .NAME with at least 6, and the name
+ * without its scopes.
+ */
+static void label_line(StrBuf *out, LabelFormat format, const char *name, int32_t value)
 {
-    sb_printf(out, "%s=0x%04X\n", name, (unsigned)(uint32_t)value);
+    if (format == LABELS_VICE) {
+        for (const char *p; (p = strstr(name, "::"));)
+            name = p + 2;
+        sb_printf(out, "al %06X .%s\n", (unsigned)(uint32_t)value, name);
+    } else {
+        sb_printf(out, "%s=0x%04X\n", name, (unsigned)(uint32_t)value);
+    }
 }
 
-bool link_write_labels(Linker *l, const char *path)
+bool link_write_labels(Linker *l, const char *path, LabelFormat format)
 {
     StrBuf out = STRBUF_INIT;
     bool ok = true;
     for (size_t s = 0; s < l->nsyms; s++)
-        label_line(&out, strpool_str(&l->names, l->syms[s].name), l->syms[s].value);
+        label_line(&out, format, strpool_str(&l->names, l->syms[s].name), l->syms[s].value);
     for (size_t i = 0; i < l->nobjs; i++) {
         const ObjFile *obj = &l->objs[i].obj;
         for (size_t j = 0; j < obj->nlabels; j++) {
@@ -216,7 +226,7 @@ bool link_write_labels(Linker *l, const char *path)
                 ok = false;
                 continue;
             }
-            label_line(&out, strpool_str(&obj->pool, obj->labels[j].name), v);
+            label_line(&out, format, strpool_str(&obj->pool, obj->labels[j].name), v);
         }
     }
     ok = ok && write_file(path, sb_cstr(&out), out.len);
