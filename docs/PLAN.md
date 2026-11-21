@@ -1990,7 +1990,10 @@ linked). The map names members as ld65 does (`my.lib(m1.o)`).
 in. ld65's library groups (`-(` ... `-)`, for libraries that import
 from each other) only if needed.
 
-**An entry point (milestone 9; deferred from milestone 4).** As ld65:
+**An entry point (milestone 9; deferred from milestone 4).** (Revised
+when milestone 9 was planned: in ld65 2.19, `-S` and `STARTADDRESS`
+set only `%S`, so the entry point needs an option of its own; see
+"Linker features and debug information (milestone 9)".) As ld65:
 a start address set with `-S addr` (`--start-addr`) or the
 configuration's `FEATURES { STARTADDRESS: default = addr; }`, the
 address also allowed to be a symbol (`-S start`). (ld65 writes it only
@@ -2760,6 +2763,194 @@ ca65 2.19:
   names, `vectors.o` is first in its list of modules (the plan said
   only the names would differ).
 
+### Linker features and debug information (milestone 9)
+
+Planned 2026-11-21, from the outline under "Milestones 5, 6, 8 and 9"
+("An entry point", "Debug information") and milestone 4's deferred
+list. Checked with ld65 and ca65 2.19, by probes and their source (cc65
+Git 16258d812: `src/ld65/config.c`, `cfgexpr.c`, `main.c`,
+`mapfile.c`, `exports.c`, `dbgsyms.c`, `dbgfile.c`). The four questions the plan raised were settled by the
+user in review of #61 (each marked "decided" below).
+
+**What ld65 does** (checked):
+
+- **Expressions in the configuration.** `+ - * /`, unary `+` and `-`,
+  parentheses, numbers and symbol names (`cfgexpr.c`). A memory area's
+  `start` and `size`, and a `SYMBOLS` value, may name symbols that are
+  defined later (the configuration's, `-D`'s, or an object's export)
+  and are evaluated when the areas are placed; other values (`align`,
+  `offset`, a segment's `start`, `fillval`, `STARTADDRESS`) must be
+  constant when they are read. Its configurations use this for a stack
+  at the top of RAM: `size = $C000 - __STACKSIZE__ - %S`.
+- **`SYMBOLS`.** `name: type = export, value = expr;` defines a symbol
+  (the probe's `base: type = export, value = stk * 2 + 1` is $1001
+  with `stk` $800); `type = weak` defines one unless `-D` or an object
+  defines it; `type = import` imports it, as `-u` does: an error if
+  nothing exports it ("s.cfg:5: Error: Unresolved external 'imp'").
+  `type` is required. `addrsize = zp` (or `abs`, `far`, `long`) gives an
+  address size; a symbol's own is absolute.
+- **`-D sym=value`** (`--define`) defines a constant: `$hex`, or C
+  syntax (`0x10`, `010`, `16`). It overrides a weak symbol; defining a
+  name that an object or `SYMBOLS` also exports is "Duplicate external
+  identifier".
+- **`%S`, `-S` and `STARTADDRESS`.** `%S` in the configuration is a
+  number: `-S addr` (`--start-addr`), else `FEATURES { STARTADDRESS:
+  default = addr; }`, else $200. That is all ld65 does with it: in 2.19
+  the start address is not an entry point and is written to no output
+  (the outline under "Milestones 5, 6, 8 and 9" took it for one).
+  Probe: `start = %S` places `MAIN` at $200, and `-S $2000` at $2000.
+- **Memory areas, `define = yes`**: `__MAIN_START__`, `__MAIN_SIZE__`,
+  `__MAIN_LAST__` (the address after the last byte placed: $210 for
+  16 bytes at $200) and `__MAIN_FILEOFFS__` (its offset in its output
+  file).
+- **`run = AREA`.** A segment's bytes go where `load` places them, in
+  the load area's output, and its labels have run addresses: with
+  `DATA: load = ROM, run = RAM, define = yes`, `__DATA_LOAD__` is its
+  place in `ROM` ($8008), `__DATA_RUN__` its place in `RAM` ($400), and
+  a `.dbyt dlab` in it gives $400. The map's segment list shows the run
+  address. `align` aligns the run address and `align_load` the load
+  address ("ALIGN_LOAD attribute specified, but no separate LOAD and
+  RUN memory areas assigned" is a warning, without `run`).
+- **`offset = n`** places a segment at that offset from its area's
+  start, as `start` places it at an address; the gap before it has
+  the area's `fillval`.
+- **A segment's `fillval`** fills the space inside it: `.res` space
+  and the padding before an aligned piece (`DATA: fillval = $ee` gives
+  `d1 ee ee ee d3` for `.byte $d1` `.res 1` and an `.align 4`ed piece
+  of another module). Gaps between segments still take the area's.
+- **Label file** (`-Ln`): VICE's format, `al 008000 .start` (the value
+  with 6 hex digits, uppercase), every export sorted by name, then the
+  labels of each object assembled with `-g` (an exported label again).
+- **Debug file** (`--dbgfile`): cc65's text format, version 2.0. A line
+  `info` gives the number of each kind of record, then one line per
+  record, each with an `id`: `file` (name, size, modification time, the
+  modules that read it), `lib`, `mod` (an object, its main file and
+  library), `seg` (name, start, size, address size, type, output file
+  and offset in it), `line` (file, line number, the spans it made;
+  macro lines `type=2`, with `count`, the nesting), `span` (segment,
+  start, size, and optionally a `type`), `scope` (name, module, kind,
+  size, parent, the symbol naming it, its spans), `sym` (name, address
+  size, size, scope or parent, the lines defining and referring to it,
+  value, segment, `lab` or `equ`), `csym` (C symbols, from `.dbg`) and
+  `type` (cc65's type strings, for data spans). ca65 writes the files,
+  lines and modules even without `-g`; with `-g` it adds the spans,
+  scopes and symbols. Probe: a 17-line source with a `.proc`, a macro
+  and an included file gives 14 lines, 11 spans, 2 scopes and 6 symbols.
+
+**ld69.** As ld65, with these decisions:
+
+- Configuration expressions as ld65's (the same operators, and the
+  same rule for which values may be evaluated late). ld69's values are
+  numbers and names today, so this replaces how values are read.
+- `SYMBOLS` as ld65's, with ca69's address-size names: `addrsize =
+  direct` or `absolute` (`abs`), not `zp`, `far` or `long` (as
+  everywhere: "Direct page segments"). A `type = import` symbol is a
+  forced import, reported as `-u`'s are.
+- `-D sym=value` and `--define sym=value`, the value as ld65 reads it
+  (`$hex` or C syntax). cmake takes `-D` as its own option, so tests
+  use `--define` (as they use `--config`).
+- `%S`, `-S addr` / `--start-addr addr` and `STARTADDRESS` exactly as
+  ld65's, default $200.
+- Memory areas' `define = yes` with ld65's four symbols. `bank` stays
+  out (ca69 has no `.bank`), as do the `FORMATS` section and segment
+  `type = overwrite`, unless a use appears.
+- `run`, `align_load`, `offset` and segment `fillval` as ld65's. The
+  map's segment list shows run addresses, as ld65's; `-vm` also lists
+  `__NAME_LOAD__` and `__NAME_RUN__`, which differ now.
+- **An entry point (decided in review of #61).** ld65 has none for
+  S-records or Intel HEX, so ld69's is its own: `-e SYM` / `--entry
+  SYM` (lwlink's option), where `SYM` is a symbol (an export, a
+  configuration symbol, `-D`'s) or a number, written as the outline
+  decided: the `S9` record's address, and an Intel HEX type 05 record
+  before the end record. Without it, output is as now. `-S` keeps
+  ld65's meaning (`%S` only), not the outline's (both): a ROM's entry
+  is its reset routine, not the area's start, so the two are different
+  addresses in the configurations ld69 is for.
+- **Label-file formats.** `--label-format vice` (with `-Ln`) writes
+  VICE's `al 008000 .start` lines for the same symbols, in the same
+  order, as the generic file (`--label-format generic`, the default),
+  with plain names (`.inner` for `pr::inner`, as decided under
+  "Scoped names outside the assembler"). emma65 reads this format.
+
+**ca69 and the object format: debug information.**
+
+- `ca69 -g` writes what ld65's debug file needs, in new object sections
+  (`docs/OBJECT.md`): each file's size (the files section has names
+  already), line records (file, line, the spans of bytes each line
+  made, macro expansions marked with their nesting), scopes (name,
+  kind, parent, size, spans) and every symbol (labels and constants,
+  with scope, size, the lines that define and refer to it). Without
+  `-g`, objects stay as they are, and the debug file has files,
+  modules and segments only. (ca65 writes line records without `-g`;
+  they say only which lines were read, and ca69 has kept objects
+  unchanged without `-g` since milestone 4.)
+- **Modification times (decided in review of #61).** The debug file
+  records each source file's modification time, which ca65 reads with
+  `stat`, a POSIX call (MSVC has `_stat`). ld69 writes 0
+  (`mtime=0x00000000`), as libraries leave times out (decided in
+  review of #57): standard C can't read them, and an object then
+  depends only on its sources. The size is recorded, since standard C
+  can find it. (Not chosen: a `stat`/`_stat` wrapper in `fileio`,
+  which would make `-g` objects differ each time a file is touched.)
+- **Address sizes in the debug file (decided in review of #61).** ld65
+  writes `zeropage`, `absolute`, `far` or `long`. ld69 writes
+  `direct` or `absolute`, the 6809 names, as everywhere else. cc65's
+  own reader (`src/dbginfo/dbginfo.c`) skips the value, so it reads
+  ld69's files; a reader written from ld65's files may expect
+  `zeropage` (the plan proposed it, for that reason).
+- **`.dbg` (decided in review of #61).** ca65's `.dbg file`, `.dbg
+  line`, `.dbg func` and `.dbg sym` let a compiler put its own source's
+  lines and C symbols in the debug file. Left out, unless a compiler
+  for ca69 appears; `ca69 --dialect` already gives the original
+  source's lines (its line map), which `-g` records directly. So the
+  debug file has no `csym` records.
+- `od69` prints the new sections.
+- The `type` records (cc65's type strings for data spans) are settled
+  in the task: written as ld65 writes them if a reader needs them,
+  else left out (`info` gives 0).
+
+**Tests.**
+
+- `tests/ca65/` (one source or several modules, each with its own
+  configuration): `SYMBOLS`, expressions, `--define`, `%S` with
+  `--start-addr` and `STARTADDRESS`, memory areas' symbols, `run`,
+  `align_load`, `offset` and `fillval` are all CPU-independent, so
+  ld65 makes the expected images. The link files' arguments use long
+  options (`--define`, `--start-addr`).
+- Link tests (`tests/link/`, images from lwasm at fixed addresses) for
+  a 6809 program copying its `DATA` from ROM to RAM (`run`), and for
+  the entry point in S-records and Intel HEX, the files checked with
+  `srec_cat` as the Mk2's are.
+- Unit tests of the configuration's expressions and of the new object
+  sections (round trips, as `objfile`'s).
+- The label file in VICE's format, and the debug file, compared with
+  expected files; each expected file checked by hand against what ld65
+  writes for a CPU-independent source (the differences listed in a
+  README: ld65's segments that ca69 doesn't write, ids in another
+  order, modification times).
+- Acceptance (the milestone table): each feature as ld65 2.19, where
+  ld65 has it; the Mk2 ROM's debug file names its sources' lines at
+  the addresses `mk2.map` gives.
+
+**Tasks** (estimates in lines of non-test source):
+
+1. **Expressions and symbols in the configuration.** Expressions,
+   `SYMBOLS`, `-D`/`--define`, `%S` with `-S`/`--start-addr` and
+   `FEATURES { STARTADDRESS }`, memory areas' `define`. About 400.
+2. **Load and run addresses.** `run`, `align_load`, `offset`, segment
+   `fillval`; the map at run addresses. About 250.
+3. **Entry point and VICE labels.** `-e`/`--entry` in `S9` and Intel
+   HEX type 05, `--label-format vice`.
+   About 120.
+4. **Debug information in objects.** `ca69 -g`'s new sections (file
+   sizes, lines and spans, scopes, symbols), `docs/OBJECT.md`, `od69`.
+   About 500.
+5. **`--dbgfile`.** `ld69` writes cc65's debug file from them. About
+   400. Milestone 9 done.
+
+Tasks 1 to 3 are independent of 4 and 5 (2 builds on 1's expressions
+only where `run` areas' starts are expressions); 5 needs 4.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -2904,15 +3095,16 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 6 | Text and tokens: `.repeat`, `.define`, token and string functions, `.match`, `.charmap`, ca65's text features, and the small directives (`.fatal`, `.end`, `.time`, ...) | Likewise (**done**) |
 | 7 | Translating legacy sources: `tr69` and `ca69 --dialect`, the `as9` dialect first; the linker configuration the translation implies (`--ld-config`) | `ExBasROM.asm` translates to as9's bytes, and `msbasic.s` to `msbasic.bin`, which the Mk2 runs (**done**) |
 | 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects (**done**) |
-| 9 | Linker features and debug information: `SYMBOLS` and `ld69 -D`, a start address (`-S`), `run`/`offset`/`align_load`/segment `fillval`, `--dbgfile` with line tables, other label-file formats (VICE's) | Each as ld65 2.19, where ld65 has it |
+| 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it |
 
 Decisions for milestones 5, 6, 8 and 9 are under "Milestones 5, 6, 8
 and 9"; for milestone 7, under "Translating legacy sources (milestone
-7)".
+7)"; for milestones 8 and 9, also under "Libraries (milestone 8)" and
+"Linker features and debug information (milestone 9)".
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 8, task 3 merged: #60; milestone 8 done). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 8 done: #60; milestone 9's plan in review). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3180,12 +3372,30 @@ about 350 ("Libraries in ld69 as built (milestone 8, task 2)"), task
 3 to about 45 and the tool's 90 ("`.forceimport` and acceptance as
 built (milestone 8, task 3)").
 
-**Next: planning milestone 9** (linker features and debug information; the outline is under "Milestones 5, 6, 8 and 9"), in a planning PR as for milestone 8.
+**Milestone 9 — planned, in review.** Linker features and debug
+information. Planned as these tasks (decisions under "Linker features
+and debug information (milestone 9)", which has each task's scope):
+
+| Task | Work | Status |
+|---|---|---|
+| 1 | Expressions and symbols in the configuration: `SYMBOLS`, `-D`/`--define`, `%S` with `-S`/`--start-addr` and `STARTADDRESS`, memory areas' `define`. | not started |
+| 2 | Load and run addresses: `run`, `align_load`, `offset`, segment `fillval`. | not started |
+| 3 | An entry point (`-e`/`--entry`) in `S9` and Intel HEX type 05; `--label-format vice`. | not started |
+| 4 | Debug information in objects: `ca69 -g`'s file sizes, lines and spans, scopes and symbols; `docs/OBJECT.md`; `od69`. | not started |
+| 5 | `--dbgfile`: cc65's debug file. Milestone 9 done. | not started |
+
+Estimates are about 400, 250, 120, 500 and 400 lines of non-test
+source.
+
+**Next: review of milestone 9's plan**, then milestone 9, task 1.
 
 ## Open questions
 
-None at present. (Modification times in libraries were settled in
-review of #57: left out; see "Libraries (milestone 8)". Parentheses in the `as9` dialect were settled when
+None at present. Settled before: milestone 9's four (the entry
+point, modification times and address sizes in the debug file, `.dbg`)
+in review of #61, under "Linker features and debug information
+(milestone 9)"; modification times in libraries in review of #57
+(left out; see "Libraries (milestone 8)"). Parentheses in the `as9` dialect were settled when
 milestone 7 was designed: see "Translating legacy sources (milestone
 7)". The label-file formats and `--bin-include-dir` were settled in
-review of #32: see "Milestone 4 outputs".)
+review of #32: see "Milestone 4 outputs".
