@@ -3242,7 +3242,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 9, task 1 merged: #62; task 2 in review). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 9, task 2 merged: #63). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3517,7 +3517,7 @@ and debug information (milestone 9)", which has each task's scope):
 | Task | Work | Status |
 |---|---|---|
 | 1 | Expressions and symbols in the configuration: `SYMBOLS`, `-D`/`--define`, `%S` with `-S`/`--start-addr` and `STARTADDRESS`, memory areas' `define`. | merged (#62) |
-| 2 | Load and run addresses: `run`, `align_load`, `offset`, segment `fillval`. | in review |
+| 2 | Load and run addresses: `run`, `align_load`, `offset`, segment `fillval`. | merged (#63) |
 | 3 | An entry point (`-e`/`--entry`) in `S9` and Intel HEX type 05; `--label-format vice`. | not started |
 | 4 | Debug information in objects: `ca69 -g`'s file sizes, lines and spans, scopes and symbols; `docs/OBJECT.md`; `od69`. | not started |
 | 5 | `--dbgfile`: cc65's debug file. Milestone 9 done. | not started |
@@ -3527,7 +3527,7 @@ source. Task 1 came to about 850 ("Expressions and symbols in the
 configuration as built (milestone 9, task 1)"), task 2 to about 280
 ("Load and run addresses as built (milestone 9, task 2)").
 
-**Next: review of task 2's PR**, then milestone 9, task 3.
+**Next: milestone 9, task 3.**
 
 ## Open questions
 
