@@ -2,6 +2,7 @@ add_library(ca69common STATIC
     diag.c
     expr.c
     fileio.c
+    libfile.c
     mem.c
     objfile.c
     objprint.c
