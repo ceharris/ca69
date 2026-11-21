@@ -1,0 +1,5 @@
+# As in ld65, SYMBOLS's import (want) links the member that exports it,
+# and a weak symbol (need) doesn't count as exported: the member that
+# exports it is linked, and its export is the one used.
+library t.lib wanted needed
+link main.o t.lib

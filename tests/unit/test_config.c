@@ -222,7 +222,7 @@ static void test_missing_and_duplicate(void)
 
 static void test_unsupported(void)
 {
-    CHECK_STR_EQ(errors("\n  symbols {}"), "2:3: the symbols section is not supported yet");
+    CHECK_STR_EQ(errors("\n  formats {}"), "2:3: the formats section is not supported");
     CHECK_STR_EQ(errors("MEMORY {}\nSTUFF {}"), "2:1: unknown section 'STUFF'");
     /* Attributes are reported, and parsing goes on. */
     CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, bank = 2, colour = red; }\n"
@@ -243,7 +243,9 @@ static void test_syntax_errors(void)
     CHECK_STR_EQ(errors("MEMORY M: start = 0;"), "1:8: expected '{', found 'M'");
     CHECK_STR_EQ(errors("MEMORY { M start = 0; }"), "1:12: expected ':', found 'start'");
     CHECK_STR_EQ(errors("MEMORY { M: start 0; }"), "1:19: expected '=', found '0'");
-    CHECK_STR_EQ(errors("MEMORY { M: start = ROM; }"), "1:21: expected a number, found 'ROM'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = ; }"), "1:21: expected a number, found ';'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = (1 + 2; }"), "1:27: expected ')', found ';'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 1 +; }"), "1:24: expected a number, found ';'");
     CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, fill = 1; }"),
                  "1:41: expected yes or no, found '1'");
     CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, type = rx; }"),
@@ -258,7 +260,8 @@ static void test_syntax_errors(void)
                  "1:22: expected a memory area name, found a string");
     CHECK_STR_EQ(errors("SEGMENTS { 3: load = M; }"),
                  "1:12: expected a segment name or '}', found '3'");
-    CHECK_STR_EQ(errors("{}"), "1:1: expected MEMORY, FILES or SEGMENTS, found '{'");
+    CHECK_STR_EQ(errors("{}"),
+                 "1:1: expected MEMORY, SEGMENTS, FILES, SYMBOLS or FEATURES, found '{'");
     CHECK_STR_EQ(errors("MEMORY { M: colour = ; }"),
                  "1:13: unknown memory area attribute 'colour'\n"
                  "1:22: expected a value, found ';'");
@@ -310,9 +313,175 @@ static void test_token_errors(void)
     CHECK_STR_EQ(errors("MEMORY { M: start = %102; }"), "1:24: invalid digit '2' in a number");
     CHECK_STR_EQ(errors("MEMORY { M: start = $; }"), "1:21: expected digits after '$'");
     CHECK_STR_EQ(errors("MEMORY { M: file = %Ox; }"), "1:21: invalid digit 'O' in a number");
-    CHECK_STR_EQ(errors("MEMORY { M: start = -1; }"), "1:21: unexpected character '-'");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1, file = ?; }"),
+                 "1:41: unexpected character '?'");
     CHECK_STR_EQ(errors("MEMORY { M: start = \x01; }"),
                  "1:21: unexpected character (byte $01)");
+}
+
+/* Numbers in expressions, computed as the file is read. */
+static void test_expressions(void)
+{
+    CHECK(parse("MEMORY { M: start = $1000 + 2 * $100, size = ($2000 - $1000) / 2, fillval = -1 + 256; }\n"
+                "SEGMENTS { S: load = M, align = 2 * 2, start = $1200 + -(-4); }"));
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    CHECK_INT_EQ(cfg.mems[0].start, 0x1200);
+    CHECK_INT_EQ(cfg.mems[0].size, 0x800);
+    CHECK_INT_EQ(cfg.mems[0].fillval, 0xFF);
+    CHECK_INT_EQ(cfg.segs[0].align, 4);
+    CHECK_INT_EQ(cfg.segs[0].start, 0x1204);
+    CHECK_INT_EQ(cfg.npending, 0);
+
+    /* Checked as numbers are; a negative value is taken as its 32 bits. */
+    CHECK_STR_EQ(errors("MEMORY { M: start = $8000 * 2, size = 1; }"),
+                 "1:21: start must be at most $FFFF");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0 - 1, size = 1; }"),
+                 "1:21: start must be at most $FFFF");
+    CHECK_STR_EQ(errors("MEMORY { M: start = $F000, size = $800 * 4; }"),
+                 "1:10: memory area 'M' ends past $FFFF");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\nSEGMENTS { S: load = M, align = 6 / 2; }"),
+                 "2:33: align must be a power of two");
+    CHECK_STR_EQ(errors("MEMORY { M: start = 1 / 0, size = 1; }"), "1:23: division by zero");
+
+    /*
+     * %S: $200, or STARTADDRESS's default from where it is (as in ld65:
+     * not before it), or -S.
+     */
+    CHECK(parse("MEMORY { M: start = %S, size = $1000 - %S; }"));
+    CHECK_INT_EQ(cfg.mems[0].start, 0x200);
+    CHECK_INT_EQ(cfg.mems[0].size, 0xE00);
+    CHECK(parse("MEMORY { M: start = %S + 1, size = 1; }\n"
+                "FEATURES { STARTADDRESS: default = $1000; }\n"
+                "MEMORY { N: start = %S + 1, size = 1; }"));
+    CHECK_INT_EQ(cfg.mems[0].start, 0x201);
+    CHECK_INT_EQ(cfg.mems[1].start, 0x1001);
+    CHECK_INT_EQ(cfg.npending, 0);
+    config_free(&cfg);
+    config_init(&cfg);
+    config_set_start_address(&cfg, 0x3000);
+    const char *text = "FEATURES { startaddress: DEFAULT = $1000; }\nMEMORY { M: start = %S, size = 1; }";
+    CHECK(config_parse(&cfg, "test.cfg", text, strlen(text)));
+    CHECK_INT_EQ(cfg.mems[0].start, 0x3000);
+    CHECK_STR_EQ(errors("MEMORY { M: start = %S * $100, size = 1; }"),
+                 "1:21: start must be at most $FFFF");
+    CHECK_STR_EQ(errors("MEMORY { M: file = %Sx; }"), "1:21: invalid digit 'S' in a number");
+}
+
+/* What config_resolve's tests look up: a = 3, b = 5, placed isn't constant. */
+static CfgLookup test_lookup(void *ctx, const char *name, int32_t *value)
+{
+    (void)ctx;
+    if (strcmp(name, "a") == 0 || strcmp(name, "b") == 0) {
+        *value = name[0] == 'a' ? 3 : 5;
+        return CFG_LOOKUP_OK;
+    }
+    if (strcmp(name, "placed") == 0)
+        return CFG_LOOKUP_NOT_CONSTANT;
+    return CFG_LOOKUP_UNDEFINED;
+}
+
+/* config_resolve's diagnostics (after a successful parse of `text`). */
+static const char *resolve_errors(const char *text)
+{
+    if (!parse(text))
+        return "(didn't parse)";
+    diag_set_sink(capture_sink, NULL);
+    bool ok = config_resolve(&cfg, test_lookup, NULL);
+    diag_set_sink(NULL, NULL);
+    return ok ? "(resolved without errors)" : sb_cstr(&messages);
+}
+
+/* Values that name symbols wait for config_resolve. */
+static void test_pending(void)
+{
+    CHECK(parse("MEMORY { M: start = $1000 + a, size = b * $100, fillval = a; }\n"
+                "SEGMENTS { S: load = M, start = $1100 + b, align = a - 2; }"));
+    CHECK_INT_EQ(cfg.npending, 5);
+    CHECK_INT_EQ(cfg.mems[0].start, 0);
+    CHECK(cfg.segs[0].has_start);
+    diag_set_sink(capture_sink, NULL);
+    CHECK(config_resolve(&cfg, test_lookup, NULL));
+    diag_set_sink(NULL, NULL);
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    CHECK_INT_EQ(cfg.npending, 0);
+    CHECK_INT_EQ(cfg.mems[0].start, 0x1003);
+    CHECK_INT_EQ(cfg.mems[0].size, 0x500);
+    CHECK_INT_EQ(cfg.mems[0].fillval, 3);
+    CHECK_INT_EQ(cfg.segs[0].start, 0x1105);
+    CHECK_INT_EQ(cfg.segs[0].align, 1);
+
+    CHECK_STR_EQ(resolve_errors("MEMORY { M: start = nobody + 1, size = 1; }"),
+                 "1:21: 'nobody' is used in the linker configuration, but nothing defines it");
+    CHECK_STR_EQ(resolve_errors("MEMORY { M: start = 0, size = placed; }"),
+                 "1:31: the size of memory area 'M' can't depend on 'placed', which isn't known "
+                 "until the segments are placed");
+    CHECK_STR_EQ(resolve_errors("MEMORY { M: start = $FFFF, size = a; }"),
+                 "1:10: memory area 'M' ends past $FFFF");
+    CHECK_STR_EQ(resolve_errors("MEMORY { M: start = 0, size = 1; }\n"
+                                "SEGMENTS { S: load = M, align = a; }"),
+                 "2:33: align must be a power of two");
+    CHECK_STR_EQ(resolve_errors("MEMORY { M: start = a / (b - 5), size = 1; }"),
+                 "1:23: division by zero");
+}
+
+static void test_symbols(void)
+{
+    config_free(&cfg);
+    config_init(&cfg);
+    config_define(&cfg, "dee", 7);
+    const char *text = "SYMBOLS {\n"
+                       "  e: type = export, value = dee * 2;\n"
+                       "  i: TYPE = Import, addrsize = direct;\n"
+                       "  w: value = %S, type = weak, addrsize = abs;\n"
+                       "}\n";
+    CHECK(config_parse(&cfg, "test.cfg", text, strlen(text)));
+    CHECK_INT_EQ(cfg.nsyms, 4);
+    CHECK_STR_EQ(strpool_str(&cfg.pool, cfg.syms[0].name), "dee");
+    CHECK_INT_EQ(cfg.syms[0].kind, CFG_SYM_DEFINE);
+    CHECK_INT_EQ(cfg.syms[1].kind, CFG_SYM_EXPORT);
+    CHECK_INT_EQ(cfg.syms[1].pos.line, 2);
+    CHECK_INT_EQ(cfg.syms[2].kind, CFG_SYM_IMPORT);
+    CHECK(cfg.syms[2].direct);
+    CHECK(cfg.syms[2].value == NULL);
+    CHECK_INT_EQ(cfg.syms[3].kind, CFG_SYM_WEAK);
+    CHECK(!cfg.syms[3].direct);
+    int32_t v = 0;
+    CHECK_INT_EQ(config_eval(&cfg, cfg.syms[3].value, test_lookup, NULL, NULL, &v),
+                 CFG_LOOKUP_OK);
+    CHECK_INT_EQ(v, 0x200);
+
+    CHECK_STR_EQ(errors("SYMBOLS { s: value = 1; }"),
+                 "1:11: symbol 's' needs a type (type = export, import or weak)");
+    CHECK_STR_EQ(errors("SYMBOLS { s: type = export; }"), "1:11: symbol 's' needs a value (value = ...)");
+    CHECK_STR_EQ(errors("SYMBOLS { s: type = import, value = 1; }"),
+                 "1:11: symbol 's' is imported, so it can't have a value");
+    CHECK_STR_EQ(errors("SYMBOLS { s: type = weak, value = 1, type = weak, colour = 2; }"),
+                 "1:38: 'type' is given twice\n"
+                 "1:51: unknown symbol attribute 'colour'");
+    CHECK_STR_EQ(errors("SYMBOLS { s: type = import; s: type = import; }"),
+                 "1:29: symbol 's' is defined twice\n"
+                 "1:11: note: the first definition is here");
+    CHECK_STR_EQ(errors("SYMBOLS { s: type = global; }"),
+                 "1:21: expected export, import or weak, found 'global'");
+    CHECK_STR_EQ(errors("SYMBOLS { s: type = import, addrsize = zp; }"),
+                 "1:40: expected direct or absolute, found 'zp'");
+}
+
+static void test_features(void)
+{
+    CHECK(parse("FEATURES { STARTADDRESS: default = $10 * $10; }"));
+    CHECK_INT_EQ(cfg.start_address, 0x100);
+    CHECK_STR_EQ(errors("FEATURES { STARTADDRESS: default = 1; STARTADDRESS: default = 2; }"),
+                 "1:39: STARTADDRESS is given twice");
+    CHECK_STR_EQ(errors("FEATURES { STARTADDRESS: default = x; }"),
+                 "1:36: the default start address must be a number");
+    CHECK_STR_EQ(errors("FEATURES { STARTADDRESS: default = $10000; }"),
+                 "1:36: default must be at most $FFFF");
+    CHECK_STR_EQ(errors("FEATURES { STARTADDRESS: ; }"),
+                 "1:12: STARTADDRESS needs a default (default = address)");
+    CHECK_STR_EQ(errors("FEATURES { CONDES: segment = RODATA, type = constructor; colours: x; }"),
+                 "1:12: the CONDES feature is not supported\n"
+                 "1:58: unknown feature 'colours'");
 }
 
 int main(void)
@@ -327,6 +496,10 @@ int main(void)
     RUN_TEST(test_syntax_errors);
     RUN_TEST(test_files);
     RUN_TEST(test_token_errors);
+    RUN_TEST(test_expressions);
+    RUN_TEST(test_pending);
+    RUN_TEST(test_symbols);
+    RUN_TEST(test_features);
     config_free(&cfg);
     sb_free(&messages);
     return test_finish();

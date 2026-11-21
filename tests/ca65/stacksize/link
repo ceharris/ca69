@@ -1,0 +1,3 @@
+# The object's export of __STACKSIZE__ ($F00) overrides the weak symbol
+# of stacksize.cfg, so RAM is $100 bytes.
+link main.o stack.o

@@ -19,12 +19,19 @@ typedef enum TokKind {
     T_NUMBER,
     T_STRING, /* text and len exclude the quotes */
     T_OUTPUT, /* %O */
+    T_START,  /* %S */
     T_LBRACE,
     T_RBRACE,
     T_COLON,
     T_EQUALS,
     T_COMMA,
-    T_SEMI
+    T_SEMI,
+    T_PLUS,
+    T_MINUS,
+    T_STAR,
+    T_SLASH,
+    T_LPAREN,
+    T_RPAREN
 } TokKind;
 
 typedef struct Tok {
@@ -47,6 +54,7 @@ typedef struct Parser {
     uint32_t line;
     Tok tok;
     bool failed;
+    bool start_feature;  /* STARTADDRESS was given */
     /* per segment: the memory area named by `load`, until it is resolved */
     StrId *load_name;
     SrcPos *load_pos;
@@ -166,14 +174,20 @@ static void next(Parser *p)
     case '=': t->kind = T_EQUALS; break;
     case ',': t->kind = T_COMMA; break;
     case ';': t->kind = T_SEMI; break;
+    case '+': t->kind = T_PLUS; break;
+    case '-': t->kind = T_MINUS; break;
+    case '*': t->kind = T_STAR; break;
+    case '/': t->kind = T_SLASH; break;
+    case '(': t->kind = T_LPAREN; break;
+    case ')': t->kind = T_RPAREN; break;
     case '$':
         scan_number(p, t, 16);
         break;
     case '%':
-        if (p->pos < p->len && p->text[p->pos] == 'O' &&
+        if (p->pos < p->len && (p->text[p->pos] == 'O' || p->text[p->pos] == 'S') &&
             !(p->pos + 1 < p->len && (is_alpha(p->text[p->pos + 1]) || is_digit(p->text[p->pos + 1])))) {
+            t->kind = p->text[p->pos] == 'O' ? T_OUTPUT : T_START;
             p->pos++;
-            t->kind = T_OUTPUT;
         } else {
             scan_number(p, t, 2);
         }
@@ -261,6 +275,7 @@ typedef struct AttrName {
 static const AttrName memory_attrs[] = {
     { "start", A_START }, { "size", A_SIZE },       { "file", A_FILE },
     { "fill", A_FILL },   { "fillval", A_FILLVAL }, { "type", A_TYPE },
+    { "define", A_DEFINE },
 };
 static const AttrName segment_attrs[] = {
     { "load", A_LOAD },         { "type", A_TYPE },     { "align", A_ALIGN },
@@ -268,14 +283,15 @@ static const AttrName segment_attrs[] = {
 };
 
 /* ld65 attributes that come in a later milestone. */
-static const char *const memory_later[] = { "define", "bank" };
+static const char *const memory_later[] = { "bank" };
 static const char *const segment_later[] = { "run", "offset", "align_load", "fillval" };
 
 typedef struct Value {
     SrcPos pos;
-    uint32_t num;  /* numbers and booleans */
+    uint32_t num;  /* booleans and types */
     StrId name;    /* load; file */
     CfgFile file;
+    Expr *expr;    /* numbers: start, size, fillval, align */
 } Value;
 
 static const char *attr_name(AttrId id)
@@ -291,19 +307,235 @@ static const char *attr_name(AttrId id)
     return "?";
 }
 
-/* A number from 0 to `max`. */
-static bool parse_number(Parser *p, AttrId id, uint32_t max, Value *v)
+/* ---- Expressions ---- */
+
+static Expr *parse_expr(Parser *p);
+
+/* A number, a name, %S, a parenthesized expression, or one after unary + or -. */
+static Expr *parse_factor(Parser *p)
 {
-    if (p->tok.kind != T_NUMBER)
-        return expected(p, "a number");
-    v->num = p->tok.value;
-    if (v->num > max) {
-        diag_error(&v->pos, "%s must be at most $%X", attr_name(id), (unsigned)max);
-        p->failed = true;
+    Tok t = p->tok;
+    switch (t.kind) {
+    case T_NUMBER:
+        next(p);
+        return expr_const(t.pos, expr_wrap(t.value));
+    case T_START:
+        /* Its value where it is read, as in ld65: a later STARTADDRESS doesn't change it. */
+        next(p);
+        return expr_const(t.pos, (int32_t)p->cfg->start_address);
+    case T_IDENT:
+        next(p);
+        return expr_symbol(t.pos, strpool_intern_n(&p->cfg->pool, t.text, t.len));
+    case T_LPAREN: {
+        next(p);
+        Expr *e = parse_expr(p);
+        if (e && !expect(p, T_RPAREN, "')'")) {
+            expr_free(e);
+            return NULL;
+        }
+        return e;
     }
-    next(p);
+    case T_PLUS:
+        next(p);
+        return parse_factor(p);
+    case T_MINUS: {
+        next(p);
+        Expr *e = parse_factor(p);
+        return e ? expr_unary(t.pos, OP_NEG, e) : NULL;
+    }
+    default:
+        expected(p, "a number");
+        return NULL;
+    }
+}
+
+/* * and / */
+static Expr *parse_term(Parser *p)
+{
+    Expr *e = parse_factor(p);
+    while (e && (p->tok.kind == T_STAR || p->tok.kind == T_SLASH)) {
+        Tok op = p->tok;
+        next(p);
+        Expr *right = parse_factor(p);
+        if (!right) {
+            expr_free(e);
+            return NULL;
+        }
+        e = expr_binary(op.pos, op.kind == T_STAR ? OP_MUL : OP_DIV, e, right);
+    }
+    return e;
+}
+
+/* + and -; NULL after reporting a syntax error. */
+static Expr *parse_expr(Parser *p)
+{
+    Expr *e = parse_term(p);
+    while (e && (p->tok.kind == T_PLUS || p->tok.kind == T_MINUS)) {
+        Tok op = p->tok;
+        next(p);
+        Expr *right = parse_term(p);
+        if (!right) {
+            expr_free(e);
+            return NULL;
+        }
+        e = expr_binary(op.pos, op.kind == T_PLUS ? OP_ADD : OP_SUB, e, right);
+    }
+    return e;
+}
+
+/* Where config_eval finds values. */
+typedef struct EvalCtx {
+    const Config *cfg;
+    CfgLookupFn lookup;
+    void *ctx;
+} EvalCtx;
+
+static EvalStatus symbol_value(void *ctx, uint32_t sym, ExprValue *value)
+{
+    const EvalCtx *c = ctx;
+    int32_t v;
+    if (c->lookup(c->ctx, strpool_str(&c->cfg->pool, sym), &v) != CFG_LOOKUP_OK)
+        return EVAL_UNKNOWN;
+    *value = expr_value_const(v);
+    return EVAL_OK;
+}
+
+/* Look up each name in `e`, reporting those that are undefined (and, with `what`, not constant). */
+static CfgLookup check_names(const EvalCtx *c, const Expr *e, const char *what)
+{
+    if (!e)
+        return CFG_LOOKUP_OK;
+    CfgLookup worst = CFG_LOOKUP_OK;
+    if (e->kind == EXPR_SYMBOL) {
+        const char *name = strpool_str(&c->cfg->pool, e->sym);
+        int32_t v;
+        worst = c->lookup(c->ctx, name, &v);
+        if (worst == CFG_LOOKUP_UNDEFINED) {
+            diag_error(&e->pos, "'%s' is used in the linker configuration, but nothing defines it",
+                       name);
+            worst = CFG_LOOKUP_ERROR;
+        } else if (worst == CFG_LOOKUP_NOT_CONSTANT && what) {
+            diag_error(&e->pos, "the %s can't depend on '%s', which isn't known until the "
+                       "segments are placed", what, name);
+            worst = CFG_LOOKUP_ERROR;
+        }
+    }
+    CfgLookup l = check_names(c, e->left, what);
+    if (l > worst)
+        worst = l;
+    l = check_names(c, e->right, what);
+    return l > worst ? l : worst;
+}
+
+CfgLookup config_eval(const Config *cfg, const Expr *e, CfgLookupFn lookup, void *ctx,
+                      const char *what, int32_t *value)
+{
+    EvalCtx c = { cfg, lookup, ctx };
+    CfgLookup st = check_names(&c, e, what);
+    if (st != CFG_LOOKUP_OK)
+        return st;
+    ExprEnv env = { symbol_value, NULL, NULL, &c };
+    switch (expr_eval(e, &env, true, value)) {
+    case EVAL_OK:
+        return CFG_LOOKUP_OK;
+    case EVAL_ERROR:
+        return CFG_LOOKUP_ERROR;
+    default:
+        return CFG_LOOKUP_NOT_CONSTANT;
+    }
+}
+
+/*
+ * Check a number for attribute `id` of a memory area or segment, and
+ * set it; false after reporting that it's out of range. A negative
+ * value is taken as its 32 bits, so it's too large.
+ */
+static bool set_number(Config *cfg, bool segment, size_t index, AttrId id, int32_t value,
+                       SrcPos pos)
+{
+    uint32_t v = (uint32_t)value;
+    uint32_t max = id == A_START ? 0xFFFF : id == A_FILLVAL ? 0xFF : 0x10000;
+    if (v > max) {
+        diag_error(&pos, "%s must be at most $%X", attr_name(id), (unsigned)max);
+        return false;
+    }
+    if (id == A_ALIGN && (v == 0 || (v & (v - 1)) != 0)) {
+        diag_error(&pos, "align must be a power of two");
+        return false;
+    }
+    if (segment) {
+        CfgSegment *sg = &cfg->segs[index];
+        if (id == A_ALIGN)
+            sg->align = v;
+        else if (id == A_START)
+            sg->start = v;
+    } else {
+        CfgMemory *m = &cfg->mems[index];
+        if (id == A_START)
+            m->start = v;
+        else if (id == A_SIZE)
+            m->size = v;
+        else if (id == A_FILLVAL)
+            m->fillval = (uint8_t)v;
+    }
     return true;
 }
+
+/* Whether a value of memory area or segment `index` is still pending. */
+static bool is_pending(const Config *cfg, bool segment, size_t index)
+{
+    for (size_t i = 0; i < cfg->npending; i++) {
+        if (cfg->pending[i].segment == segment && cfg->pending[i].index == index)
+            return true;
+    }
+    return false;
+}
+
+/* Check that memory area `m`, its start and size known, ends by $FFFF. */
+static bool check_memory_end(const Config *cfg, size_t m)
+{
+    const CfgMemory *mem = &cfg->mems[m];
+    if (mem->start + mem->size > 0x10000) {
+        diag_error(&mem->pos, "memory area '%s' ends past $FFFF", strpool_str(&cfg->pool, mem->name));
+        return false;
+    }
+    return true;
+}
+
+/* Compute the pending values, reporting those that can't be. False after reporting a problem. */
+bool config_resolve(Config *cfg, CfgLookupFn lookup, void *ctx)
+{
+    bool ok = true;
+    size_t kept = 0;
+    bool *mem_done = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *mem_done);
+    for (size_t i = 0; i < cfg->npending; i++) {
+        CfgPending *pd = &cfg->pending[i];
+        StrBuf what = STRBUF_INIT;
+        sb_printf(&what, "%s of %s '%s'", attr_name((AttrId)pd->attr),
+                  pd->segment ? "segment" : "memory area",
+                  strpool_str(&cfg->pool, pd->segment ? cfg->segs[pd->index].name
+                                                      : cfg->mems[pd->index].name));
+        int32_t v;
+        CfgLookup st = config_eval(cfg, pd->expr, lookup, ctx, sb_cstr(&what), &v);
+        sb_free(&what);
+        if (st == CFG_LOOKUP_OK)
+            ok = set_number(cfg, pd->segment, pd->index, (AttrId)pd->attr, v, pd->pos) && ok;
+        else
+            ok = false;
+        if (!pd->segment)
+            mem_done[pd->index] = true;
+        expr_free(pd->expr);
+    }
+    cfg->npending = kept;
+    for (size_t m = 0; m < cfg->nmems && ok; m++) {
+        if (mem_done[m] && !is_pending(cfg, false, m))
+            ok = check_memory_end(cfg, m);
+    }
+    free(mem_done);
+    return ok;
+}
+
+/* ---- Other values ---- */
 
 /* yes or no (also true or false). */
 static bool parse_bool(Parser *p, Value *v)
@@ -340,19 +572,11 @@ static bool parse_value(Parser *p, AttrId id, ItemKind kind, Value *v)
     v->pos = p->tok.pos;
     switch (id) {
     case A_START:
-        return parse_number(p, id, 0xFFFF, v);
     case A_SIZE:
-        return parse_number(p, id, 0x10000, v);
     case A_FILLVAL:
-        return parse_number(p, id, 0xFF, v);
     case A_ALIGN:
-        if (!parse_number(p, id, 0x10000, v))
-            return false;
-        if (v->num == 0 || (v->num & (v->num - 1)) != 0) {
-            diag_error(&v->pos, "align must be a power of two");
-            p->failed = true;
-        }
-        return true;
+        v->expr = parse_expr(p);
+        return v->expr != NULL;
     case A_FILL:
     case A_OPTIONAL:
     case A_DEFINE:
@@ -385,14 +609,38 @@ static bool parse_value(Parser *p, AttrId id, ItemKind kind, Value *v)
 static void set_memory_attr(CfgMemory *m, AttrId id, const Value *v)
 {
     switch (id) {
-    case A_START: m->start = v->num; break;
-    case A_SIZE: m->size = v->num; break;
     case A_FILE: m->file = v->file; m->file_name = v->name; break;
     case A_FILL: m->fill = v->num != 0; break;
-    case A_FILLVAL: m->fillval = (uint8_t)v->num; break;
     case A_TYPE: m->writable = v->num != 0; break;
+    case A_DEFINE: m->define = v->num != 0; break;
     default: break;
     }
+}
+
+/*
+ * Set a numeric attribute from its expression: now, if it names no
+ * symbol, or else later (Config.pending). Takes the expression.
+ */
+static void set_numeric(Parser *p, ItemKind kind, size_t index, AttrId id, Value *v)
+{
+    Config *cfg = p->cfg;
+    bool segment = kind == ITEM_SEGMENT;
+    /* Without an environment, a name is unknown: it waits for config_resolve. */
+    int32_t value;
+    EvalStatus st = expr_eval(v->expr, NULL, true, &value);
+    if (st == EVAL_OK) {
+        if (!set_number(cfg, segment, index, id, value, v->pos))
+            p->failed = true;
+        expr_free(v->expr);
+    } else if (st == EVAL_UNKNOWN) {
+        cfg->pending = xgrow(cfg->pending, &cfg->pending_cap, cfg->npending + 1,
+                             sizeof *cfg->pending);
+        cfg->pending[cfg->npending++] = (CfgPending){ segment, index, (int)id, v->expr, v->pos };
+    } else {
+        p->failed = true;
+        expr_free(v->expr);
+    }
+    v->expr = NULL;
 }
 
 static void set_segment_attr(Parser *p, size_t index, AttrId id, const Value *v)
@@ -404,8 +652,7 @@ static void set_segment_attr(Parser *p, size_t index, AttrId id, const Value *v)
         s->writable = v->num != 0;
         s->bss = v->num == 2;
         break;
-    case A_ALIGN: s->align = v->num; break;
-    case A_START: s->has_start = true; s->start = v->num; break;
+    case A_START: s->has_start = true; break;
     case A_OPTIONAL: s->optional = v->num != 0; break;
     case A_DEFINE: s->define = v->num != 0; break;
     default: break;
@@ -468,12 +715,20 @@ static bool skip_value(Parser *p)
     if (!expect(p, T_EQUALS, "'='"))
         return false;
     switch (p->tok.kind) {
-    case T_IDENT:
-    case T_NUMBER:
     case T_STRING:
     case T_OUTPUT:
         next(p);
         return true;
+    case T_IDENT:
+    case T_NUMBER:
+    case T_START:
+    case T_LPAREN:
+    case T_PLUS:
+    case T_MINUS: {
+        Expr *e = parse_expr(p);
+        expr_free(e);
+        return e != NULL;
+    }
     default:
         return expected(p, "a value");
     }
@@ -529,6 +784,8 @@ static bool parse_item(Parser *p, ItemKind kind)
                 set_memory_attr(&cfg->mems[index], id, &v);
             else
                 set_segment_attr(p, index, id, &v);
+            if (v.expr)
+                set_numeric(p, kind, index, id, &v);
         }
         if (p->tok.kind == T_COMMA)
             next(p);
@@ -538,15 +795,13 @@ static bool parse_item(Parser *p, ItemKind kind)
     const char *name_str = strpool_str(&cfg->pool, name);
     if (kind == ITEM_MEMORY) {
         /* (A start or size out of range has been reported already.) */
-        const CfgMemory *m = &cfg->mems[index];
         if (!given[A_START] || !given[A_SIZE]) {
             diag_error(&pos, "memory area '%s' needs %s", name_str,
                        !given[A_START] && !given[A_SIZE] ? "a start and a size"
                        : !given[A_START]                 ? "a start"
                                                          : "a size");
             p->failed = true;
-        } else if (m->start <= 0xFFFF && m->size <= 0x10000 && m->start + m->size > 0x10000) {
-            diag_error(&pos, "memory area '%s' ends past $FFFF", name_str);
+        } else if (!is_pending(cfg, false, index) && !check_memory_end(cfg, index)) {
             p->failed = true;
         }
     } else if (!given[A_LOAD]) {
@@ -645,25 +900,31 @@ static bool parse_file(Parser *p)
     return true;
 }
 
+static bool parse_symbol(Parser *p);
+static bool parse_feature(Parser *p);
+
 static bool parse_sections(Parser *p)
 {
     next(p);
     while (p->tok.kind != T_EOF) {
         if (p->tok.kind != T_IDENT)
-            return expected(p, "MEMORY, FILES or SEGMENTS");
+            return expected(p, "MEMORY, SEGMENTS, FILES, SYMBOLS or FEATURES");
         Tok section = p->tok;
+        enum { S_ITEMS, S_FILES, S_SYMBOLS, S_FEATURES } which = S_ITEMS;
         ItemKind kind = ITEM_MEMORY;
-        bool files = false;
         if (tok_is(&section, "memory")) {
             kind = ITEM_MEMORY;
         } else if (tok_is(&section, "segments")) {
             kind = ITEM_SEGMENT;
         } else if (tok_is(&section, "files")) {
-            files = true;
+            which = S_FILES;
+        } else if (tok_is(&section, "symbols")) {
+            which = S_SYMBOLS;
+        } else if (tok_is(&section, "features")) {
+            which = S_FEATURES;
         } else {
-            static const char *const later[] = { "symbols", "features", "formats" };
-            if (in_list(&section, later, sizeof later / sizeof later[0]))
-                diag_error(&section.pos, "the %.*s section is not supported yet", (int)section.len,
+            if (tok_is(&section, "formats"))
+                diag_error(&section.pos, "the %.*s section is not supported", (int)section.len,
                            section.text);
             else
                 diag_error(&section.pos, "unknown section '%.*s'", (int)section.len, section.text);
@@ -673,10 +934,211 @@ static bool parse_sections(Parser *p)
         if (!expect(p, T_LBRACE, "'{'"))
             return false;
         while (p->tok.kind != T_RBRACE) {
-            if (!(files ? parse_file(p) : parse_item(p, kind)))
+            bool ok = which == S_FILES      ? parse_file(p)
+                      : which == S_SYMBOLS  ? parse_symbol(p)
+                      : which == S_FEATURES ? parse_feature(p)
+                                            : parse_item(p, kind);
+            if (!ok)
                 return false;
         }
         next(p);
+    }
+    return true;
+}
+
+/* Skip to the end of an item, after an error that has been reported. */
+static bool skip_item(Parser *p)
+{
+    while (p->tok.kind != T_SEMI && p->tok.kind != T_EOF && p->tok.kind != T_RBRACE &&
+           p->tok.kind != T_ERROR)
+        next(p);
+    return expect(p, T_SEMI, "';'");
+}
+
+static void add_symbol(Config *cfg, StrId name, SrcPos pos, CfgSymKind kind, bool direct,
+                       Expr *value)
+{
+    cfg->syms = xgrow(cfg->syms, &cfg->syms_cap, cfg->nsyms + 1, sizeof *cfg->syms);
+    cfg->syms[cfg->nsyms++] = (CfgSymbol){ name, pos, kind, direct, value };
+}
+
+/* `name: type = export, value = expr, addrsize = direct;` in SYMBOLS. */
+static bool parse_symbol(Parser *p)
+{
+    Config *cfg = p->cfg;
+    if (p->tok.kind != T_IDENT)
+        return expected(p, "a symbol name or '}'");
+    StrId name = strpool_intern_n(&cfg->pool, p->tok.text, p->tok.len);
+    SrcPos pos = p->tok.pos;
+    next(p);
+    if (!expect(p, T_COLON, "':'"))
+        return false;
+    for (size_t i = 0; i < cfg->nsyms; i++) {
+        if (cfg->syms[i].name == name && cfg->syms[i].kind != CFG_SYM_DEFINE) {
+            diag_error(&pos, "symbol '%s' is defined twice", strpool_str(&cfg->pool, name));
+            diag_note(&cfg->syms[i].pos, "the first definition is here");
+            p->failed = true;
+        }
+    }
+    bool has_type = false, has_size = false;
+    CfgSymKind kind = CFG_SYM_EXPORT;
+    bool direct = false;
+    Expr *value = NULL;
+    while (p->tok.kind != T_SEMI) {
+        if (p->tok.kind != T_IDENT) {
+            expr_free(value);
+            return expected(p, "an attribute or ';'");
+        }
+        Tok attr = p->tok;
+        next(p);
+        bool twice = false;
+        if (tok_is(&attr, "type")) {
+            twice = has_type;
+            has_type = true;
+            if (!expect(p, T_EQUALS, "'='")) {
+                expr_free(value);
+                return false;
+            }
+            if (tok_is(&p->tok, "export")) {
+                kind = CFG_SYM_EXPORT;
+            } else if (tok_is(&p->tok, "import")) {
+                kind = CFG_SYM_IMPORT;
+            } else if (tok_is(&p->tok, "weak")) {
+                kind = CFG_SYM_WEAK;
+            } else {
+                expr_free(value);
+                return expected(p, "export, import or weak");
+            }
+            next(p);
+        } else if (tok_is(&attr, "value")) {
+            twice = value != NULL;
+            if (!expect(p, T_EQUALS, "'='")) {
+                expr_free(value);
+                return false;
+            }
+            Expr *e = parse_expr(p);
+            if (!e) {
+                expr_free(value);
+                return false;
+            }
+            expr_free(value);
+            value = e;
+        } else if (tok_is(&attr, "addrsize")) {
+            twice = has_size;
+            has_size = true;
+            if (!expect(p, T_EQUALS, "'='")) {
+                expr_free(value);
+                return false;
+            }
+            if (tok_is(&p->tok, "direct")) {
+                direct = true;
+            } else if (tok_is(&p->tok, "absolute") || tok_is(&p->tok, "abs")) {
+                direct = false;
+            } else {
+                expr_free(value);
+                return expected(p, "direct or absolute");
+            }
+            next(p);
+        } else {
+            diag_error(&attr.pos, "unknown symbol attribute '%.*s'", (int)attr.len, attr.text);
+            p->failed = true;
+            if (!skip_value(p)) {
+                expr_free(value);
+                return false;
+            }
+        }
+        if (twice) {
+            diag_error(&attr.pos, "'%.*s' is given twice", (int)attr.len, attr.text);
+            p->failed = true;
+        }
+        if (p->tok.kind == T_COMMA)
+            next(p);
+    }
+    next(p);
+    const char *n = strpool_str(&cfg->pool, name);
+    if (!has_type) {
+        diag_error(&pos, "symbol '%s' needs a type (type = export, import or weak)", n);
+        p->failed = true;
+    } else if (kind == CFG_SYM_IMPORT && value) {
+        diag_error(&pos, "symbol '%s' is imported, so it can't have a value", n);
+        p->failed = true;
+    } else if (kind != CFG_SYM_IMPORT && !value) {
+        diag_error(&pos, "symbol '%s' needs a value (value = ...)", n);
+        p->failed = true;
+    }
+    add_symbol(cfg, name, pos, kind, direct, value);
+    return true;
+}
+
+/* `STARTADDRESS: default = $1000;` in FEATURES; others aren't supported. */
+static bool parse_feature(Parser *p)
+{
+    Config *cfg = p->cfg;
+    if (p->tok.kind != T_IDENT)
+        return expected(p, "a feature name or '}'");
+    Tok feature = p->tok;
+    next(p);
+    if (!expect(p, T_COLON, "':'"))
+        return false;
+    if (!tok_is(&feature, "startaddress")) {
+        if (tok_is(&feature, "condes"))
+            diag_error(&feature.pos, "the CONDES feature is not supported");
+        else
+            diag_error(&feature.pos, "unknown feature '%.*s'", (int)feature.len, feature.text);
+        p->failed = true;
+        return skip_item(p);
+    }
+    if (p->start_feature) {
+        diag_error(&feature.pos, "STARTADDRESS is given twice");
+        p->failed = true;
+    }
+    p->start_feature = true;
+    bool has_default = false;
+    while (p->tok.kind != T_SEMI) {
+        if (p->tok.kind != T_IDENT)
+            return expected(p, "an attribute or ';'");
+        Tok attr = p->tok;
+        next(p);
+        if (!tok_is(&attr, "default")) {
+            diag_error(&attr.pos, "unknown STARTADDRESS attribute '%.*s'", (int)attr.len,
+                       attr.text);
+            p->failed = true;
+            if (!skip_value(p))
+                return false;
+        } else {
+            if (has_default) {
+                diag_error(&attr.pos, "'default' is given twice");
+                p->failed = true;
+            }
+            has_default = true;
+            if (!expect(p, T_EQUALS, "'='"))
+                return false;
+            SrcPos at = p->tok.pos;
+            Expr *e = parse_expr(p);
+            if (!e)
+                return false;
+            int32_t v;
+            EvalStatus st = expr_eval(e, NULL, true, &v);
+            expr_free(e);
+            if (st == EVAL_UNKNOWN) {
+                diag_error(&at, "the default start address must be a number");
+                p->failed = true;
+            } else if (st != EVAL_OK) {
+                p->failed = true;
+            } else if ((uint32_t)v > 0xFFFF) {
+                diag_error(&at, "default must be at most $FFFF");
+                p->failed = true;
+            } else if (!cfg->start_address_set) {
+                cfg->start_address = (uint32_t)v;
+            }
+        }
+        if (p->tok.kind == T_COMMA)
+            next(p);
+    }
+    next(p);
+    if (!has_default) {
+        diag_error(&feature.pos, "STARTADDRESS needs a default (default = address)");
+        p->failed = true;
     }
     return true;
 }
@@ -724,6 +1186,7 @@ void config_init(Config *cfg)
 {
     memset(cfg, 0, sizeof *cfg);
     strpool_init(&cfg->pool);
+    cfg->start_address = CFG_DEFAULT_START_ADDRESS;
 }
 
 void config_free(Config *cfg)
@@ -732,7 +1195,25 @@ void config_free(Config *cfg)
     free(cfg->mems);
     free(cfg->segs);
     free(cfg->files);
+    for (size_t i = 0; i < cfg->nsyms; i++)
+        expr_free(cfg->syms[i].value);
+    free(cfg->syms);
+    for (size_t i = 0; i < cfg->npending; i++)
+        expr_free(cfg->pending[i].expr);
+    free(cfg->pending);
     memset(cfg, 0, sizeof *cfg);
+}
+
+void config_define(Config *cfg, const char *name, int32_t value)
+{
+    add_symbol(cfg, strpool_intern(&cfg->pool, name), SRCPOS_NONE, CFG_SYM_DEFINE, false,
+               expr_const(SRCPOS_NONE, value));
+}
+
+void config_set_start_address(Config *cfg, uint32_t address)
+{
+    cfg->start_address = address;
+    cfg->start_address_set = true;
 }
 
 bool config_parse(Config *cfg, const char *name, const char *text, size_t len)

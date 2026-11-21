@@ -712,6 +712,18 @@ ld69_lib_message_test(ld69_lib_force_direct
     -u putc:direct main.o a.lib)
 ld69_lib_message_test(ld69_lib_force_size
     "ld69: error: address size 'zp' is unknown \\(use absolute or direct\\)" -u puts:zp main.o)
+# -D and -S on the command line (milestone 9, task 1); their effects are
+# compared with ld65's in tests/ca65 (cfgsyms, deflib, startaddr).
+ld69_lib_message_test(ld69_define_duplicate
+    "puts.s:6:1: error: 'puts' is already defined by the command line \\(-D\\)"
+    --define puts=1 main.o puts.o putc.o)
+ld69_lib_message_test(ld69_define_invalid
+    "ld69: error: invalid symbol definition '9x=1' \\(use -D SYM=VALUE\\)" --define 9x=1 main.o)
+ld69_lib_message_test(ld69_start_invalid
+    "ld69: error: invalid start address '\\$10000' \\(use \\$0000 to \\$FFFF\\)"
+    --start-addr $10000 main.o)
+ld69_lib_message_test(ld69_start_twice
+    "ld69: error: the start address is given twice" -S 1 --start-addr 2 main.o)
 ld69_lib_message_test(ld69_lib_not_found
     "ld69: error: input file 'none.lib' not found" main.o none.lib)
 

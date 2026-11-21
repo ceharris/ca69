@@ -984,7 +984,9 @@ SEGMENTS {
 - Values are numbers (`$hex`, `%binary`, decimal) and names only;
   expressions and the `SYMBOLS` section come later, as do `run` (copying
   from ROM to RAM), `offset`, `align_load`, `bank`, `FILES` (output
-  format, milestone 4) and `FEATURES`.
+  format, milestone 4) and `FEATURES`. (Expressions, `SYMBOLS` and
+  `FEATURES` came in milestone 9, task 1: see "Expressions and symbols
+  in the configuration as built".)
 
 How the config is read (milestone 2, task 5; `src/ld69/config.c`):
 
@@ -2951,6 +2953,77 @@ user in review of #61 (each marked "decided" below).
 Tasks 1 to 3 are independent of 4 and 5 (2 builds on 1's expressions
 only where `run` areas' starts are expressions); 5 needs 4.
 
+**Expressions and symbols in the configuration as built (milestone 9,
+task 1).** About 850 lines of non-test source (estimate 400), half of
+it in `config.c` (expressions, pending values, `SYMBOLS`, `FEATURES`),
+the rest in `link.c` (the configuration's symbols, the new order of a
+link) and `main.c` (`-D`, `-S`). Details settled while building it,
+checked with ld65 2.19:
+
+- **Which symbols count in library searches.** ld65 reads its options
+  (`-D` among them, wherever they are on the command line), then the
+  configuration, then the input files, and makes the weak symbols and
+  the memory areas' and segments' symbols after the files. So `-D`'s
+  symbols and `SYMBOLS`'s exports count as exported, and its imports
+  as imported (pulling in the members that export them, as `-u`
+  does), but weak symbols don't: a member that exports a weak
+  symbol's name is linked, and its export is the one used
+  (`tests/ca65/cfglib`, `deflib`). ld69 reads the configuration before
+  the files too, and notes those names when the link starts.
+- **`%S`** is the start address where it is read: `-S`'s, else that of
+  a `STARTADDRESS` earlier in the file, else $200. A `STARTADDRESS`
+  after a memory area doesn't change the area (`tests/ca65/startaddr`).
+- **When values are computed.** A value without names is computed as
+  the file is read, and checked as numbers were. One that names a
+  symbol is computed by the linker before it places the segments, so
+  any attribute may name a symbol whose value doesn't depend on
+  placement: `-D`'s, a `SYMBOLS` export or weak symbol, or an object's
+  constant export, which overrides a weak one (`tests/ca65/stacksize`,
+  cc65's `__STACKSIZE__`). ld65 allows names only in a memory area's
+  `start` and `size`; elsewhere they must be constants already defined
+  when the value is read. Naming a label, or a symbol the linker makes
+  for a segment or memory area, is "the size of memory area 'ROM' can't
+  depend on 's', which isn't known until the segments are placed"; a
+  name nothing defines is "'x' is used in the linker configuration,
+  but nothing defines it", at the name.
+- A negative value is taken as its 32 bits, so it is too large ("start
+  must be at most $FFFF"). Division by zero is an error at the `/`.
+- So the linker now defines its symbols and finds its imports before
+  placing the segments: an unresolved import or a duplicate is
+  reported before a segment that overflows, where it was reported only
+  once placement had worked.
+- The order of the symbols (the label file's order): `-D`'s and
+  `SYMBOLS`'s exports in order, the memory areas' (`__M_START__`,
+  `__M_SIZE__`, `__M_LAST__`, `__M_FILEOFFS__`), the segments', the
+  objects' exports, then the weak symbols nothing else defines.
+  `__M_LAST__` is the address after the area's last segment, not
+  counting `fill = yes`'s padding, and `__M_FILEOFFS__` the bytes
+  written for the areas before it in its file (0 for an area without
+  one), as in ld65 (`tests/ca65/cfgsyms`). In the map, the
+  configuration's symbols are `[linker generated]`; `START` and `LAST`
+  are labels (`L`), the others constants (`E`), as in ld65.
+- Messages: "'imp' is imported by the linker configuration, but
+  nothing exports it" at its `SYMBOLS` entry (ld65: "Unresolved
+  external"), "'x' is already defined by the command line (-D)" (ld65:
+  "Duplicate external identifier"), "invalid symbol definition '9x=1'
+  (use -D SYM=VALUE)", "invalid start address '$10000' (use $0000 to
+  $FFFF)", "the start address is given twice". In the configuration:
+  "symbol 's' needs a type (type = export, import or weak)", "symbol
+  's' needs a value (value = ...)", "symbol 's' is imported, so it
+  can't have a value", "symbol 's' is defined twice", "the CONDES
+  feature is not supported", "unknown feature 'x'", "STARTADDRESS
+  needs a default (default = address)", "STARTADDRESS is given twice",
+  "the default start address must be a number" (it may not name
+  symbols, as in ld65), and "the formats section is not supported".
+- `-D` and `-S` take ld65's numbers: `$hex`, or C's (`0x` hex, a
+  leading `0` octal, decimal). `-D`'s value is any 32-bit number,
+  `-S`'s $0000 to $FFFF.
+- Tests: `tests/ca65/` (`cfgsyms`, `cfglib`, `deflib`, `startaddr`,
+  `stacksize`, images from ld65), unit tests in `test_config.c`
+  (expressions, pending values, `SYMBOLS`, `FEATURES`) and
+  `test_link.c` (the symbols' values, library searches, errors), and
+  command-line tests of `-D` and `-S`.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -3104,7 +3177,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 9 planned: #61; task 1 next). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 9 planned: #61; task 1 in review). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3378,16 +3451,17 @@ and debug information (milestone 9)", which has each task's scope):
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | Expressions and symbols in the configuration: `SYMBOLS`, `-D`/`--define`, `%S` with `-S`/`--start-addr` and `STARTADDRESS`, memory areas' `define`. | not started |
+| 1 | Expressions and symbols in the configuration: `SYMBOLS`, `-D`/`--define`, `%S` with `-S`/`--start-addr` and `STARTADDRESS`, memory areas' `define`. | in review |
 | 2 | Load and run addresses: `run`, `align_load`, `offset`, segment `fillval`. | not started |
 | 3 | An entry point (`-e`/`--entry`) in `S9` and Intel HEX type 05; `--label-format vice`. | not started |
 | 4 | Debug information in objects: `ca69 -g`'s file sizes, lines and spans, scopes and symbols; `docs/OBJECT.md`; `od69`. | not started |
 | 5 | `--dbgfile`: cc65's debug file. Milestone 9 done. | not started |
 
 Estimates are about 400, 250, 120, 500 and 400 lines of non-test
-source.
+source. Task 1 came to about 850 ("Expressions and symbols in the
+configuration as built (milestone 9, task 1)").
 
-**Next: milestone 9, task 1.**
+**Next: review of task 1's PR**, then milestone 9, task 2.
 
 ## Open questions
 

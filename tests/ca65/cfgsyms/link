@@ -1,0 +1,5 @@
+# The configuration's symbols (cfgsyms.cfg): weak ones overridden by
+# --define (stk) and by an object (over) or not (wk), an export computed
+# from them (base), an import (imp), and two memory areas' symbols, with
+# %S from --start-addr and sizes computed from stk.
+link --define stk=$100 --start-addr $2000 main.o other.o

@@ -43,6 +43,16 @@ static void setup(const char *config)
     nobjs = 0;
 }
 
+/* As setup, with `name` defined (ld69 -D) before the configuration is read. */
+static void setup_defined(const char *config, const char *name, int32_t value)
+{
+    sb_clear(&messages);
+    config_init(&cfg);
+    config_define(&cfg, name, value);
+    CHECK(config_parse(&cfg, "link.cfg", config, strlen(config)));
+    nobjs = 0;
+}
+
 static void teardown(void)
 {
     link_free(&lk);
@@ -875,6 +885,179 @@ static void test_library_damaged(void)
     teardown();
 }
 
+/* The value of a symbol after a link, or -1 if it has none. */
+static int32_t value_of(const char *name)
+{
+    int32_t v;
+    return link_symbol_value(&lk, name, &v) ? v : -1;
+}
+
+/* SYMBOLS and -D, and the symbols of memory areas. */
+static void test_config_symbols(void)
+{
+    setup_defined("SYMBOLS {\n"
+                  "  base: type = export, value = stk * 2 + __ROM_SIZE__;\n"
+                  "  stk: type = weak, value = $800;\n"
+                  "  wk: type = weak, value = $11;\n"
+                  "  over: type = weak, value = $22;\n"
+                  "  imp: type = import;\n"
+                  "}\n"
+                  "MEMORY { ROM: start = $8000 - stk, size = $100, define = yes, fill = yes;\n"
+                  "         RAM: start = $200, size = stk, define = yes; }\n"
+                  "SEGMENTS { CODE: load = ROM; DATA: load = RAM; }",
+                  "stk", 0x100);
+    ObjFile *a = object();
+    segment(a, "CODE", 1, "0102");
+    segment(a, "DATA", 1, "03");
+    export(a, "over", expr_const(at(0), 0x3333), 1);
+    export(a, "imp", expr_const(at(0), 0x4242), 2);
+    CHECK(do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    CHECK_INT_EQ(value_of("stk"), 0x100);
+    CHECK_INT_EQ(value_of("base"), 0x300);
+    CHECK_INT_EQ(value_of("wk"), 0x11);
+    CHECK_INT_EQ(value_of("over"), 0x3333);
+    CHECK_INT_EQ(value_of("__ROM_START__"), 0x7F00);
+    CHECK_INT_EQ(value_of("__ROM_SIZE__"), 0x100);
+    CHECK_INT_EQ(value_of("__ROM_LAST__"), 0x7F02);
+    CHECK_INT_EQ(value_of("__ROM_FILEOFFS__"), 0);
+    CHECK_INT_EQ(value_of("__RAM_START__"), 0x200);
+    CHECK_INT_EQ(value_of("__RAM_SIZE__"), 0x100);
+    CHECK_INT_EQ(value_of("__RAM_LAST__"), 0x201);
+    /* After ROM's $100 bytes (fill = yes) in the output file. */
+    CHECK_INT_EQ(value_of("__RAM_FILEOFFS__"), 0x100);
+    CHECK_INT_EQ(lk.cfg->mems[0].start, 0x7F00);
+    teardown();
+}
+
+/* What SYMBOLS's and -D's symbols are in library searches (as in ld65). */
+static void test_config_symbols_in_libraries(void)
+{
+    setup_defined("SYMBOLS { want: type = import; need: type = weak, value = 5; }\n"
+                  "MEMORY { ROM: start = $8000, size = $100; }\n"
+                  "SEGMENTS { CODE: load = ROM; }",
+                  "defd", 7);
+    ObjFile *m = object();
+    segment(m, "CODE", 1, "aa");
+    import(m, "need", 1);
+    import(m, "defd", 2);
+    link_init(&lk, &cfg);
+    link_add_object(&lk, m, "m.o");
+    nobjs = 0;
+    obj_free(m);
+    LibFile lib;
+    lib_init(&lib);
+    const char *names[] = { "want", "need", "defd" };
+    for (int i = 0; i < 3; i++) {
+        ObjFile o;
+        obj_init(&o);
+        uint8_t b = (uint8_t)(0x11 * (i + 1));
+        obj_add_segment(&o, "CODE", OBJ_ADDR_ABSOLUTE, 1, &b, 1);
+        SrcPos pos = at(1);
+        obj_add_export(&o, names[i], OBJ_ADDR_ABSOLUTE, OBJ_EXPORT_LABEL,
+                       expr_segment(pos, 0), &pos);
+        StrBuf enc = STRBUF_INIT;
+        CHECK(obj_encode(&o, &enc));
+        char member[16];
+        snprintf(member, sizeof member, "%s.o", names[i]);
+        CHECK(lib_add(&lib, member, (const uint8_t *)sb_cstr(&enc), enc.len, member));
+        sb_free(&enc);
+        obj_free(&o);
+    }
+    diag_set_sink(capture_sink, NULL);
+    CHECK(link_add_library(&lk, &lib, "t.lib"));
+    CHECK(link_run(&lk));
+    diag_set_sink(NULL, NULL);
+    lib_free(&lib);
+    CHECK_STR_EQ(sb_cstr(&messages), "");
+    /* want.o for the import, need.o since a weak symbol doesn't count; not defd.o. */
+    CHECK_STR_EQ(image(0), "aa1122");
+    CHECK_INT_EQ(value_of("need"), 0x8002);
+    CHECK_INT_EQ(value_of("defd"), 7);
+    teardown();
+}
+
+static void test_config_symbol_errors(void)
+{
+    /* Defined twice: -D and SYMBOLS, or SYMBOLS and an object. */
+    setup_defined("SYMBOLS { e: type = export, value = 1; f: type = export, value = 2; }\n"
+                  "MEMORY { ROM: start = $8000, size = $100; }\n"
+                  "SEGMENTS { CODE: load = ROM; }",
+                  "e", 5);
+    ObjFile *a = object();
+    segment(a, "CODE", 1, "aa");
+    export(a, "f", expr_const(at(0), 3), 4);
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "1:11: 'e' is already defined by the command line (-D)\n"
+                 "4:1: 'f' is already defined by the linker configuration\n"
+                 "1:40: note: the first definition is here");
+    teardown();
+
+    setup_defined("MEMORY { ROM: start = $8000, size = $100; }\nSEGMENTS { CODE: load = ROM; }",
+                  "x", 5);
+    a = object();
+    segment(a, "CODE", 1, "aa");
+    export(a, "x", expr_const(at(0), 3), 4);
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "4:1: 'x' is already defined by the command line (-D)");
+    teardown();
+
+    /* An import nothing exports; a direct one of an absolute symbol. */
+    setup("SYMBOLS { want: type = import; d: type = import, addrsize = direct; }\n"
+          "MEMORY { ROM: start = $8000, size = $100; }\nSEGMENTS { CODE: load = ROM; }");
+    a = object();
+    segment(a, "CODE", 1, "aa");
+    export(a, "d", expr_const(at(0), 3), 4);
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "1:11: 'want' is imported by the linker configuration, but nothing exports it\n"
+                 "1:32: warning: 'd' is imported by the linker configuration as direct, but a.o "
+                 "defines it as absolute\n"
+                 "4:1: note: it is defined here");
+    teardown();
+
+    /* Values that name what isn't defined, or what isn't known before placement. */
+    setup("SYMBOLS { s: type = export, value = nothere + 1; }\n"
+          "MEMORY { ROM: start = $8000, size = $100; }\nSEGMENTS { CODE: load = ROM; }");
+    a = object();
+    segment(a, "CODE", 1, "aa");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "1:37: 'nothere' is used in the linker configuration, but nothing defines it");
+    teardown();
+
+    setup("SYMBOLS { s: type = export, value = __CODE_SIZE__ * 2; }\n"
+          "MEMORY { ROM: start = $8000, size = s; }\n"
+          "SEGMENTS { CODE: load = ROM, define = yes; }");
+    a = object();
+    segment(a, "CODE", 1, "aa");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "2:37: the size of memory area 'ROM' can't depend on 's', which isn't known until "
+                 "the segments are placed");
+    teardown();
+
+    setup("MEMORY { ROM: start = lab, size = $100; }\nSEGMENTS { CODE: load = ROM; }");
+    a = object();
+    segment(a, "CODE", 1, "aa");
+    export(a, "lab", seg_plus(0, 1), 4);
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages),
+                 "1:23: the start of memory area 'ROM' can't depend on 'lab', which isn't known "
+                 "until the segments are placed");
+    teardown();
+
+    /* One that depends on itself. */
+    setup("SYMBOLS { s: type = export, value = t; t: type = export, value = s + 1; }\n"
+          "MEMORY { ROM: start = $8000, size = $100; }\nSEGMENTS { CODE: load = ROM; }");
+    a = object();
+    segment(a, "CODE", 1, "aa");
+    CHECK(!do_link());
+    CHECK_STR_EQ(sb_cstr(&messages), "1:11: the value of 's' depends on itself");
+    teardown();
+}
+
 int main(void)
 {
     RUN_TEST(test_library);
@@ -897,6 +1080,9 @@ int main(void)
     RUN_TEST(test_assertions);
     RUN_TEST(test_page_assertions);
     RUN_TEST(test_write);
+    RUN_TEST(test_config_symbols);
+    RUN_TEST(test_config_symbols_in_libraries);
+    RUN_TEST(test_config_symbol_errors);
     sb_free(&messages);
     sb_free(&image_text);
     return test_finish();
