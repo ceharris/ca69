@@ -2912,7 +2912,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 8, task 2 merged: #59; task 3 in review). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 8, task 3 merged: #60; milestone 8 done). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3162,7 +3162,7 @@ built, about 1,450 (task 1 took in most of task 2's operand reading),
 65, 160 and 115, plus `tools/tr69check.py` (about 400 lines of
 Python). `docs/TR69.md` is `tr69`'s user's guide.
 
-**Milestone 8 — in progress.** Libraries: `ar69`, the library format
+**Milestone 8 — done.** Libraries: `ar69`, the library format
 (`docs/LIBRARY.md`), libraries in `ld69`, `.forceimport`. Planned in
 #57 as these tasks (decisions under "Libraries (milestone
 8)", which has each task's scope):
@@ -3171,7 +3171,7 @@ Python). `docs/TR69.md` is `tr69`'s user's guide.
 |---|---|---|
 | 1 | The library format and `ar69`: `docs/LIBRARY.md`, `src/common/libfile`, `src/ar69/` (`r`, `d`, `t`, `x`, `v`), `od69` on libraries. | merged (#58) |
 | 2 | Libraries in `ld69`: by magic, ld65's search and member order, `lib(member)` names, `--lib`, `--obj`, `-L`/`--lib-path`, `--obj-path`, `LD69_LIB`/`LD69_OBJ`, `-u`/`--force-import`. | merged (#59) |
-| 3 | `.forceimport`; tests of several modules compared with ld65; the Mk2 ROM linked from `mk2.lib`. Milestone 8 done. | in review |
+| 3 | `.forceimport`; tests of several modules compared with ld65; the Mk2 ROM linked from `mk2.lib`. Milestone 8 done. | merged (#60) |
 
 Estimates are about 550, 350 and 80 lines of non-test source (and
 task 3's part of `tools/ca65ref.py`). Task 1 came to about 840 (its
@@ -3180,7 +3180,7 @@ about 350 ("Libraries in ld69 as built (milestone 8, task 2)"), task
 3 to about 45 and the tool's 90 ("`.forceimport` and acceptance as
 built (milestone 8, task 3)").
 
-**Next: review of task 3's PR**, then planning milestone 9.
+**Next: planning milestone 9** (linker features and debug information; the outline is under "Milestones 5, 6, 8 and 9"), in a planning PR as for milestone 8.
 
 ## Open questions
 
