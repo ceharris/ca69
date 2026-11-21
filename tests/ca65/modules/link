@@ -1,0 +1,4 @@
+# Objects only: each one's piece of a segment follows the pieces of the
+# objects before it on the command line, and imports and exports go
+# both ways between them.
+link two.o one.o

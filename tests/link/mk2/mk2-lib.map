@@ -1,0 +1,91 @@
+Modules list:
+-------------
+vectors.o:
+    VECTORS           Offs=0000  Size=0010  Align=00001  Fill=0000
+mk2.lib(monitor.o):
+    CODE              Offs=0000  Size=034D  Align=00001  Fill=0000
+    DATA              Offs=0000  Size=0050  Align=00001  Fill=0000
+    BASIC             Offs=0000  Size=0010  Align=00001  Fill=0000
+mk2.lib(acia.o):
+    CODE              Offs=034D  Size=007D  Align=00001  Fill=0000
+    ZEROPAGE          Offs=0000  Size=0004  Align=00001  Fill=0000
+    ACIA              Offs=0000  Size=0100  Align=00001  Fill=0000
+mk2.lib(stdio.o):
+    CODE              Offs=03CA  Size=008F  Align=00001  Fill=0000
+mk2.lib(registers.o):
+    ZEROPAGE          Offs=0004  Size=000C  Align=00001  Fill=0000
+
+
+Segment list:
+-------------
+Name                 Start   End  Size  Align
+---------------------------------------------
+ZEROPAGE              0000  000F  0010  00001
+ACIA                  0200  02FF  0100  00001
+DATA                  0300  034F  0050  00001
+CODE                  8100  8558  0459  00001
+BASIC                 DB00  DB0F  0010  00001
+VECTORS               FFF0  FFFF  0010  00001
+
+
+Exports list by name:
+---------------------
+acia_getc                 846E RLA    acia_init                 844D RLA
+acia_isr                  84A4 RLA    acia_putc                 845F RLA
+acia_waitc                849F RLA    b0                        000C RLD
+b1                        000D RLD    b2                        000E RLD
+cgets                     84DD RLA    cputc                     84CA RLA
+cputs                     854D RLA    monitor                   8153 RLA
+w0                        0004 RLD    w1                        0006 RLD
+w2                        0008 RLD
+
+
+
+Exports list by value:
+----------------------
+w0                        0004 RLD    w1                        0006 RLD
+w2                        0008 RLD    b0                        000C RLD
+b1                        000D RLD    b2                        000E RLD
+monitor                   8153 RLA    acia_init                 844D RLA
+acia_putc                 845F RLA    acia_getc                 846E RLA
+acia_waitc                849F RLA    acia_isr                  84A4 RLA
+cputc                     84CA RLA    cgets                     84DD RLA
+cputs                     854D RLA
+
+
+
+Imports list:
+-------------
+acia_getc (mk2.lib(acia.o)):
+    mk2.lib(monitor.o)        acia.h.s:7
+acia_init (mk2.lib(acia.o)):
+    mk2.lib(monitor.o)        acia.h.s:4
+acia_isr (mk2.lib(acia.o)):
+    vectors.o                 vectors.s:2
+acia_putc (mk2.lib(acia.o)):
+    mk2.lib(monitor.o)        acia.h.s:5
+    mk2.lib(stdio.o)          acia.h.s:5
+acia_waitc (mk2.lib(acia.o)):
+    mk2.lib(stdio.o)          acia.h.s:6
+b0 (mk2.lib(registers.o)):
+    mk2.lib(monitor.o)        registers.h.s:8
+    mk2.lib(stdio.o)          registers.h.s:8
+b1 (mk2.lib(registers.o)):
+    mk2.lib(monitor.o)        registers.h.s:9
+b2 (mk2.lib(registers.o)):
+    mk2.lib(monitor.o)        registers.h.s:10
+cgets (mk2.lib(stdio.o)):
+    mk2.lib(monitor.o)        stdio.h.s:12
+cputc (mk2.lib(stdio.o)):
+    mk2.lib(monitor.o)        stdio.h.s:10
+cputs (mk2.lib(stdio.o)):
+    mk2.lib(monitor.o)        stdio.h.s:11
+monitor (mk2.lib(monitor.o)):
+    vectors.o                 vectors.s:3
+w0 (mk2.lib(registers.o)):
+    mk2.lib(monitor.o)        registers.h.s:4
+w1 (mk2.lib(registers.o)):
+    mk2.lib(monitor.o)        registers.h.s:5
+w2 (mk2.lib(registers.o)):
+    mk2.lib(monitor.o)        registers.h.s:6
+

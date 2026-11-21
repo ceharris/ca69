@@ -9,6 +9,16 @@ there is one and ca65.cfg otherwise, and writes the image as NAME.bin
 links the same sources with ca69 and ld69 and compares their images with
 NAME.bin. tests/ca65/README.md describes the tests.
 
+A test of several modules is a directory, NAME, holding the modules
+(every .s file in it) and a file `link` that says which libraries to make
+of them (with ar65) and how to link them:
+
+    library LIB MODULE...    LIB's members, MODULE.o..., in that order
+    link ARG...              ld65's files and options (after -C and -o)
+
+(`#` starts a comment.) Its image is NAME.bin and its configuration
+NAME.cfg or ca65.cfg, beside the directory, as for a single source.
+
 Anything ca65 or ld65 prints (a warning, say, or the text of an .out)
 counts as a failure, so that the expected images come from clean builds.
 
@@ -29,22 +39,61 @@ from typing import List, Optional, Tuple
 SHARED_CONFIG = "ca65.cfg"
 
 
+LINK_FILE = "link"
+
+
+def is_multi(path: str) -> bool:
+    """Whether a path is a test of several modules (a directory with a link file)."""
+    return os.path.isfile(os.path.join(path, LINK_FILE))
+
+
 def collect_sources(paths: List[str]) -> List[str]:
+    """The tests named: sources, and directories of tests of several modules."""
     sources = []
     for path in paths:
-        if os.path.isdir(path):
-            sources.extend(os.path.join(path, name) for name in sorted(os.listdir(path))
-                           if name.endswith(".s"))
+        if is_multi(path):
+            sources.append(path.rstrip("/"))
+        elif os.path.isdir(path):
+            for name in sorted(os.listdir(path)):
+                full = os.path.join(path, name)
+                if name.endswith(".s") or is_multi(full):
+                    sources.append(full)
         else:
             sources.append(path)
     return sources
 
 
-def config_for(source: str) -> str:
-    own = os.path.splitext(source)[0] + ".cfg"
+def base_of(test: str) -> str:
+    """A test's path without .s: where its .bin and .cfg are."""
+    return test[:-2] if test.endswith(".s") else test
+
+
+def config_for(test: str) -> str:
+    own = base_of(test) + ".cfg"
     if os.path.exists(own):
         return own
-    return os.path.join(os.path.dirname(source), SHARED_CONFIG)
+    return os.path.join(os.path.dirname(test), SHARED_CONFIG)
+
+
+def read_link_file(path: str) -> Tuple[List[Tuple[str, List[str]]], List[str]]:
+    """A link file's libraries (name, modules) and the linker's arguments."""
+    libraries = []
+    link_args = None
+    with open(path) as f:
+        for number, line in enumerate(f, 1):
+            words = line.split("#", 1)[0].split()
+            if not words:
+                continue
+            if words[0] == "library" and len(words) >= 3:
+                libraries.append((words[1], words[2:]))
+            elif words[0] == "link" and len(words) >= 2 and link_args is None:
+                link_args = words[1:]
+            else:
+                raise ValueError(f"{path}:{number}: expected 'library LIB MODULE...' "
+                                 "or one 'link ARG...'")
+    if link_args is None:
+        raise ValueError(f"{path}: no 'link' line")
+    return libraries, link_args
 
 
 def run(cmd: List[str], cwd: str) -> Optional[str]:
@@ -57,8 +106,42 @@ def run(cmd: List[str], cwd: str) -> Optional[str]:
     return None
 
 
+def build_multi(cc65_bin: str, test: str, workdir: str) -> Tuple[Optional[bytes], Optional[str]]:
+    """Assemble, archive and link a test of several modules; return the image or an error."""
+    try:
+        libraries, link_args = read_link_file(os.path.join(test, LINK_FILE))
+    except ValueError as e:
+        return None, str(e)
+    config = os.path.abspath(config_for(test))
+    if not os.path.exists(config):
+        return None, f"no configuration: {config}"
+    srcdir = os.path.abspath(test)
+    # Objects and libraries go to a directory of their own, named as the
+    # link file names them; the modules are read where they are.
+    outdir = os.path.join(workdir, os.path.basename(test))
+    os.makedirs(outdir)
+    err = None
+    for name in sorted(os.listdir(srcdir)):
+        if name.endswith(".s") and err is None:
+            err = run([os.path.join(cc65_bin, "ca65"), "-o",
+                       os.path.join(outdir, name[:-2] + ".o"), name], srcdir)
+    for lib, modules in libraries:
+        if err is None:
+            err = run([os.path.join(cc65_bin, "ar65"), "r", lib] + [m + ".o" for m in modules],
+                      outdir)
+    image = os.path.join(outdir, "image.bin")
+    if err is None:
+        err = run([os.path.join(cc65_bin, "ld65"), "-C", config, "-o", image] + link_args, outdir)
+    if err is not None:
+        return None, err
+    with open(image, "rb") as f:
+        return f.read(), None
+
+
 def build(cc65_bin: str, source: str, workdir: str) -> Tuple[Optional[bytes], Optional[str]]:
     """Assemble and link a source with ca65 and ld65; return the image or an error."""
+    if is_multi(source):
+        return build_multi(cc65_bin, source, workdir)
     srcdir = os.path.dirname(os.path.abspath(source))
     name = os.path.splitext(os.path.basename(source))[0]
     obj = os.path.join(workdir, name + ".o")
@@ -88,10 +171,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Generate and check the expected images of the tests compared with ca65.")
     parser.add_argument("command", choices=("check", "update"))
-    parser.add_argument("paths", nargs="+", help="NAME.s files or directories containing them")
+    parser.add_argument("paths", nargs="+",
+                        help="NAME.s files, tests of several modules, or directories of tests")
     found = shutil.which("ca65")
     parser.add_argument("--cc65-bin", default=os.path.dirname(found) if found else None,
-                        help="directory holding ca65 and ld65 (default: found on PATH)")
+                        help="directory holding ca65, ar65 and ld65 (default: found on PATH)")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -110,7 +194,7 @@ def main() -> int:
                 print(f"{source}: {err}", file=sys.stderr)
                 failed += 1
                 continue
-            expected_path = os.path.splitext(source)[0] + ".bin"
+            expected_path = base_of(source) + ".bin"
             expected = None
             if os.path.exists(expected_path):
                 with open(expected_path, "rb") as f:

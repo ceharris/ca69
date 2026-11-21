@@ -152,6 +152,40 @@ static void test_imports_and_exports(void)
                                                     "export g: absolute constant = (+ f 1)  at t.s:3:1\n");
 }
 
+/* .forceimport: written whether used or not, after the imports used. */
+static void test_forceimport(void)
+{
+    CHECK_OBJECT(".forceimport f", "import f: absolute  at t.s:1:14\n");
+    CHECK_OBJECT(".forceimport f, g: direct, f", "import f: absolute  at t.s:1:14\n"
+                                                 "import g: direct  at t.s:1:17\n");
+    CHECK_OBJECT(".forceimport f, g\n.import h\nldd #g+h",
+                 "segment CODE: absolute, align 1, 3 bytes\n"
+                 "  0000: cc 00 00\n"
+                 "  fixup 0001 WORD = (+ g h)  at t.s:3:6\n"
+                 "import g: absolute  at t.s:1:17\n"
+                 "import h: absolute  at t.s:2:9\n"
+                 "import f: absolute  at t.s:1:14\n");
+    /* Imports are by name, so one in a scope is the same import. */
+    CHECK_OBJECT(".proc p\n.forceimport f\n.endproc\n.forceimport f",
+                 "import f: absolute  at t.s:2:14\n");
+    CHECK_OBJECT(".forceimport g\n.global g", "import g: absolute  at t.s:1:14\n");
+
+    /* As in ca65, not also with .import, or with another size. */
+    CHECK_OBJECT(".import f\n.forceimport f",
+                 "error: 'f' was imported with .import, so it can't be imported with "
+                 ".forceimport");
+    CHECK_OBJECT(".forceimport f\n.import f",
+                 "error: 'f' was imported with .forceimport, so it can't be imported with "
+                 ".import");
+    CHECK_OBJECT(".forceimport f\n.forceimport f: direct",
+                 "error: 'f' was declared absolute, so it can't be declared direct");
+    CHECK_OBJECT(".forceimport f\nf: nop", "error: 'f' is imported, so it can't be defined here");
+    CHECK_OBJECT("f = 1\n.forceimport f",
+                 "error: 'f' is defined in this file, so it can't be imported");
+    CHECK_OBJECT(".forceimport @f", "error: cheap local '@f' can't be imported");
+    CHECK_OBJECT(".forceimport f = 1", "error: expected end of line, found '='");
+}
+
 static void test_org(void)
 {
     /* Labels in an .org region are constants; the bytes stay in the segment. */
@@ -348,6 +382,7 @@ int main(void)
     RUN_TEST(test_segments);
     RUN_TEST(test_fixups);
     RUN_TEST(test_imports_and_exports);
+    RUN_TEST(test_forceimport);
     RUN_TEST(test_org);
     RUN_TEST(test_address_sizes);
     RUN_TEST(test_asserts);

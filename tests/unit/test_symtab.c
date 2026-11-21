@@ -223,7 +223,7 @@ static void test_relocatable_labels(void)
 static void import_(const char *s, uint32_t line)
 {
     SrcPos pos = at(line);
-    symtab_import(&tab, name(s), SYM_SIZE_ABSOLUTE, &pos);
+    symtab_import(&tab, name(s), SYM_SIZE_ABSOLUTE, false, &pos);
 }
 
 static void export_(const char *s, uint32_t line)

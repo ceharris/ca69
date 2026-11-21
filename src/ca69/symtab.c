@@ -629,7 +629,7 @@ static bool declare_size(SymTab *t, Symbol *s, SymAddrSize size, const SrcPos *p
     return true;
 }
 
-void symtab_import(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
+void symtab_import(SymTab *t, StrId name, SymAddrSize size, bool forced, const SrcPos *pos)
 {
     uint32_t h = symbol_in(t, t->cur_scope, name);
     Symbol *s = symtab_get(t, h);
@@ -638,6 +638,13 @@ void symtab_import(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
         return;
     }
     const char *n = strpool_str(t->pool, name);
+    if (s->kind == SYM_IMPORT && s->forced != forced) {
+        static const char *const how[] = { ".import", ".forceimport" };
+        diag_error(pos, "'%s' was imported with %s, so it can't be imported with %s", n,
+                   how[s->forced], how[forced]);
+        diag_note(&s->def_pos, "'%s' was imported here", n);
+        return;
+    }
     if (s->kind == SYM_IMPORT) {
         declare_size(t, s, size, pos);
         return;
@@ -650,6 +657,7 @@ void symtab_import(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
         diag_note(&s->export_pos, "'%s' was exported here", n);
     } else if (declare_size(t, s, size, pos)) {
         s->kind = SYM_IMPORT;
+        s->forced = forced;
         s->def_pos = *pos;
     }
 }

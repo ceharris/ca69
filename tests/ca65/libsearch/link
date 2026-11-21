@@ -1,0 +1,8 @@
+# Members chosen and placed as ld65 does: t.lib's members are linked
+# when an object or a member already linked imports what they export
+# (l1 by main, l2 by l1 after it, l0 by l3 before it, l3 by
+# .forceimport), in library order, not the order they were needed in;
+# l4, l5 and none.lib aren't needed.
+library t.lib l0 l4 l1 l3 l2 l5
+library none.lib nobody
+link main.o t.lib none.lib

@@ -91,17 +91,18 @@ static bool dir_segment(Asm *a)
     return asm_switch_segment(a, id, size, &pos);
 }
 
-typedef enum ListKind { LIST_IMPORT, LIST_EXPORT, LIST_GLOBAL } ListKind;
+typedef enum ListKind { LIST_IMPORT, LIST_FORCE_IMPORT, LIST_EXPORT, LIST_GLOBAL } ListKind;
 
 /*
- * name[: size][, ...] for .import, .export or .global (and their direct
- * forms), whose names have the address size `size` unless they give
+ * name[: size][, ...] for .import, .forceimport, .export or .global (and
+ * their direct forms), whose names have the address size `size` unless they give
  * their own. For .export and .global, `name = expr` also defines a
  * constant.
  */
 static bool symbol_list(Asm *a, ListKind kind, SymAddrSize size)
 {
-    static const char *const verbs[] = { "imported", "exported", "declared global" };
+    static const char *const verbs[] = { "imported", "imported", "exported",
+                                         "declared global" };
     for (;;) {
         Token t = *asm_cur(a);
         if (t.kind == TOK_LOCAL_IDENT) {
@@ -125,11 +126,12 @@ static bool symbol_list(Asm *a, ListKind kind, SymAddrSize size)
                 return false;
         }
         TokenKind k = asm_cur(a)->kind;
-        if (kind != LIST_IMPORT && (k == TOK_EQ || k == TOK_ASSIGN) && !asm_assignment(a, &t))
+        if (kind >= LIST_EXPORT && (k == TOK_EQ || k == TOK_ASSIGN) && !asm_assignment(a, &t))
             return false;
         switch (kind) {
         case LIST_IMPORT:
-            symtab_import(&a->syms, t.str, sz, &t.pos);
+        case LIST_FORCE_IMPORT:
+            symtab_import(&a->syms, t.str, sz, kind == LIST_FORCE_IMPORT, &t.pos);
             break;
         case LIST_EXPORT:
             symtab_export(&a->syms, t.str, sz, &t.pos);
@@ -148,6 +150,15 @@ static bool symbol_list(Asm *a, ListKind kind, SymAddrSize size)
 static bool dir_import(Asm *a)
 {
     return symbol_list(a, LIST_IMPORT, SYM_SIZE_ABSOLUTE);
+}
+
+/*
+ * .forceimport name[: size][, ...]: imports written to the object even if
+ * nothing refers to them, to link library members (as in ca65)
+ */
+static bool dir_forceimport(Asm *a)
+{
+    return symbol_list(a, LIST_FORCE_IMPORT, SYM_SIZE_ABSOLUTE);
 }
 
 /* .importdp name[, ...]: direct imports */
@@ -1128,6 +1139,7 @@ static const struct {
     { ".exportdp", dir_exportdp },
     { ".fatal", dir_fatal },
     { ".feature", dir_feature },
+    { ".forceimport", dir_forceimport },
     { ".global", dir_global },
     { ".globaldp", dir_globaldp },
     { ".hibytes", dir_hibytes },
