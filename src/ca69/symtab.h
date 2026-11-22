@@ -144,6 +144,9 @@ typedef struct Symbol {
     uint32_t size_sym; /* a hidden constant holding its size in bytes (for
                           .sizeof): a label's is the bytes of its line, a
                           structure member's the member's; 0 for none */
+    uint32_t parent; /* a cheap local: the ordinary symbol whose definition
+                        started its scope, or 0 (a scope's end started it,
+                        or the definition failed) */
 } Symbol;
 
 /* What opened a scope. */
@@ -187,6 +190,7 @@ typedef struct SymTab {
 
     uint32_t cheap;           /* cheap locals' scope: the number of ordinary
                                  symbols defined (and scopes closed) so far */
+    uint32_t cheap_parent;    /* the symbol whose definition started it, or 0 */
     uint32_t *local_by_name;  /* StrId -> latest cheap local of that name */
     size_t nlocal_by_name;
     uint32_t *unnamed;        /* unnamed labels in order: the defined ones,
@@ -194,6 +198,11 @@ typedef struct SymTab {
     size_t nunnamed;
     size_t unnamed_cap;
     size_t unnamed_defined;   /* how many have been defined */
+    /* If set, called as each symbol is defined (`def`; an import at its
+       .import) or referred to (in an expression, or by .export or .global),
+       after any alias has been resolved: for the debug information. */
+    void (*on_use)(void *ctx, uint32_t handle, bool def);
+    void *use_ctx;
 } SymTab;
 
 void symtab_init(SymTab *t, StrPool *pool);

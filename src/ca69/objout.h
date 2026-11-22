@@ -14,8 +14,13 @@
  *   substituted and labels written as segment + offset.
  * - Imports are written if an expression uses them, in order of first use.
  *   Exports are written with their values.
- * - With -g (AsmOptions.debug_info), so are the other labels (not unnamed
- *   ones), for the linker's label file.
+ * - With -g (AsmOptions.debug_info), so is the debug information
+ *   (dbginfo.h): the symbols (all but unnamed labels and imports the
+ *   object hasn't got; a value that names such an import isn't written,
+ *   so -g adds no imports); the lines that made bytes or define or use
+ *   those symbols, with their spans; the scopes; and the sizes of the
+ *   files read. A variable (.set) is one symbol, with its last value and
+ *   the lines of all its definitions, as in ca65.
  */
 
 #include <stdbool.h>

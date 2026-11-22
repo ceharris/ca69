@@ -1,8 +1,9 @@
 # Everything except main() lives in a library so unit tests can link it.
 add_library(ca69asm STATIC
     asm.c
-    define.c
     cond.c
+    dbginfo.c
+    define.c
     directive.c
     exprparse.c
     input.c

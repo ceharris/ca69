@@ -199,12 +199,22 @@ void asm_reloc(Asm *a)
         start_region(a, false, 0);
 }
 
+/* SymTab.on_use: record a definition or reference for the debug information. */
+static void use_symbol(void *ctx, uint32_t handle, bool def)
+{
+    Asm *a = ctx;
+    dbg_use(&a->dbg, &a->input, handle, def);
+}
+
 void asm_init(Asm *a, const AsmOptions *opt)
 {
     memset(a, 0, sizeof *a);
     a->opt = *opt;
     strpool_init(&a->pool);
     symtab_init(&a->syms, &a->pool);
+    a->syms.on_use = use_symbol;
+    a->syms.use_ctx = a;
+    dbg_init(&a->dbg);
     listing_init(&a->list, opt->listing, opt->list_expansions, opt->list_bytes);
     a->list.page_length = opt->page_length;
     add_segment(a, strpool_intern(&a->pool, "CODE"), false, &SRCPOS_NONE);
@@ -265,6 +275,7 @@ void asm_free(Asm *a)
     define_free_all(a);
     input_free(&a->input);
     listing_free(&a->list);
+    dbg_free(&a->dbg);
     symtab_free(&a->syms);
     strpool_free(&a->pool);
     memset(a, 0, sizeof *a);
@@ -1468,6 +1479,7 @@ void asm_open_scope(Asm *a, StrId name, bool proc, const SrcPos *pos)
     uint32_t scope = symtab_open_scope(&a->syms, name, proc ? SCOPE_PROC : SCOPE_PLAIN, pos);
     if (label) /* the label's size is the scope's, as in ca65 */
         symtab_get(&a->syms, label)->size_sym = a->syms.scopes[scope].size;
+    dbg_open_scope(&a->dbg, scope, label, a->nstmts);
     a->open_scopes = xgrow(a->open_scopes, &a->open_scopes_cap, a->nopen_scopes + 1,
                            sizeof *a->open_scopes);
     AsmOpenScope *o = &a->open_scopes[a->nopen_scopes++];
@@ -1496,6 +1508,7 @@ bool asm_close_scope(Asm *a, bool proc, const SrcPos *pos)
         return false;
     }
     AsmOpenScope *o = &a->open_scopes[--a->nopen_scopes];
+    dbg_close_scope(&a->dbg, a->syms.cur_scope, a->nstmts);
     uint32_t last = label_at_end(a, o->seg, end, pos);
     Expr *size = expr_binary(*pos, OP_SUB, expr_symbol(*pos, last), expr_symbol(*pos, o->start));
     symtab_close_scope(&a->syms, size);
@@ -1646,6 +1659,7 @@ static void line_read(void *ctx, const InputLine *line)
     const AsmSegment *sg = cur_seg(a);
     listing_line(&a->list, line, (uint32_t)a->input.nfiles, (uint32_t)a->input.nexpansions,
                  a->cur_seg, sg->cur_frag, sg->ncode);
+    dbg_line(&a->dbg, &a->input, line);
 }
 
 /*
@@ -1688,6 +1702,7 @@ static void statement(Asm *a)
         return;
     }
     size_t line = a->list.target; /* before the next line is read */
+    uint32_t active = dbg_set(&a->dbg, &a->input); /* the lines active */
     AsmSegment *sg = cur_seg(a);
     asm_mark_pc(a);
     a->stmt_label = 0;
@@ -1759,6 +1774,7 @@ static void statement(Asm *a)
         s->pos = first.pos;
         s->seg = seg;
         s->line = line;
+        s->dbg_set = active;
         if (spaced) {
             s->frag = nfrags; /* a sizable instruction, or reserved space */
         } else {
@@ -1781,11 +1797,10 @@ bool asm_assemble_mapped(Asm *a, const char *name, const char *text, size_t len,
 
     input_init(&a->input, &a->pool);
     a->input.scan = &a->opt.scan;
-    if (a->list.on) {
-        a->input.on_line = line_read;
-        a->input.line_ctx = a;
-    }
+    a->input.on_line = line_read;
+    a->input.line_ctx = a;
     input_push(&a->input, name, text, len);
+    dbg_file(&a->dbg, srcfile_add(name), len);
     if (map)
         input_set_line_map(&a->input, map, nmap);
     tokreader_init(&a->in, define_token_source, a);
@@ -1806,6 +1821,7 @@ bool asm_assemble_mapped(Asm *a, const char *name, const char *text, size_t len,
         }
     }
     a->syms.cheap = 0;
+    a->syms.cheap_parent = 0;
     tokreader_set_filter(&a->in, tokfunc_filter, a);
 
     /*

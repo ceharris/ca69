@@ -34,9 +34,12 @@ typedef struct Builder {
     Pending *asserts;   /* `sym` is the index into Asm.asserts */
     size_t nasserts;
     size_t asserts_cap;
-    Pending *labels;    /* with -g */
-    size_t nlabels;
-    size_t labels_cap;
+    Pending *dsyms;     /* with -g: the debug information's symbols */
+    size_t ndsyms;
+    size_t dsyms_cap;
+    bool no_new_imports; /* converting a debug symbol's value: an import the
+                            object hasn't got sets `dropped` instead */
+    bool dropped;
 } Builder;
 
 /* Number the imported symbol `handle`, if it isn't numbered yet. */
@@ -51,6 +54,10 @@ static void add_import(Builder *b, uint32_t handle)
                 b->import_of[handle] = (uint32_t)i + 1;
         }
     }
+    if (b->import_of[handle] == 0 && b->no_new_imports) {
+        b->dropped = true;
+        return;
+    }
     if (b->import_of[handle] == 0) {
         b->imports = xgrow(b->imports, &b->imports_cap, b->nimports + 1, sizeof *b->imports);
         b->imports[b->nimports++] = handle;
@@ -64,7 +71,7 @@ static Expr *base_leaf(Builder *b, uint32_t handle, SrcPos pos)
     Asm *a = b->a;
     if (symtab_get(&a->syms, handle)->kind == SYM_IMPORT) {
         add_import(b, handle);
-        return expr_symbol(pos, handle);
+        return b->dropped ? expr_const(pos, 0) : expr_symbol(pos, handle);
     }
     for (size_t i = 0; i < a->nsegs; i++) {
         if (a->segs[i].base == handle) {
@@ -228,6 +235,292 @@ static void renumber(const Builder *b, Expr *e)
     renumber(b, e->right);
 }
 
+/* ---- Debug information (-g) ---- */
+
+/* The import that `handle` is written as, by name (1 + its index), or 0 if the object hasn't got it. */
+static uint32_t import_index(const Builder *b, uint32_t handle)
+{
+    const SymTab *t = &b->a->syms;
+    if (b->import_of[handle])
+        return b->import_of[handle];
+    for (size_t i = 0; i < b->nimports; i++) {
+        if (t->syms[b->imports[i] - 1].name == t->syms[handle - 1].name)
+            return (uint32_t)i + 1;
+    }
+    return 0;
+}
+
+/* Whether symbol `h` is one of the debug information's (a variable's earlier values aside). */
+static bool debug_symbol(const Builder *b, uint32_t h)
+{
+    const Symbol *s = &b->a->syms.syms[h - 1];
+    if (s->hidden || s->unnamed)
+        return false;
+    return s->kind == SYM_LABEL || s->kind == SYM_EQUATE ||
+           (s->kind == SYM_IMPORT && import_index(b, h) != 0);
+}
+
+/*
+ * For each symbol, the one it is written as (its handle), or 0: a
+ * variable's earlier values are written as its last one.
+ */
+static uint32_t *debug_reps(const Builder *b)
+{
+    const SymTab *t = &b->a->syms;
+    uint32_t *rep = xcalloc(t->count + 1, sizeof *rep);
+    uint32_t *vars = NULL; /* the variables' last values found so far */
+    size_t nvars = 0, vars_cap = 0;
+    for (uint32_t h = (uint32_t)t->count; h >= 1; h--) {
+        const Symbol *s = &t->syms[h - 1];
+        if (!debug_symbol(b, h))
+            continue;
+        rep[h] = h;
+        if (!s->variable)
+            continue;
+        for (size_t i = 0; i < nvars; i++) {
+            const Symbol *v = &t->syms[vars[i] - 1];
+            if (v->name == s->name && v->owner == s->owner && v->cheap == s->cheap)
+                rep[h] = vars[i];
+        }
+        if (rep[h] == h) {
+            vars = xgrow(vars, &vars_cap, nvars + 1, sizeof *vars);
+            vars[nvars++] = h;
+        }
+    }
+    free(vars);
+    return rep;
+}
+
+/* The values of the debug information's symbols, before the segments are numbered. */
+static void convert_debug_symbols(Builder *b)
+{
+    Asm *a = b->a;
+    uint32_t *rep = debug_reps(b);
+    for (uint32_t h = 1; h <= a->syms.count; h++) {
+        if (rep[h] != h)
+            continue;
+        const Symbol *s = symtab_get(&a->syms, h);
+        b->dsyms = xgrow(b->dsyms, &b->dsyms_cap, b->ndsyms + 1, sizeof *b->dsyms);
+        Pending *p = &b->dsyms[b->ndsyms++];
+        memset(p, 0, sizeof *p);
+        p->sym = h;
+        p->pos = s->def_pos;
+        if (s->kind == SYM_IMPORT)
+            continue;
+        Expr *leaf = expr_symbol(s->def_pos, h);
+        b->no_new_imports = true;
+        b->dropped = false;
+        p->expr = convert(b, leaf);
+        b->no_new_imports = false;
+        if (b->dropped) {
+            expr_free(p->expr);
+            p->expr = NULL;
+        }
+        expr_free(leaf);
+    }
+    free(rep);
+}
+
+/* A segment's part of a span: from `start` to `end` (not included) in an assembler segment. */
+typedef struct SegRange {
+    size_t seg;
+    size_t start;
+    size_t end;
+} SegRange;
+
+typedef struct Ranges {
+    SegRange *v;
+    size_t n;
+    size_t cap;
+} Ranges;
+
+/* Make `r` cover the `len` bytes of segment `seg` from `offset`. */
+static void cover(Ranges *r, size_t seg, size_t offset, size_t len)
+{
+    for (size_t i = 0; i < r->n; i++) {
+        SegRange *x = &r->v[i];
+        if (x->seg == seg) {
+            if (offset < x->start)
+                x->start = offset;
+            if (offset + len > x->end)
+                x->end = offset + len;
+            return;
+        }
+    }
+    r->v = xgrow(r->v, &r->cap, r->n + 1, sizeof *r->v);
+    r->v[r->n++] = (SegRange){ seg, offset, offset + len };
+}
+
+/* Add the spans of `r` in the object's segments. */
+static void add_spans(const Builder *b, const Ranges *r, ObjSpan **spans, size_t *n, size_t *cap)
+{
+    for (size_t i = 0; i < r->n; i++) {
+        const SegRange *x = &r->v[i];
+        if (b->seg_of[x->seg])
+            obj_add_span(spans, n, cap, b->seg_of[x->seg] - 1, (uint32_t)x->start,
+                         (uint32_t)(x->end - x->start));
+    }
+}
+
+/* The statements from `first` to `end` (not included), in `r`. */
+static void cover_stmts(const Asm *a, size_t first, size_t end, Ranges *r)
+{
+    for (size_t i = first; i < end && i < a->nstmts; i++) {
+        if (a->stmts[i].len)
+            cover(r, a->stmts[i].seg, a->stmts[i].offset, a->stmts[i].len);
+    }
+}
+
+static const ObjScopeKind scope_kinds[] = {
+    [SCOPE_FILE] = OBJ_SCOPE_FILE,     [SCOPE_PLAIN] = OBJ_SCOPE_PLAIN,
+    [SCOPE_PROC] = OBJ_SCOPE_PROC,     [SCOPE_STRUCT] = OBJ_SCOPE_STRUCT,
+    [SCOPE_ENUM] = OBJ_SCOPE_ENUM,
+};
+
+/* A size symbol's value, 0 if it has none. */
+static uint32_t size_value(Asm *a, uint32_t handle)
+{
+    int32_t v;
+    return handle && symtab_value(&a->syms, handle, &v) && v > 0 ? (uint32_t)v : 0;
+}
+
+/* A list of the object's lines. */
+typedef struct LineList {
+    uint32_t *v;
+    size_t n;
+    size_t cap;
+} LineList;
+
+/* Add the lines of activation set `set` to `list`, without repeating any. */
+static void add_set_lines(const DbgInfo *d, uint32_t set, const uint32_t *line_of, LineList *list)
+{
+    for (uint32_t k = 0; k < d->sets[set]; k++) {
+        uint32_t line = line_of[d->acts[d->sets[set + 1 + k]]] - 1;
+        bool seen = false;
+        for (size_t j = 0; j < list->n && !seen; j++)
+            seen = list->v[j] == line;
+        if (!seen) {
+            list->v = xgrow(list->v, &list->cap, list->n + 1, sizeof *list->v);
+            list->v[list->n++] = line;
+        }
+    }
+}
+
+/* The debug information, once the segments and imports are numbered. */
+static void write_debug_info(Builder *b, ObjFile *obj)
+{
+    Asm *a = b->a;
+    const DbgInfo *d = &a->dbg;
+    SymTab *t = &a->syms;
+
+    /* Each activation's bytes, then the lines that have some or that symbols use. */
+    Ranges *act = xcalloc(d->nacts ? d->nacts : 1, sizeof *act);
+    for (size_t i = 0; i < a->nstmts; i++) {
+        const AsmStmt *st = &a->stmts[i];
+        if (st->dbg_set == DBG_NONE || st->len == 0)
+            continue;
+        for (uint32_t k = 0; k < d->sets[st->dbg_set]; k++)
+            cover(&act[d->sets[st->dbg_set + 1 + k]], st->seg, st->offset, st->len);
+    }
+    bool *used = xcalloc(d->nlines ? d->nlines : 1, sizeof *used);
+    for (size_t i = 0; i < d->nacts; i++) {
+        for (size_t k = 0; k < act[i].n; k++)
+            used[d->acts[i]] |= b->seg_of[act[i].v[k].seg] != 0;
+    }
+    uint32_t *rep = debug_reps(b);
+    for (size_t i = 0; i < d->nuses; i++) {
+        const Symbol *s = symtab_get(t, d->uses[i].sym);
+        uint32_t h = s->kind == SYM_ALIAS ? s->alias : d->uses[i].sym;
+        if (!rep[h])
+            continue;
+        uint32_t set = d->uses[i].set;
+        for (uint32_t k = 0; k < d->sets[set]; k++)
+            used[d->acts[d->sets[set + 1 + k]]] = true;
+    }
+    uint32_t *line_of = xcalloc(d->nlines ? d->nlines : 1, sizeof *line_of);
+    for (size_t i = 0; i < d->nlines; i++) {
+        if (used[i])
+            line_of[i] = 1 + (uint32_t)obj_add_line(obj, &d->lines[i].pos,
+                                                    d->lines[i].macro ? OBJ_LINE_MACRO
+                                                                      : OBJ_LINE_SOURCE,
+                                                    d->lines[i].count);
+    }
+    for (size_t i = 0; i < d->nacts; i++) {
+        if (line_of[d->acts[i]]) {
+            ObjLine *ln = &obj->lines[line_of[d->acts[i]] - 1];
+            add_spans(b, &act[i], &ln->spans, &ln->nspans, &ln->spans_cap);
+        }
+        free(act[i].v);
+    }
+    free(act);
+    free(used);
+
+    /* The symbols: numbered first, since scopes and cheap locals refer to them. */
+    uint32_t *sym_of = xcalloc(t->count + 1, sizeof *sym_of);
+    for (size_t i = 0; i < b->ndsyms; i++)
+        sym_of[b->dsyms[i].sym] = (uint32_t)i + 1;
+
+    /* The scopes, as the symbol table numbers them. */
+    for (uint32_t i = 0; i < t->nscopes; i++) {
+        const SymScope *sc = &t->scopes[i];
+        const DbgScope *ds = i < d->nscopes ? &d->scopes[i] : NULL;
+        uint32_t size = i == 0 ? (uint32_t)a->segs[0].ncode : size_value(a, sc->size);
+        uint32_t label = ds && ds->recorded && ds->label ? sym_of[rep[ds->label]] : 0;
+        size_t k = obj_add_scope(obj, strpool_str(&a->pool, sc->name), scope_kinds[sc->kind],
+                                 i == 0 ? 0 : sc->parent + 1, size, label);
+        Ranges r = { NULL, 0, 0 };
+        if (i == 0)
+            cover_stmts(a, 0, a->nstmts, &r);
+        else if (ds && ds->recorded)
+            cover_stmts(a, ds->first, ds->end, &r);
+        ObjScope *os = &obj->scopes[k];
+        add_spans(b, &r, &os->spans, &os->nspans, &os->spans_cap);
+        free(r.v);
+    }
+
+    /* Each symbol's lines: those defining it, then those referring to it. */
+    LineList *lines = xcalloc(2 * (b->ndsyms ? b->ndsyms : 1), sizeof *lines);
+    for (size_t i = 0; i < d->nuses; i++) {
+        const DbgUse *u = &d->uses[i];
+        const Symbol *s = symtab_get(t, u->sym);
+        uint32_t h = s->kind == SYM_ALIAS ? s->alias : u->sym;
+        if (!rep[h])
+            continue;
+        size_t k = sym_of[rep[h]] - 1;
+        add_set_lines(d, u->set, line_of, &lines[2 * k + !u->def]);
+    }
+
+    for (size_t i = 0; i < b->ndsyms; i++) {
+        Pending *p = &b->dsyms[i];
+        const Symbol *s = symtab_get(t, p->sym);
+        ObjSymKind kind = s->kind == SYM_LABEL    ? OBJ_SYM_LABEL
+                          : s->kind == SYM_EQUATE ? OBJ_SYM_CONSTANT
+                                                  : OBJ_SYM_IMPORT;
+        renumber(b, p->expr);
+        bool direct = symtab_export_size(t, p->sym) == SYM_SIZE_DIRECT;
+        ObjSymbol *os = obj_add_symbol(obj, symtab_name(t, p->sym), kind, addr_size(direct),
+                                       p->expr, &p->pos);
+        p->expr = NULL;
+        os->exported = s->exported;
+        os->scope = s->owner;
+        os->parent = s->parent && rep[s->parent] ? sym_of[rep[s->parent]] : 0;
+        os->size = size_value(a, s->size_sym);
+        if (kind == OBJ_SYM_IMPORT)
+            os->import = import_index(b, p->sym) - 1;
+        const LineList *defs = &lines[2 * i], *refs = &lines[2 * i + 1];
+        obj_symbol_lines(os, defs->v, defs->n, refs->v, refs->n);
+        free(defs->v);
+        free(refs->v);
+    }
+    free(lines);
+    free(sym_of);
+    free(rep);
+    free(line_of);
+
+    for (size_t i = 0; i < d->nfiles; i++)
+        obj_add_file_size(obj, d->files[i].file, d->files[i].size);
+}
+
 bool objout_build(Asm *a, ObjFile *obj)
 {
     Builder b;
@@ -248,9 +541,6 @@ bool objout_build(Asm *a, ObjFile *obj)
         const Symbol *s = symtab_get(&a->syms, h);
         if (s->exported)
             add_symbol(&b, h, &b.exports, &b.nexports, &b.exports_cap);
-        else if (a->opt.debug_info && s->kind == SYM_LABEL && !s->unnamed &&
-                 !s->hidden)
-            add_symbol(&b, h, &b.labels, &b.nlabels, &b.labels_cap);
     }
     for (size_t i = 0; i < a->nasserts; i++) {
         const AsmAssert *as = &a->asserts[i];
@@ -270,6 +560,9 @@ bool objout_build(Asm *a, ObjFile *obj)
         if (s->kind == SYM_IMPORT && s->forced)
             add_import(&b, h);
     }
+
+    if (a->opt.debug_info)
+        convert_debug_symbols(&b);
 
     /* Segments with bytes or references, then imports, then the rest. */
     for (size_t i = 0; i < a->nsegs && !b.failed; i++) {
@@ -327,15 +620,10 @@ bool objout_build(Asm *a, ObjFile *obj)
                            as->has_message ? strpool_str(&a->pool, as->message) : "", &p->pos);
     }
 
-    for (size_t i = 0; i < b.nlabels; i++) {
-        Pending *p = &b.labels[i];
-        if (b.failed) {
-            expr_free(p->expr);
-            continue;
-        }
-        renumber(&b, p->expr);
-        obj_add_label(obj, symtab_qualified_name(&a->syms, p->sym), p->expr, &p->pos);
-    }
+    if (a->opt.debug_info && !b.failed)
+        write_debug_info(&b, obj);
+    for (size_t i = 0; i < b.ndsyms; i++)
+        expr_free(b.dsyms[i].expr);
 
     free(b.seg_used);
     free(b.seg_of);
@@ -344,6 +632,6 @@ bool objout_build(Asm *a, ObjFile *obj)
     free(b.fixups);
     free(b.exports);
     free(b.asserts);
-    free(b.labels);
+    free(b.dsyms);
     return !b.failed;
 }

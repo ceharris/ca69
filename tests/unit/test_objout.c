@@ -327,8 +327,11 @@ static void test_page_asserts(void)
                  "assert error: f in page $00  at t.s:4:12\n");
 }
 
-/* With -g, the labels that aren't exported: not constants or unnamed labels. */
-static void test_labels(void)
+/*
+ * With -g, the debug information: every symbol but unnamed labels, the
+ * lines that made bytes or define or use them, the scopes, the files.
+ */
+static void test_debug_info(void)
 {
     AsmOptions opt;
     asm_default_options(&opt);
@@ -349,30 +352,133 @@ static void test_labels(void)
                       ".org $c000\n"
                       "r: .byte 0\n";
     char *got = object_of(src, &opt);
-    CHECK_STR_EQ(got, "segment CODE: absolute, align 1, 7 bytes\n"
-                      "  0000: 12 12 12 12 12 20 fe\n"
-                      "segment DATA: absolute, align 1, 1 bytes\n"
-                      "  0000: 00\n"
-                      "export e: absolute label = [CODE]  at t.s:2:1\n"
-                      "label @x = (+ [CODE] 1)  at t.s:3:1\n"
-                      "label f = (+ [CODE] 2)  at t.s:4:1\n"
-                      "label @x = (+ [CODE] 3)  at t.s:5:1\n"
-                      "label l#1 = (+ [CODE] 5)  at t.s:10:1\n"
-                      "label r = 49152  at t.s:15:1\n");
+    CHECK_STR_EQ(got,
+                 "segment CODE: absolute, align 1, 7 bytes\n"
+                 "  0000: 12 12 12 12 12 20 fe\n"
+                 "segment DATA: absolute, align 1, 1 bytes\n"
+                 "  0000: 00\n"
+                 "export e: absolute label = [CODE]  at t.s:2:1\n"
+                 "file t.s: 129 bytes\n"
+                 "scope 0: file, 7 bytes, spans [CODE] 0000-0006, [DATA] 0000-0000\n"
+                 "line 0: t.s:1\n"
+                 "line 1: t.s:2, spans [CODE] 0000-0000\n"
+                 "line 2: t.s:3, spans [CODE] 0001-0001\n"
+                 "line 3: t.s:4, spans [CODE] 0002-0002\n"
+                 "line 4: t.s:5, spans [CODE] 0003-0003\n"
+                 "line 5: t.s:6, spans [CODE] 0004-0004\n"
+                 "line 6: t.s:7\n"
+                 "line 7: t.s:12, spans [CODE] 0005-0006\n"
+                 "line 8: t.s:10 macro 1, spans [CODE] 0005-0006\n"
+                 "line 9: t.s:15, spans [DATA] 0000-0000\n"
+                 "symbol 0 e: absolute label exported, scope 0, 1 bytes = [CODE] def 1 ref 0"
+                 "  at t.s:2:1\n"
+                 "symbol 1 @x: absolute label, scope 0, of 0, 1 bytes = (+ [CODE] 1) def 2"
+                 "  at t.s:3:1\n"
+                 "symbol 2 f: absolute label, scope 0, 1 bytes = (+ [CODE] 2) def 3  at t.s:4:1\n"
+                 "symbol 3 @x: absolute label, scope 0, of 2, 1 bytes = (+ [CODE] 3) def 4"
+                 "  at t.s:5:1\n"
+                 "symbol 4 k: direct constant, scope 0 = 5 def 6  at t.s:7:1\n"
+                 "symbol 5 l#1: absolute label, scope 0, 2 bytes = (+ [CODE] 5) def 7 8 ref 7 8"
+                 "  at t.s:10:1\n"
+                 "symbol 6 r: absolute label, scope 0, 1 bytes = 49152 def 9  at t.s:15:1\n");
     free(got);
     /* Without -g, none. */
     opt.debug_info = false;
     got = object_of(src, &opt);
-    CHECK(strstr(got, "\nlabel ") == NULL);
+    CHECK(strstr(got, "\nsymbol ") == NULL && strstr(got, "\nline ") == NULL);
     free(got);
-    /* The last .debuginfo decides, with -g or without it. */
+    /* The last .debuginfo decides, with -g or without it; lines before it are recorded. */
     got = object_of("a: nop\n.debuginfo\nb: nop\n.debuginfo -\n.debuginfo on", &opt);
-    CHECK(strstr(got, "\nlabel a ") != NULL);
-    CHECK(strstr(got, "\nlabel b ") != NULL);
+    CHECK(strstr(got, "\nsymbol 0 a: ") != NULL);
+    CHECK(strstr(got, "\nsymbol 1 b: ") != NULL);
+    CHECK(strstr(got, "\nline 0: t.s:1, spans [CODE] 0000-0000\n") != NULL);
     free(got);
     opt.debug_info = true;
     got = object_of("a: nop\n.debuginfo off", &opt);
-    CHECK(strstr(got, "\nlabel ") == NULL);
+    CHECK(strstr(got, "\nsymbol ") == NULL);
+    free(got);
+}
+
+/*
+ * Lines as ca65 records them: a macro call has its expansion's bytes, a
+ * body line is one line however often it is read (a span each time),
+ * with the expansions open as its count, and `.endrepeat` has the
+ * passes' bytes.
+ */
+static void test_debug_lines(void)
+{
+    AsmOptions opt;
+    asm_default_options(&opt);
+    opt.debug_info = true;
+    char *got = object_of(".macro in\n"
+                          "nop\n"
+                          ".endmacro\n"
+                          ".macro out\n"
+                          "in\n"
+                          "lda #1\n"
+                          ".endmacro\n"
+                          "out\n"
+                          ".repeat 2\n"
+                          "nop\n"
+                          ".endrepeat\n"
+                          "out\n",
+                          &opt);
+    const char *lines = strstr(got, "\nline 0");
+    CHECK_STR_EQ(lines ? lines + 1 : got,
+                 "line 0: t.s:8, spans [CODE] 0000-0002\n"
+                 "line 1: t.s:5 macro 1, spans [CODE] 0000-0000, [CODE] 0005-0005\n"
+                 "line 2: t.s:2 macro 2, spans [CODE] 0000-0000, [CODE] 0005-0005\n"
+                 "line 3: t.s:6 macro 1, spans [CODE] 0001-0002, [CODE] 0006-0007\n"
+                 "line 4: t.s:11, spans [CODE] 0003-0004\n"
+                 "line 5: t.s:10 repeat 1, spans [CODE] 0003-0003, [CODE] 0004-0004\n"
+                 "line 6: t.s:12, spans [CODE] 0005-0007\n");
+    free(got);
+}
+
+/*
+ * The debug information's symbols: imports, a value that names an import
+ * the object hasn't got (written without it), a variable's values as one
+ * symbol, structure members and scopes.
+ */
+static void test_debug_symbols(void)
+{
+    AsmOptions opt;
+    asm_default_options(&opt);
+    opt.debug_info = true;
+    char *got = object_of(".import used, unused\n"
+                          "far = unused + 1\n"
+                          "v .set 1\n"
+                          "v .set v + 1\n"
+                          ".struct pt\n"
+                          "xx .byte\n"
+                          ".endstruct\n"
+                          ".proc p\n"
+                          "jsr used\n"
+                          ".endproc\n"
+                          ".byte v\n",
+                          &opt);
+    CHECK_STR_EQ(got,
+                 "segment CODE: absolute, align 1, 4 bytes\n"
+                 "  0000: bd 00 00 02\n"
+                 "  fixup 0001 WORD = used  at t.s:9:5\n"
+                 "import used: absolute  at t.s:1:9\n"
+                 "file t.s: 125 bytes\n"
+                 "scope 0: file, 4 bytes, spans [CODE] 0000-0003\n"
+                 "scope 1 pt: struct in 0, 1 bytes\n"
+                 "scope 2 p: proc in 0, 3 bytes, symbol 4, spans [CODE] 0000-0002\n"
+                 "line 0: t.s:1\n"
+                 "line 1: t.s:2\n"
+                 "line 2: t.s:3\n"
+                 "line 3: t.s:4\n"
+                 "line 4: t.s:6\n"
+                 "line 5: t.s:8\n"
+                 "line 6: t.s:9, spans [CODE] 0000-0002\n"
+                 "line 7: t.s:11, spans [CODE] 0003-0003\n"
+                 "symbol 0 used: absolute import, scope 0 = used def 0 ref 6  at t.s:1:9\n"
+                 "symbol 1 far: absolute constant, scope 0 def 1  at t.s:2:1\n"
+                 "symbol 2 v: direct constant, scope 0 = 2 def 2 3 ref 3 7  at t.s:4:1\n"
+                 "symbol 3 xx: direct constant, scope 1, 1 bytes = 0 def 4  at t.s:6:1\n"
+                 "symbol 4 p: absolute label, scope 0, 3 bytes = [CODE] def 5  at t.s:8:7\n");
     free(got);
 }
 
@@ -387,7 +493,9 @@ int main(void)
     RUN_TEST(test_address_sizes);
     RUN_TEST(test_asserts);
     RUN_TEST(test_page_asserts);
-    RUN_TEST(test_labels);
+    RUN_TEST(test_debug_info);
+    RUN_TEST(test_debug_lines);
+    RUN_TEST(test_debug_symbols);
     free(first_error);
     return test_finish();
 }

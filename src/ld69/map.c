@@ -212,24 +212,42 @@ static void label_line(StrBuf *out, LabelFormat format, const char *name, int32_
     }
 }
 
+/* Append the names of scope `scope` and those it is in, each with "::" (anonymous ones left out). */
+static void append_scopes(StrBuf *sb, const ObjFile *obj, uint32_t scope)
+{
+    if (scope == 0 || scope >= obj->nscopes)
+        return;
+    const ObjScope *sc = &obj->scopes[scope];
+    append_scopes(sb, obj, sc->parent - 1); /* a scope is in one before it */
+    if (strpool_len(&obj->pool, sc->name))
+        sb_printf(sb, "%s::", strpool_str(&obj->pool, sc->name));
+}
+
 bool link_write_labels(Linker *l, const char *path, LabelFormat format)
 {
-    StrBuf out = STRBUF_INIT;
+    StrBuf out = STRBUF_INIT, name = STRBUF_INIT;
     bool ok = true;
     for (size_t s = 0; s < l->nsyms; s++)
         label_line(&out, format, strpool_str(&l->names, l->syms[s].name), l->syms[s].value);
     for (size_t i = 0; i < l->nobjs; i++) {
         const ObjFile *obj = &l->objs[i].obj;
-        for (size_t j = 0; j < obj->nlabels; j++) {
+        for (size_t j = 0; j < obj->nsyms; j++) {
+            const ObjSymbol *sym = &obj->syms[j];
+            if (sym->kind != OBJ_SYM_LABEL || sym->exported || !sym->expr)
+                continue; /* the exports are listed already */
             int32_t v;
-            if (link_eval(l, i, obj->labels[j].expr, &v) != EVAL_OK) {
+            if (link_eval(l, i, sym->expr, &v) != EVAL_OK) {
                 ok = false;
                 continue;
             }
-            label_line(&out, format, strpool_str(&obj->pool, obj->labels[j].name), v);
+            sb_clear(&name);
+            append_scopes(&name, obj, sym->scope);
+            sb_append(&name, strpool_str(&obj->pool, sym->name));
+            label_line(&out, format, sb_cstr(&name), v);
         }
     }
     ok = ok && write_file(path, sb_cstr(&out), out.len);
     sb_free(&out);
+    sb_free(&name);
     return ok;
 }

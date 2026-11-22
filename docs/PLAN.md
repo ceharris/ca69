@@ -1341,7 +1341,9 @@ and position. Without `-g`, or with no such labels, objects are as
 before: the section is absent. `od69` prints labels after the
 assertions (`label @loop = (+ [CODE] 3)`). ld65 needs `ca65 -g`
 for labels in its label file too. Line tables (ca65's `-g` writes them
-too) wait for `--dbgfile`.
+too) wait for `--dbgfile`. (Milestone 9, task 4 replaced the labels
+section with a symbols section, id 7, that has every symbol: "Debug
+information in objects as built".)
 
 **Loading in an emulator.** The milestone's "output loads" is shown in
 **usim** (Ray Bellis, github.com/raybellis/usim; C++20, MPL-2.0), used
@@ -3132,6 +3134,75 @@ format). Details settled while building it:
   errors, and unit tests in `test_link.c` (a library member pulled in
   by `-e`, both end records, the link errors).
 
+**Debug information in objects as built (milestone 9, task 4).** About
+1,300 lines of non-test source (estimate 500), a quarter of them
+comments: `objfile.c` and `objprint.c` (the four sections: the model,
+encoding, the checks made when reading, `od69`'s output), `dbginfo.c`
+(what the assembler records as it reads) and `objout.c` (the spans,
+scopes and symbols written). The format is in `docs/OBJECT.md`, "Debug
+information". Details settled while building it, checked with ca65 and
+ld65 2.19 (probes, and ca65's `lineinfo.c`, `macro.c`, `toklist.c`):
+
+- **Sections.** Symbols (id 7), lines (8), scopes (9) and file sizes
+  (10), each written only if it has entries; without `-g`, objects are
+  byte for byte as before. The symbols section replaces milestone 4's
+  labels section (id 7, changed in place as the format is unpublished):
+  each label that section held is a symbol now, so ld69's label file
+  takes the labels that aren't exported from the symbols, with the
+  names of their scopes from the scopes (`pr::inner`, as before).
+- **Lines as ca65 records them.** While a statement is assembled, the
+  line of the innermost file being read is active, and so is the body
+  line each macro expansion and each `.repeat` being read is at. A line
+  that calls a macro, or ends a `.repeat` (ca65 reads the body after
+  `.endrepeat`), so has all the expansion's bytes; an `.include` line
+  has none, as the included file's lines replace it. A macro's body
+  line is type 2 with the number of expansions open (`count=2` inside
+  a nested one); a `.repeat`'s is type 0 with the number of `.repeat`s
+  open. A line is its file, line, type and count, so a body line read
+  twice is one line with two spans (ca65's `line=20,count=1,span=4+3`).
+  The lines written are those that made bytes, or define or refer to a
+  symbol written. ca65 also keeps the lines of `.endproc`,
+  `.endscope` and `.endstruct`, which define its hidden symbols for a
+  scope's size, and writes lines for macro arguments (type 3); ca69
+  writes neither.
+- **Symbols**: every label and constant (`=`, `.set`, structure and
+  enum members, `-D`'s) but unnamed labels, and each import the object
+  has, as ca65's debug symbols; an export is flagged. A variable is one
+  symbol with its last value and the lines of all its definitions, as
+  in ca65 (`def=14+8`). A cheap local belongs to the label or constant
+  whose definition started its scope (ld65's `parent=`), or to none
+  after a scope's end. Sizes as `.sizeof` gives them: a label's is its
+  line's bytes, a member's its member's. Definitions and references
+  record every line active (`def=16+18` for a macro's `.local` label:
+  the call and the body line); `.export` and `.global` count as
+  references, as in ca65. A constant whose value names an import that
+  nothing else uses is written without a value, so that `-g` doesn't
+  add an import the link would then need.
+- **Scopes**: the symbol table's, in order: the file's (its size the
+  bytes of `CODE`, as ld65 gives the module's scope), `.scope`, `.proc`
+  (with its label), `.struct`/`.union` (its size) and `.enum` (none),
+  each `.scope` and `.proc` with a span in each segment it put bytes in.
+  An anonymous scope's name is empty; ca65 names it `$anon-SCOPE-0001`,
+  which task 5 can make up when it writes the debug file.
+- **Files**: the main file, included files and `.incbin` files, each
+  once, with its size; a translated source (`ca69 --dialect`) the
+  original's. `tests/data/scopes.s` is checked out with LF line ends on
+  every platform (`.gitattributes`), as `scopes.od69` records its size.
+- **Recorded always.** `.debuginfo` can turn `-g` on anywhere in a
+  source, so the assembler records the lines and uses on every
+  assembly, and writes them only if `-g` is on at the end (as it did
+  the labels).
+- cc65's `type` records (types of data spans) are left out: no 6809
+  tool reads them, and they can be added later as a section of their
+  own (a minor version).
+- Tests: round trips, the layout and the checks of each section
+  (`test_objfile.c`), the information for sources with macros, cheap
+  locals, `.org`, imports, variables, structures and scopes
+  (`test_objout.c`), and `od69`'s output (`scopes.od69`). Compared by
+  hand with ld65's debug files for the same sources (6502 versions):
+  the same lines and spans, scopes, sizes and symbols, but for the
+  differences above.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -3285,7 +3356,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-21 (milestone 9, task 3 merged: #64). Update this section whenever a PR merges.*
+*Updated 2026-11-21 (milestone 9, task 3 merged: #64; task 4 in review). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3562,16 +3633,18 @@ and debug information (milestone 9)", which has each task's scope):
 | 1 | Expressions and symbols in the configuration: `SYMBOLS`, `-D`/`--define`, `%S` with `-S`/`--start-addr` and `STARTADDRESS`, memory areas' `define`. | merged (#62) |
 | 2 | Load and run addresses: `run`, `align_load`, `offset`, segment `fillval`. | merged (#63) |
 | 3 | An entry point (`-e`/`--entry`) in `S9` and Intel HEX type 05; `--label-format vice`. | merged (#64) |
-| 4 | Debug information in objects: `ca69 -g`'s file sizes, lines and spans, scopes and symbols; `docs/OBJECT.md`; `od69`. | not started |
+| 4 | Debug information in objects: `ca69 -g`'s file sizes, lines and spans, scopes and symbols; `docs/OBJECT.md`; `od69`. | in review |
 | 5 | `--dbgfile`: cc65's debug file. Milestone 9 done. | not started |
 
 Estimates are about 400, 250, 120, 500 and 400 lines of non-test
 source. Task 1 came to about 850 ("Expressions and symbols in the
 configuration as built (milestone 9, task 1)"), task 2 to about 280
 ("Load and run addresses as built (milestone 9, task 2)"), task 3 to about
-140 ("Entry point and VICE labels as built (milestone 9, task 3)").
+140 ("Entry point and VICE labels as built (milestone 9, task 3)"), task 4
+to about 1,300 ("Debug information in objects as built (milestone 9,
+task 4)").
 
-**Next: milestone 9, task 4.**
+**Next: review of task 4's PR**, then milestone 9, task 5.
 
 ## Open questions
 

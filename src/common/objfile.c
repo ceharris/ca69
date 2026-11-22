@@ -16,12 +16,16 @@ enum {
     SEC_IMPORTS = 4,
     SEC_EXPORTS = 5,
     SEC_ASSERTS = 6,
-    SEC_LABELS = 7,
-    SEC_COUNT = 7
+    SEC_SYMBOLS = 7,
+    SEC_LINES = 8,
+    SEC_SCOPES = 9,
+    SEC_FILE_SIZES = 10,
+    SEC_COUNT = 10
 };
 
 static const char *const section_names[SEC_COUNT + 1] = {
-    NULL, "strings", "files", "segments", "imports", "exports", "assertions", "labels",
+    NULL,      "strings", "files",  "segments", "imports",   "exports",
+    "assertions", "symbols", "lines", "scopes", "file sizes",
 };
 
 /* Expression node tags. */
@@ -71,9 +75,18 @@ void obj_free(ObjFile *obj)
     for (size_t i = 0; i < obj->nexports; i++)
         expr_free(obj->exports[i].expr);
     free(obj->exports);
-    for (size_t i = 0; i < obj->nlabels; i++)
-        expr_free(obj->labels[i].expr);
-    free(obj->labels);
+    for (size_t i = 0; i < obj->nsyms; i++) {
+        expr_free(obj->syms[i].expr);
+        free(obj->syms[i].lines);
+    }
+    free(obj->syms);
+    for (size_t i = 0; i < obj->nlines; i++)
+        free(obj->lines[i].spans);
+    free(obj->lines);
+    for (size_t i = 0; i < obj->nscopes; i++)
+        free(obj->scopes[i].spans);
+    free(obj->scopes);
+    free(obj->file_sizes);
     for (size_t i = 0; i < obj->nasserts; i++)
         expr_free(obj->asserts[i].expr);
     free(obj->asserts);
@@ -176,18 +189,84 @@ void obj_add_export(ObjFile *obj, const char *name, ObjAddrSize addrsize, ObjExp
     add_export(obj, strpool_intern(&obj->pool, name), addrsize, kind, expr, pos);
 }
 
-static void add_label(ObjFile *obj, StrId name, Expr *expr, const SrcPos *pos)
+static ObjSymbol *add_symbol(ObjFile *obj, StrId name, ObjSymKind kind, ObjAddrSize addrsize,
+                             Expr *expr, const SrcPos *pos)
 {
-    obj->labels = xgrow(obj->labels, &obj->labels_cap, obj->nlabels + 1, sizeof *obj->labels);
-    ObjLabel *lb = &obj->labels[obj->nlabels++];
-    lb->name = name;
-    lb->pos = *pos;
-    lb->expr = expr;
+    obj->syms = xgrow(obj->syms, &obj->syms_cap, obj->nsyms + 1, sizeof *obj->syms);
+    ObjSymbol *sym = &obj->syms[obj->nsyms++];
+    memset(sym, 0, sizeof *sym);
+    sym->name = name;
+    sym->kind = kind;
+    sym->addrsize = addrsize;
+    sym->pos = *pos;
+    sym->expr = expr;
+    return sym;
 }
 
-void obj_add_label(ObjFile *obj, const char *name, Expr *expr, const SrcPos *pos)
+ObjSymbol *obj_add_symbol(ObjFile *obj, const char *name, ObjSymKind kind, ObjAddrSize addrsize,
+                          Expr *expr, const SrcPos *pos)
 {
-    add_label(obj, strpool_intern(&obj->pool, name), expr, pos);
+    return add_symbol(obj, strpool_intern(&obj->pool, name), kind, addrsize, expr, pos);
+}
+
+void obj_symbol_lines(ObjSymbol *sym, const uint32_t *defs, size_t ndefs, const uint32_t *refs,
+                      size_t nrefs)
+{
+    free(sym->lines);
+    sym->lines = xmalloc((ndefs + nrefs ? ndefs + nrefs : 1) * sizeof *sym->lines);
+    if (ndefs)
+        memcpy(sym->lines, defs, ndefs * sizeof *defs);
+    if (nrefs)
+        memcpy(sym->lines + ndefs, refs, nrefs * sizeof *refs);
+    sym->ndefs = ndefs;
+    sym->nrefs = nrefs;
+}
+
+size_t obj_add_line(ObjFile *obj, const SrcPos *pos, ObjLineType type, uint32_t count)
+{
+    obj->lines = xgrow(obj->lines, &obj->lines_cap, obj->nlines + 1, sizeof *obj->lines);
+    ObjLine *ln = &obj->lines[obj->nlines];
+    memset(ln, 0, sizeof *ln);
+    ln->pos = *pos;
+    ln->type = type;
+    ln->count = count;
+    return obj->nlines++;
+}
+
+static size_t add_scope(ObjFile *obj, StrId name, ObjScopeKind kind, uint32_t parent,
+                        uint32_t size, uint32_t sym)
+{
+    obj->scopes = xgrow(obj->scopes, &obj->scopes_cap, obj->nscopes + 1, sizeof *obj->scopes);
+    ObjScope *sc = &obj->scopes[obj->nscopes];
+    memset(sc, 0, sizeof *sc);
+    sc->name = name;
+    sc->kind = kind;
+    sc->parent = parent;
+    sc->size = size;
+    sc->sym = sym;
+    return obj->nscopes++;
+}
+
+size_t obj_add_scope(ObjFile *obj, const char *name, ObjScopeKind kind, uint32_t parent,
+                     uint32_t size, uint32_t sym)
+{
+    return add_scope(obj, strpool_intern(&obj->pool, name), kind, parent, size, sym);
+}
+
+void obj_add_span(ObjSpan **spans, size_t *n, size_t *cap, uint32_t seg, uint32_t offset,
+                  uint32_t size)
+{
+    if (size == 0)
+        return;
+    *spans = xgrow(*spans, cap, *n + 1, sizeof **spans);
+    (*spans)[(*n)++] = (ObjSpan){ seg, offset, size };
+}
+
+void obj_add_file_size(ObjFile *obj, uint32_t file, uint32_t size)
+{
+    obj->file_sizes = xgrow(obj->file_sizes, &obj->file_sizes_cap, obj->nfile_sizes + 1,
+                            sizeof *obj->file_sizes);
+    obj->file_sizes[obj->nfile_sizes++] = (ObjFileSize){ file, size };
 }
 
 static ObjAssert *add_assert(ObjFile *obj, ObjAssertKind kind, ObjAssertAction action,
@@ -283,24 +362,30 @@ static void put_string(Encoder *e, StrBuf *out, StrId name)
     put_u32(out, strpool_intern_n(&e->strings, strpool_str(pool, name), strpool_len(pool, name)));
 }
 
-static void put_pos(Encoder *e, StrBuf *out, const SrcPos *pos)
+/* A source file (a srcfile id): 1 + its index in the file table, or 0 for none. */
+static void put_file(Encoder *e, StrBuf *out, uint32_t id)
 {
     uint32_t file = 0;
-    if (pos->file != 0 && srcfile_name(pos->file)) {
-        if (pos->file >= e->nfile_map) {
-            size_t n = (size_t)pos->file + 1;
+    if (id != 0 && srcfile_name(id)) {
+        if (id >= e->nfile_map) {
+            size_t n = (size_t)id + 1;
             e->file_map = xrealloc(e->file_map, n * sizeof *e->file_map);
             memset(e->file_map + e->nfile_map, 0, (n - e->nfile_map) * sizeof *e->file_map);
             e->nfile_map = n;
         }
-        if (e->file_map[pos->file] == 0) {
+        if (e->file_map[id] == 0) {
             e->files = xgrow(e->files, &e->files_cap, e->nfiles + 1, sizeof *e->files);
-            e->files[e->nfiles++] = pos->file;
-            e->file_map[pos->file] = (uint32_t)e->nfiles;
+            e->files[e->nfiles++] = id;
+            e->file_map[id] = (uint32_t)e->nfiles;
         }
-        file = e->file_map[pos->file];
+        file = e->file_map[id];
     }
     put_u32(out, file);
+}
+
+static void put_pos(Encoder *e, StrBuf *out, const SrcPos *pos)
+{
+    put_file(e, out, pos->file);
     put_u32(out, pos->line);
     put_u32(out, pos->col);
 }
@@ -399,14 +484,90 @@ static void encode_exports(Encoder *e, StrBuf *out)
     }
 }
 
-static void encode_labels(Encoder *e, StrBuf *out)
+/* Symbol flags. */
+enum {
+    SYM_FLAG_EXPORTED = 0x01,
+    SYM_FLAG_VALUE = 0x02
+};
+
+static void put_indices(StrBuf *out, const uint32_t *v, size_t n)
 {
-    put_u32(out, (uint32_t)e->obj->nlabels);
-    for (size_t i = 0; i < e->obj->nlabels; i++) {
-        const ObjLabel *lb = &e->obj->labels[i];
-        put_string(e, out, lb->name);
-        put_pos(e, out, &lb->pos);
-        put_expr(e, out, lb->expr, 1);
+    put_u32(out, (uint32_t)n);
+    for (size_t i = 0; i < n; i++)
+        put_u32(out, v[i]);
+}
+
+static void encode_symbols(Encoder *e, StrBuf *out)
+{
+    put_u32(out, (uint32_t)e->obj->nsyms);
+    for (size_t i = 0; i < e->obj->nsyms; i++) {
+        const ObjSymbol *sym = &e->obj->syms[i];
+        bool value = sym->kind != OBJ_SYM_IMPORT && sym->expr;
+        put_string(e, out, sym->name);
+        put_u8(out, (uint8_t)sym->kind);
+        put_u8(out, (uint8_t)sym->addrsize);
+        put_u8(out, (uint8_t)((sym->exported ? SYM_FLAG_EXPORTED : 0) |
+                              (value ? SYM_FLAG_VALUE : 0)));
+        put_u8(out, 0);
+        put_u32(out, sym->scope);
+        put_u32(out, sym->parent);
+        put_u32(out, sym->size);
+        put_pos(e, out, &sym->pos);
+        put_indices(out, sym->lines, sym->ndefs);
+        put_indices(out, sym->lines ? sym->lines + sym->ndefs : NULL, sym->nrefs);
+        if (sym->kind == OBJ_SYM_IMPORT)
+            put_u32(out, sym->import);
+        else if (value)
+            put_expr(e, out, sym->expr, 1);
+    }
+}
+
+static void put_spans(StrBuf *out, const ObjSpan *spans, size_t n)
+{
+    put_u32(out, (uint32_t)n);
+    for (size_t i = 0; i < n; i++) {
+        put_u32(out, spans[i].seg);
+        put_u32(out, spans[i].offset);
+        put_u32(out, spans[i].size);
+    }
+}
+
+static void encode_lines(Encoder *e, StrBuf *out)
+{
+    put_u32(out, (uint32_t)e->obj->nlines);
+    for (size_t i = 0; i < e->obj->nlines; i++) {
+        const ObjLine *ln = &e->obj->lines[i];
+        put_pos(e, out, &ln->pos);
+        put_u8(out, (uint8_t)ln->type);
+        put_u8(out, 0);
+        put_u16(out, 0);
+        put_u32(out, ln->count);
+        put_spans(out, ln->spans, ln->nspans);
+    }
+}
+
+static void encode_scopes(Encoder *e, StrBuf *out)
+{
+    put_u32(out, (uint32_t)e->obj->nscopes);
+    for (size_t i = 0; i < e->obj->nscopes; i++) {
+        const ObjScope *sc = &e->obj->scopes[i];
+        put_string(e, out, sc->name);
+        put_u8(out, (uint8_t)sc->kind);
+        put_u8(out, 0);
+        put_u16(out, 0);
+        put_u32(out, sc->parent);
+        put_u32(out, sc->size);
+        put_u32(out, sc->sym);
+        put_spans(out, sc->spans, sc->nspans);
+    }
+}
+
+static void encode_file_sizes(Encoder *e, StrBuf *out)
+{
+    put_u32(out, (uint32_t)e->obj->nfile_sizes);
+    for (size_t i = 0; i < e->obj->nfile_sizes; i++) {
+        put_file(e, out, e->obj->file_sizes[i].file);
+        put_u32(out, e->obj->file_sizes[i].size);
     }
 }
 
@@ -466,26 +627,42 @@ bool obj_encode(const ObjFile *obj, StrBuf *out)
     encode_imports(&e, &sec[SEC_IMPORTS]);
     encode_exports(&e, &sec[SEC_EXPORTS]);
     encode_asserts(&e, &sec[SEC_ASSERTS]);
-    encode_labels(&e, &sec[SEC_LABELS]);
+    encode_symbols(&e, &sec[SEC_SYMBOLS]);
+    encode_lines(&e, &sec[SEC_LINES]);
+    encode_scopes(&e, &sec[SEC_SCOPES]);
+    encode_file_sizes(&e, &sec[SEC_FILE_SIZES]);
     encode_files(&e, &sec[SEC_FILES]);
     encode_strings(&e, &sec[SEC_STRINGS]);
 
     if (e.ok) {
-        /* The labels section only if there are labels (ca69 -g). */
-        int nsec = obj->nlabels ? SEC_COUNT : SEC_LABELS - 1;
+        /* The debug information's sections only if they have entries (ca69 -g). */
+        const size_t entries[SEC_COUNT + 1] = {
+            [SEC_SYMBOLS] = obj->nsyms, [SEC_LINES] = obj->nlines,
+            [SEC_SCOPES] = obj->nscopes, [SEC_FILE_SIZES] = obj->nfile_sizes,
+        };
+        bool present[SEC_COUNT + 1];
+        uint32_t nsec = 0;
+        for (int i = 1; i <= SEC_COUNT; i++) {
+            present[i] = i < SEC_SYMBOLS || entries[i] > 0;
+            nsec += present[i];
+        }
         sb_appendn(out, "CA69", 4);
         put_u16(out, OBJ_MAJOR);
         put_u16(out, OBJ_MINOR);
-        put_u32(out, (uint32_t)nsec);
-        uint32_t offset = 12 + 12 * (uint32_t)nsec;
-        for (int i = 1; i <= nsec; i++) {
+        put_u32(out, nsec);
+        uint32_t offset = 12 + 12 * nsec;
+        for (int i = 1; i <= SEC_COUNT; i++) {
+            if (!present[i])
+                continue;
             put_u32(out, (uint32_t)i);
             put_u32(out, offset);
             put_u32(out, (uint32_t)sec[i].len);
             offset += (uint32_t)sec[i].len;
         }
-        for (int i = 1; i <= nsec; i++)
-            sb_appendn(out, sb_cstr(&sec[i]), sec[i].len);
+        for (int i = 1; i <= SEC_COUNT; i++) {
+            if (present[i])
+                sb_appendn(out, sb_cstr(&sec[i]), sec[i].len);
+        }
     }
 
     for (int i = 0; i <= SEC_COUNT; i++)
@@ -862,19 +1039,182 @@ static void decode_exports(Decoder *d)
     }
 }
 
-static void decode_labels(Decoder *d)
+/* A list of spans in the segments; false after a problem. */
+static bool get_spans(Decoder *d, ObjSpan **spans, size_t *n, size_t *cap)
+{
+    uint32_t count = get_count(d, 12);
+    for (uint32_t i = 0; i < count && !d->failed; i++) {
+        uint32_t seg = get_u32(d);
+        uint32_t offset = get_u32(d);
+        uint32_t size = get_u32(d);
+        if (d->failed)
+            return false;
+        if (seg >= d->obj->nsegs) {
+            bad(d, "segment %lu doesn't exist", (unsigned long)seg);
+            return false;
+        }
+        if (size == 0 || (uint64_t)offset + size > d->obj->segs[seg].size) {
+            bad(d, "a span at offset %lu of %lu bytes isn't in segment '%s'",
+                (unsigned long)offset, (unsigned long)size,
+                strpool_str(&d->obj->pool, d->obj->segs[seg].name));
+            return false;
+        }
+        obj_add_span(spans, n, cap, seg, offset, size);
+    }
+    return !d->failed;
+}
+
+static void decode_lines(Decoder *d)
 {
     ObjFile *obj = d->obj;
-    uint32_t n = get_count(d, 17);
+    uint32_t n = get_count(d, 24);
     for (uint32_t i = 0; i < n && !d->failed; i++) {
-        StrId name = get_name(d, "a label");
+        SrcPos pos = get_pos(d);
+        uint8_t type = get_u8(d);
+        uint8_t reserved = get_u8(d);
+        uint16_t reserved2 = get_u16(d);
+        uint32_t count = get_u32(d);
+        if (d->failed)
+            return;
+        if (type != OBJ_LINE_SOURCE && type != OBJ_LINE_MACRO) {
+            bad(d, "line type %u is unknown", type);
+            return;
+        }
+        if (reserved != 0 || reserved2 != 0) {
+            bad(d, "a line's reserved field isn't 0");
+            return;
+        }
+        size_t k = obj_add_line(obj, &pos, (ObjLineType)type, count);
+        ObjLine *ln = &obj->lines[k];
+        get_spans(d, &ln->spans, &ln->nspans, &ln->spans_cap);
+    }
+}
+
+static void decode_scopes(Decoder *d)
+{
+    ObjFile *obj = d->obj;
+    uint32_t n = get_count(d, 24);
+    for (uint32_t i = 0; i < n && !d->failed; i++) {
+        StrId name = get_string(d);
+        uint8_t kind = get_u8(d);
+        uint8_t reserved = get_u8(d);
+        uint16_t reserved2 = get_u16(d);
+        uint32_t parent = get_u32(d);
+        uint32_t size = get_u32(d);
+        uint32_t sym = get_u32(d);
+        if (d->failed)
+            return;
+        if (kind > OBJ_SCOPE_ENUM) {
+            bad(d, "scope kind %u is unknown", kind);
+            return;
+        }
+        if (reserved != 0 || reserved2 != 0) {
+            bad(d, "a scope's reserved field isn't 0");
+            return;
+        }
+        /* Scope 0 is the file's, and each other is in one before it. */
+        if ((i == 0) != (kind == OBJ_SCOPE_FILE) || (i == 0) != (parent == 0) || parent > i) {
+            bad(d, "scope %lu is %s", (unsigned long)i,
+                i == 0 ? "not the file's" : "the file's, or in a scope after it");
+            return;
+        }
+        size_t k = add_scope(obj, name, (ObjScopeKind)kind, parent, size, sym);
+        ObjScope *sc = &obj->scopes[k];
+        get_spans(d, &sc->spans, &sc->nspans, &sc->spans_cap);
+    }
+}
+
+/* A list of indices into the lines section, as the symbols' list; false after a problem. */
+static bool get_lines(Decoder *d, uint32_t **v, size_t *n)
+{
+    uint32_t count = get_count(d, 4);
+    *v = xmalloc((count ? count : 1) * sizeof **v);
+    *n = 0;
+    for (uint32_t i = 0; i < count && !d->failed; i++) {
+        uint32_t line = get_u32(d);
+        if (!d->failed && line >= d->obj->nlines) {
+            bad(d, "line %lu doesn't exist", (unsigned long)line);
+            break;
+        }
+        (*v)[(*n)++] = line;
+    }
+    return !d->failed;
+}
+
+static void decode_symbols(Decoder *d)
+{
+    ObjFile *obj = d->obj;
+    uint32_t n = get_count(d, 40);
+    for (uint32_t i = 0; i < n && !d->failed; i++) {
+        StrId name = get_name(d, "a symbol");
+        uint8_t kind = get_u8(d);
+        ObjAddrSize size = get_addrsize(d);
+        uint8_t flags = get_u8(d);
+        uint8_t reserved = get_u8(d);
+        uint32_t scope = get_u32(d);
+        uint32_t parent = get_u32(d);
+        uint32_t bytes = get_u32(d);
         SrcPos pos = get_pos(d);
         if (d->failed)
             return;
-        Expr *e = get_expr(d, &pos, 1);
-        if (!e)
+        const char *s = strpool_str(&obj->pool, name);
+        if (kind < OBJ_SYM_LABEL || kind > OBJ_SYM_IMPORT) {
+            bad(d, "symbol kind %u is unknown", kind);
             return;
-        add_label(obj, name, e, &pos);
+        }
+        if ((flags & ~(SYM_FLAG_EXPORTED | SYM_FLAG_VALUE)) != 0 || reserved != 0 ||
+            (kind == OBJ_SYM_IMPORT && (flags & SYM_FLAG_VALUE))) {
+            bad(d, "symbol '%s' has flags this version doesn't know", s);
+            return;
+        }
+        if (scope >= obj->nscopes || parent > n || parent == i + 1) {
+            bad(d, "symbol '%s' is in a scope or belongs to a symbol that doesn't exist", s);
+            return;
+        }
+        uint32_t *defs = NULL, *refs = NULL;
+        size_t ndefs = 0, nrefs = 0;
+        bool ok = get_lines(d, &defs, &ndefs) && get_lines(d, &refs, &nrefs);
+        uint32_t import = 0;
+        Expr *e = NULL;
+        if (ok && kind == OBJ_SYM_IMPORT) {
+            import = get_u32(d);
+            if (!d->failed && import >= obj->nimports)
+                bad(d, "import %lu doesn't exist", (unsigned long)import);
+        } else if (ok && (flags & SYM_FLAG_VALUE)) {
+            e = get_expr(d, &pos, 1);
+        }
+        if (!d->failed) {
+            ObjSymbol *sym = add_symbol(obj, name, (ObjSymKind)kind, size, e, &pos);
+            sym->exported = (flags & SYM_FLAG_EXPORTED) != 0;
+            sym->scope = scope;
+            sym->parent = parent;
+            sym->size = bytes;
+            sym->import = import;
+            obj_symbol_lines(sym, defs, ndefs, refs, nrefs);
+        }
+        free(defs);
+        free(refs);
+    }
+    /* A scope's symbol must exist (the symbols are read after the scopes). */
+    for (size_t i = 0; i < obj->nscopes && !d->failed; i++) {
+        if (obj->scopes[i].sym > obj->nsyms)
+            bad(d, "scope %lu is named by a symbol that doesn't exist", (unsigned long)i);
+    }
+}
+
+static void decode_file_sizes(Decoder *d)
+{
+    uint32_t n = get_count(d, 8);
+    for (uint32_t i = 0; i < n && !d->failed; i++) {
+        uint32_t file = get_u32(d);
+        uint32_t size = get_u32(d);
+        if (d->failed)
+            return;
+        if (file == 0 || file > d->nfiles) {
+            bad(d, "source file %lu doesn't exist", (unsigned long)file);
+            return;
+        }
+        obj_add_file_size(d->obj, d->files[file - 1], size);
     }
 }
 
@@ -973,11 +1313,14 @@ bool obj_decode(ObjFile *obj, const char *name, const uint8_t *data, size_t len)
     }
 
     /* The sections, in an order that has what each refers to read first. */
-    static const int order[SEC_COUNT] = { SEC_STRINGS, SEC_FILES,   SEC_IMPORTS, SEC_SEGMENTS,
-                                          SEC_EXPORTS, SEC_ASSERTS, SEC_LABELS };
+    static const int order[SEC_COUNT] = {
+        SEC_STRINGS, SEC_FILES,  SEC_IMPORTS, SEC_SEGMENTS, SEC_EXPORTS,
+        SEC_ASSERTS, SEC_LINES, SEC_SCOPES,  SEC_SYMBOLS,  SEC_FILE_SIZES,
+    };
     static void (*const decoders[SEC_COUNT + 1])(Decoder *) = {
-        NULL, decode_strings, decode_files, decode_segments, decode_imports, decode_exports,
-        decode_asserts, decode_labels,
+        NULL,           decode_strings, decode_files,  decode_segments,
+        decode_imports, decode_exports, decode_asserts, decode_symbols,
+        decode_lines,   decode_scopes,  decode_file_sizes,
     };
     for (int i = 0; i < SEC_COUNT && !d.failed; i++) {
         int id = order[i];

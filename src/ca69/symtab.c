@@ -97,12 +97,20 @@ static uint32_t symbol_in(SymTab *t, uint32_t scope, StrId name)
     return h ? h : add_symbol(t, scope, name);
 }
 
+/* Tell the debug information that `h` is defined or used. */
+static void note_use(SymTab *t, uint32_t h, bool def)
+{
+    if (t->on_use)
+        t->on_use(t->use_ctx, h, def);
+}
+
 static void note_ref(SymTab *t, uint32_t h, const SrcPos *pos)
 {
     Symbol *s = symtab_get(t, h);
     s->referenced = true;
     if (s->ref_pos.line == 0)
         s->ref_pos = *pos;
+    note_use(t, h, false);
 }
 
 uint32_t symtab_ref(SymTab *t, StrId name, const SrcPos *pos)
@@ -314,22 +322,31 @@ static Symbol *define(SymTab *t, uint32_t h, SymKind kind, const SrcPos *pos)
     }
     s->kind = kind;
     s->def_pos = *pos;
+    note_use(t, h, true);
+    return s;
+}
+
+/* An ordinary symbol's definition, `s` (NULL if it failed), has started a scope for cheap locals. */
+static Symbol *cheap_parent(SymTab *t, Symbol *s)
+{
+    t->cheap_parent = s ? symtab_handle(t, s) : 0;
     return s;
 }
 
 Symbol *symtab_define(SymTab *t, StrId name, SymKind kind, const SrcPos *pos)
 {
     t->cheap++; /* a new scope for cheap locals, even if this fails */
-    return define(t, symbol_in(t, t->cur_scope, name), kind, pos);
+    return cheap_parent(t, define(t, symbol_in(t, t->cur_scope, name), kind, pos));
 }
 
 Symbol *symtab_define_path(SymTab *t, const SymPath *path, SymKind kind, const SrcPos *pos)
 {
     t->cheap++;
+    t->cheap_parent = 0;
     uint32_t scope;
     if (!path_scope(t, path, path->nparts - 1, pos, &scope))
         return NULL;
-    return define(t, symbol_in(t, scope, path->parts[path->nparts - 1]), kind, pos);
+    return cheap_parent(t, define(t, symbol_in(t, scope, path->parts[path->nparts - 1]), kind, pos));
 }
 
 /*
@@ -357,6 +374,8 @@ static Symbol *define_var(SymTab *t, uint32_t h, const SrcPos *pos)
         ns->def_pos = *pos;
         ns->referenced = old->referenced;
         ns->ref_pos = old->ref_pos;
+        ns->parent = old->parent;
+        note_use(t, nh, true);
         return ns;
     }
     if (s->kind == SYM_LABEL || s->kind == SYM_EQUATE) {
@@ -381,16 +400,17 @@ static Symbol *define_var(SymTab *t, uint32_t h, const SrcPos *pos)
 Symbol *symtab_define_var(SymTab *t, StrId name, const SrcPos *pos)
 {
     t->cheap++;
-    return define_var(t, symbol_in(t, t->cur_scope, name), pos);
+    return cheap_parent(t, define_var(t, symbol_in(t, t->cur_scope, name), pos));
 }
 
 Symbol *symtab_define_var_path(SymTab *t, const SymPath *path, const SrcPos *pos)
 {
     t->cheap++;
+    t->cheap_parent = 0;
     uint32_t scope;
     if (!path_scope(t, path, path->nparts - 1, pos, &scope))
         return NULL;
-    return define_var(t, symbol_in(t, scope, path->parts[path->nparts - 1]), pos);
+    return cheap_parent(t, define_var(t, symbol_in(t, scope, path->parts[path->nparts - 1]), pos));
 }
 
 uint32_t symtab_open_scope(SymTab *t, StrId name, SymScopeKind kind, const SrcPos *pos)
@@ -440,8 +460,10 @@ void symtab_close_scope(SymTab *t, Expr *size)
      * A new scope for cheap locals, as in ca65, where closing a scope
      * defines a symbol for its size; an enum has none.
      */
-    if (sc->kind != SCOPE_ENUM)
+    if (sc->kind != SCOPE_ENUM) {
         t->cheap++;
+        t->cheap_parent = 0;
+    }
 }
 
 bool symtab_find_scope(SymTab *t, const SymPath *path, const SrcPos *pos, uint32_t *scope)
@@ -526,6 +548,7 @@ static uint32_t local_symbol(SymTab *t, StrId name, const SrcPos *pos)
     if (h == 0 || symtab_get(t, h)->cheap != t->cheap) {
         h = new_symbol(t, name);
         symtab_get(t, h)->cheap = t->cheap;
+        symtab_get(t, h)->parent = t->cheap_parent;
         symtab_get(t, h)->owner = t->cur_scope;
         t->local_by_name[name] = h;
     }
@@ -659,6 +682,7 @@ void symtab_import(SymTab *t, StrId name, SymAddrSize size, bool forced, const S
         s->kind = SYM_IMPORT;
         s->forced = forced;
         s->def_pos = *pos;
+        note_use(t, h, true);
     }
 }
 
@@ -669,6 +693,7 @@ void symtab_export(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
     Symbol *s = symtab_get(t, h);
     const char *n = strpool_str(t->pool, name);
     s->referenced = true; /* as in ca65 */
+    note_use(t, h, false);
     if (s->kind == SYM_IMPORT) {
         diag_error(pos, "'%s' is imported, so it can't be exported", n);
         diag_note(&s->def_pos, "'%s' was imported here", n);
@@ -685,6 +710,7 @@ void symtab_global(SymTab *t, StrId name, SymAddrSize size, const SrcPos *pos)
 {
     uint32_t h = resolve(t, symbol_in(t, t->cur_scope, name));
     Symbol *s = symtab_get(t, h);
+    note_use(t, h, false);
     if (s->variable) {
         const char *n = strpool_str(t->pool, name);
         diag_error(pos, "'%s' was defined with .set, so it can't be declared global", n);

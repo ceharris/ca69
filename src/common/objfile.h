@@ -97,12 +97,88 @@ typedef struct ObjExport {
     Expr *expr;        /* its value; owned */
 } ObjExport;
 
-/* A label that isn't exported, for the linker's label file (ca69 -g). */
-typedef struct ObjLabel {
-    StrId name;        /* as written: a cheap local with its '@' */
-    SrcPos pos;        /* where it is defined */
-    Expr *expr;        /* its address; owned */
-} ObjLabel;
+/*
+ * Debug information (ca69 -g): the symbols of the source, the lines that
+ * made bytes or define or use symbols, the scopes, and the sizes of the
+ * files read. The linker uses the labels for its label file (ld69 -Ln)
+ * and all of it for its debug file (--dbgfile).
+ */
+
+/* `size` bytes of segment `seg` from `offset`, made by a line or in a scope. */
+typedef struct ObjSpan {
+    uint32_t seg;      /* index into segs */
+    uint32_t offset;
+    uint32_t size;     /* never 0 */
+} ObjSpan;
+
+typedef enum ObjLineType {
+    OBJ_LINE_SOURCE = 0, /* a line of a file, or of a `.repeat`'s body */
+    OBJ_LINE_MACRO = 2   /* a line of a macro's body, in an expansion */
+} ObjLineType;
+
+typedef struct ObjLine {
+    SrcPos pos;        /* its file and line (col 0) */
+    ObjLineType type;
+    uint32_t count;    /* MACRO: the macro expansions open; SOURCE: the
+                          `.repeat`s open (0 for a file's line) */
+    ObjSpan *spans;    /* the bytes it made; owned */
+    size_t nspans;
+    size_t spans_cap;
+} ObjLine;
+
+typedef enum ObjScopeKind {
+    OBJ_SCOPE_FILE = 0,   /* the file's: scope 0, and only it */
+    OBJ_SCOPE_PLAIN = 1,  /* .scope */
+    OBJ_SCOPE_PROC = 2,   /* .proc */
+    OBJ_SCOPE_STRUCT = 3, /* .struct or .union */
+    OBJ_SCOPE_ENUM = 4    /* .enum */
+} ObjScopeKind;
+
+typedef struct ObjScope {
+    StrId name;        /* empty for the file's and anonymous scopes */
+    ObjScopeKind kind;
+    uint32_t parent;   /* 1 + the index of the scope it is in; 0 for the file's */
+    uint32_t size;     /* in bytes (a structure's, or the bytes put in the
+                          segment it opened in); 0 for an enum */
+    uint32_t sym;      /* 1 + the index of the symbol naming it (a .proc's
+                          label), or 0 */
+    ObjSpan *spans;    /* the bytes made in it; owned */
+    size_t nspans;
+    size_t spans_cap;
+} ObjScope;
+
+typedef enum ObjSymKind {
+    OBJ_SYM_LABEL = 1,     /* name: */
+    OBJ_SYM_CONSTANT = 2,  /* name = value, .set, a structure or enum member */
+    OBJ_SYM_IMPORT = 3     /* .import */
+} ObjSymKind;
+
+typedef struct ObjSymbol {
+    StrId name;        /* its own, without its scopes: a cheap local with
+                          its '@' */
+    ObjSymKind kind;
+    ObjAddrSize addrsize;
+    bool exported;
+    uint32_t scope;    /* index into scopes */
+    uint32_t parent;   /* a cheap local: 1 + the index of the symbol it
+                          belongs to; 0 for none */
+    uint32_t size;     /* in bytes: a label's line's, a member's; 0 for none */
+    SrcPos pos;        /* where it is defined (an import: its .import) */
+    uint32_t *lines;   /* indices into lines: ndefs that define it, then
+                          nrefs that refer to it; owned */
+    size_t ndefs;
+    size_t nrefs;
+    Expr *expr;        /* LABEL, CONSTANT: its value, or NULL if it can't be
+                          written (it names an import the object hasn't
+                          got); owned */
+    uint32_t import;   /* IMPORT: index into imports */
+} ObjSymbol;
+
+/* The size of a source file read (in the file table). */
+typedef struct ObjFileSize {
+    uint32_t file;     /* srcfile id */
+    uint32_t size;
+} ObjFileSize;
 
 typedef enum ObjAssertKind {
     OBJ_ASSERT_EXPR = 1, /* an expression that must not be 0 */
@@ -140,9 +216,18 @@ typedef struct ObjFile {
     ObjAssert *asserts;
     size_t nasserts;
     size_t asserts_cap;
-    ObjLabel *labels;
-    size_t nlabels;
-    size_t labels_cap;
+    ObjSymbol *syms;   /* debug information (ca69 -g) */
+    size_t nsyms;
+    size_t syms_cap;
+    ObjLine *lines;
+    size_t nlines;
+    size_t lines_cap;
+    ObjScope *scopes;
+    size_t nscopes;
+    size_t scopes_cap;
+    ObjFileSize *file_sizes;
+    size_t nfile_sizes;
+    size_t file_sizes_cap;
 } ObjFile;
 
 void obj_init(ObjFile *obj);
@@ -193,8 +278,32 @@ void obj_add_assert(ObjFile *obj, ObjAssertAction action, Expr *expr, const char
 void obj_add_page_assert(ObjFile *obj, Expr *expr, const char *segment, uint8_t page,
                          const SrcPos *pos);
 
-/* Add a label (not exported); takes ownership of `expr`. */
-void obj_add_label(ObjFile *obj, const char *name, Expr *expr, const SrcPos *pos);
+/*
+ * Add a symbol to the debug information; takes ownership of `expr` (NULL
+ * for an import, or a value that can't be written). The caller fills in
+ * the rest: `scope` (0 now), `parent`, `size`, `exported`, `import` and
+ * the lines (obj_symbol_lines).
+ */
+ObjSymbol *obj_add_symbol(ObjFile *obj, const char *name, ObjSymKind kind, ObjAddrSize addrsize,
+                          Expr *expr, const SrcPos *pos);
+
+/* Give a symbol the lines defining it (`defs`) and referring to it (`refs`), copied. */
+void obj_symbol_lines(ObjSymbol *sym, const uint32_t *defs, size_t ndefs, const uint32_t *refs,
+                      size_t nrefs);
+
+/* Add a line; returns its index. */
+size_t obj_add_line(ObjFile *obj, const SrcPos *pos, ObjLineType type, uint32_t count);
+
+/* Add a scope (scope 0 is the file's); returns its index. */
+size_t obj_add_scope(ObjFile *obj, const char *name, ObjScopeKind kind, uint32_t parent,
+                     uint32_t size, uint32_t sym);
+
+/* Add a span to a line's or scope's list (nothing if `size` is 0). */
+void obj_add_span(ObjSpan **spans, size_t *n, size_t *cap, uint32_t seg, uint32_t offset,
+                  uint32_t size);
+
+/* Record the size of the source file `file` (a srcfile id). */
+void obj_add_file_size(ObjFile *obj, uint32_t file, uint32_t size);
 
 /* The number of bytes a fixup's value occupies (OFFSET5: the one byte). */
 unsigned obj_fixup_width(ObjFixupKind kind);
@@ -220,7 +329,8 @@ bool obj_decode(ObjFile *obj, const char *name, const uint8_t *data, size_t len)
 /*
  * Append a readable description of an object (what od69 prints): one line
  * per segment, row of bytes, range of uninitialized bytes, fixup, import,
- * export and assertion. Expressions are in
+ * export and assertion, then the debug information: file sizes, scopes,
+ * lines and symbols. Expressions are in
  * prefix form, with imports by name and segments as [NAME].
  */
 void obj_print(StrBuf *out, const ObjFile *obj);
