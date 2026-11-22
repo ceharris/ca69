@@ -1052,6 +1052,43 @@ static void test_files(void)
     obj_free(&b);
 }
 
+/*
+ * The file table starts with the object's files (the main file first),
+ * even one that no position names; then the others positions name. The
+ * decoder gives the whole table.
+ */
+static void test_main_file(void)
+{
+    ObjFile a, b;
+    obj_init(&a);
+    obj_add_file(&a, srcfile_add("main.s"));
+    obj_add_file(&a, srcfile_add("main.s")); /* once */
+    SrcPos inc = pos_in("inc.s", 3, 1);
+    obj_add_import(&a, "putc", OBJ_ADDR_ABSOLUTE, &inc);
+    CHECK_INT_EQ(a.nfiles, 1);
+    StrBuf enc = STRBUF_INIT;
+    CHECK(obj_encode(&a, &enc));
+    capture();
+    CHECK(decode(&b, &enc));
+    release();
+    CHECK_INT_EQ(b.nfiles, 2);
+    CHECK_STR_EQ(srcfile_name(b.files[0]), "main.s");
+    CHECK_STR_EQ(srcfile_name(b.files[1]), "inc.s");
+    CHECK_INT_EQ(b.imports[0].pos.file, srcfile_add("inc.s"));
+    sb_free(&enc);
+    obj_free(&a);
+    obj_free(&b);
+
+    /* An object with no files has an empty table. */
+    obj_init(&a);
+    CHECK(obj_encode(&a, &enc));
+    CHECK(decode(&b, &enc));
+    CHECK_INT_EQ(b.nfiles, 0);
+    sb_free(&enc);
+    obj_free(&a);
+    obj_free(&b);
+}
+
 int main(void)
 {
     diag_set_program("test_objfile");
@@ -1066,6 +1103,7 @@ int main(void)
     RUN_TEST(test_damage);
     RUN_TEST(test_print);
     RUN_TEST(test_files);
+    RUN_TEST(test_main_file);
     free(last_error);
     return test_finish();
 }

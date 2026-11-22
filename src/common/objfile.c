@@ -60,8 +60,19 @@ void obj_init(ObjFile *obj)
     strpool_init(&obj->pool);
 }
 
+void obj_add_file(ObjFile *obj, uint32_t file)
+{
+    for (size_t i = 0; i < obj->nfiles; i++) {
+        if (obj->files[i] == file)
+            return;
+    }
+    obj->files = xgrow(obj->files, &obj->files_cap, obj->nfiles + 1, sizeof *obj->files);
+    obj->files[obj->nfiles++] = file;
+}
+
 void obj_free(ObjFile *obj)
 {
+    free(obj->files);
     for (size_t i = 0; i < obj->nsegs; i++) {
         ObjSegment *s = &obj->segs[i];
         for (size_t j = 0; j < s->nfixups; j++)
@@ -362,8 +373,8 @@ static void put_string(Encoder *e, StrBuf *out, StrId name)
     put_u32(out, strpool_intern_n(&e->strings, strpool_str(pool, name), strpool_len(pool, name)));
 }
 
-/* A source file (a srcfile id): 1 + its index in the file table, or 0 for none. */
-static void put_file(Encoder *e, StrBuf *out, uint32_t id)
+/* A source file (a srcfile id): 1 + its index in the file table (added if new), or 0 for none. */
+static uint32_t file_index(Encoder *e, uint32_t id)
 {
     uint32_t file = 0;
     if (id != 0 && srcfile_name(id)) {
@@ -380,7 +391,12 @@ static void put_file(Encoder *e, StrBuf *out, uint32_t id)
         }
         file = e->file_map[id];
     }
-    put_u32(out, file);
+    return file;
+}
+
+static void put_file(Encoder *e, StrBuf *out, uint32_t id)
+{
+    put_u32(out, file_index(e, id));
 }
 
 static void put_pos(Encoder *e, StrBuf *out, const SrcPos *pos)
@@ -623,6 +639,8 @@ bool obj_encode(const ObjFile *obj, StrBuf *out)
     StrBuf sec[SEC_COUNT + 1];
     for (int i = 0; i <= SEC_COUNT; i++)
         sb_init(&sec[i]);
+    for (size_t i = 0; i < obj->nfiles; i++) /* the object's files first, the main file first */
+        file_index(&e, obj->files[i]);
     encode_segments(&e, &sec[SEC_SEGMENTS]);
     encode_imports(&e, &sec[SEC_IMPORTS]);
     encode_exports(&e, &sec[SEC_EXPORTS]);
@@ -887,8 +905,10 @@ static void decode_files(Decoder *d)
     d->files = xmalloc((n ? n : 1) * sizeof *d->files);
     for (uint32_t i = 0; i < n && !d->failed; i++) {
         StrId name = get_name(d, "a source file");
-        if (!d->failed)
+        if (!d->failed) {
             d->files[d->nfiles++] = srcfile_add(strpool_str(&d->obj->pool, name));
+            obj_add_file(d->obj, d->files[d->nfiles - 1]);
+        }
     }
 }
 

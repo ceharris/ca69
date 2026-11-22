@@ -72,7 +72,8 @@
  * The map file (link_write_map, map.c) lists each object's pieces of
  * segments, the segments, the exports and the imports, as ld65's does.
  * The label file (link_write_labels) lists every export, then the labels
- * of objects assembled with `ca69 -g`.
+ * of objects assembled with `ca69 -g`. The debug file
+ * (link_write_dbgfile) is cc65's, as ld65 writes it.
  */
 
 #include <stdbool.h>
@@ -85,6 +86,11 @@
 
 typedef struct LinkObject {
     char *name;         /* for messages; owned */
+    char *module;       /* its module name (the debug file's): the object
+                           file's name without its directories, or the
+                           library member's; owned */
+    size_t lib;         /* 1 + the index in Linker.libs of the library it
+                           is from, or 0 */
     ObjFile obj;
     uint32_t *seg_addr; /* per object segment: where it is placed (runs) */
     uint32_t *seg_fill; /* per object segment: alignment padding before it */
@@ -188,6 +194,10 @@ typedef struct Linker {
     LinkForced *forced;
     size_t nforced;
     size_t forced_cap;
+    char **libs;        /* the libraries members are linked from, in the
+                           order they are added; owned */
+    size_t nlibs;
+    size_t libs_cap;
     bool has_entry;     /* an entry point is given (-e) */
     bool entry_named;   /* ... as a symbol, entry_name; else as `entry` */
     StrId entry_name;   /* in `names` */
@@ -271,6 +281,26 @@ bool link_write_map(const Linker *l, const char *path, bool verbose);
  * `.inner`). False after reporting an error.
  */
 bool link_write_labels(Linker *l, const char *path, LabelFormat format);
+
+/*
+ * Write the debug file to `path` after a successful link_run (dbgfile.c),
+ * in cc65's format, version 2.0, as ld65 --dbgfile writes it: the source
+ * files, libraries, modules and segments, and from objects assembled with
+ * `ca69 -g`, their lines, spans, scopes and symbols. `output` is the
+ * output file (%O), for the segments' files. False after reporting an
+ * error.
+ */
+bool link_write_dbgfile(Linker *l, const char *path, const char *output);
+
+/* The file memory area `m` is written to (`output` for %O), or NULL if none. */
+const char *link_area_file(const Linker *l, size_t m, const char *output);
+
+/*
+ * Where memory area `m`'s bytes start in its file, after link_run: the
+ * bytes written for the areas before it there (its __NAME_FILEOFFS__).
+ * In S-records and Intel HEX, the offset in the image the records hold.
+ */
+uint32_t link_area_offset(const Linker *l, size_t m);
 
 /*
  * Evaluate `e`, an expression of object `obj`, after link_run; reports

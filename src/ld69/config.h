@@ -106,7 +106,9 @@ typedef struct CfgSegment {
     SrcPos pos;
     size_t load;       /* index into Config.mems: where its bytes are */
     size_t run;        /* index into Config.mems: where it runs (`run`, else `load`) */
-    bool writable;     /* type = rw or bss; default ro */
+    bool writable;     /* type = rw or bss, or no type (as in ld65, where
+                          only `type = ro` makes a segment read-only); the
+                          debug file says which */
     bool bss;          /* type = bss: no initialized bytes */
     uint32_t align;    /* a power of two, for its run address; default 1 */
     uint32_t align_load; /* a power of two, for its load address if it runs

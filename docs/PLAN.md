@@ -3183,7 +3183,7 @@ ld65 2.19 (probes, and ca65's `lineinfo.c`, `macro.c`, `toklist.c`):
   (with its label), `.struct`/`.union` (its size) and `.enum` (none),
   each `.scope` and `.proc` with a span in each segment it put bytes in.
   An anonymous scope's name is empty; ca65 names it `$anon-SCOPE-0001`,
-  which task 5 can make up when it writes the debug file.
+  which task 5 makes up when it writes the debug file.
 - **Files**: the main file, included files and `.incbin` files, each
   once, with its size; a translated source (`ca69 --dialect`) the
   original's. `tests/data/scopes.s` is checked out with LF line ends on
@@ -3202,6 +3202,82 @@ ld65 2.19 (probes, and ca65's `lineinfo.c`, `macro.c`, `toklist.c`):
   hand with ld65's debug files for the same sources (6502 versions):
   the same lines and spans, scopes, sizes and symbols, but for the
   differences above.
+
+**The debug file as built (milestone 9, task 5).** About 650 lines of
+non-test source (estimate 400): `src/ld69/dbgfile.c` (520, a sixth of
+it comments), the `--dbgfile` option, and in `link.c` each module's
+name and library and two helpers the `seg` records share with
+`__NAME_FILEOFFS__`. Checked with ld65 2.19 (its `dbgfile.c`,
+`dbgsyms.c`, `scopes.c`, `span.c`, `fileinfo.c`, `segments.c`) and
+cc65's reader (`src/dbginfo/dbginfo.c`, which says which attributes a
+record needs):
+
+- **Records** as ld65 writes them: `version`, `info` (the counts), then
+  `file`, `lib`, `line`, `mod`, `seg`, `span`, `scope` and `sym`. A
+  module's lines, scopes and symbols are numbered from the last
+  module's, in the object's order; ld65's are in ca65's (from its hash
+  tables), so ids differ but what they name doesn't.
+- **The main file (decided by the user, 2026-11-22).** cc65's reader
+  needs each `mod`'s `file`, its main source file, and an object
+  without `-g` didn't say which that is (its file table had only the
+  files positions name, in the order the encoder met them, and a module
+  with no positions had none). So the object format now says the file
+  table's first entry is the file assembled, which `ca69` always writes
+  (`ObjFile.files`, `docs/OBJECT.md`, "Files"); objects without `-g`
+  change only where the main file wasn't first or wasn't there (an
+  object that names no position is 14 bytes longer: `none.o` in the
+  `ar69` tests). Not chosen: writing the file sizes section always (all
+  objects change), or leaving objects as they were (the main file
+  guessed, and none for a module with no positions).
+- **Files** are told apart by name and size (ld65: and modification
+  time, which is 0 here), each listing the modules that read it. A
+  module's files are its object's file table; without `-g` their size
+  is 0, which ld69 can't know.
+- **Libraries**: those members are linked from, in the order they are
+  searched, by the name given (or found on the library path); a member's
+  `mod` names it (`lib=`). A module's name is the object file's without
+  its directories (ld65's `FindName`), or the member's.
+- **Segments**: those the objects have, in the order objects first have
+  them (ld65's, which also lists ca65's empty `RODATA`, `ZEROPAGE` and
+  `NULL`). `start` is the run address. `type=ro` only with `type = ro`
+  in the configuration, as in ld65, where a segment without a type is
+  `rw` (ld69's `CfgSegment.writable` now defaults to true; nothing else
+  read it). `oname` and `ooffs` give the file the load area is written
+  to and where the segment's bytes start there; none for a bss segment
+  or an area without a file, as in ld65.
+- **`ooffs` in S-records and Intel HEX (decided by the user,
+  2026-11-22)**: the offset in the image the records hold, counted as
+  `__NAME_FILEOFFS__` counts it (the bytes of the areas before it in
+  the file). ld65 has no such formats; cc65's reader wants `oname` and
+  `ooffs` together or neither. Not chosen: neither for those files.
+- **Spans**: each module's lines' and scopes' spans, each once (as
+  ca65 merges equal spans), numbered in order of segment, start and
+  size; `start` is the offset in the segment, as ld65's. No `type=` on
+  spans, and `info` has `type=0`: no 6809 tool reads cc65's types.
+- **Scopes**: ld65's kinds (`scope` for `.scope` and `.proc`, `struct`,
+  `enum`, none for the module's). An anonymous `.scope` or `.proc` is
+  named as ca65 names it, `$anon-SCOPE-0001` or `$anon-PROC-0002`, one
+  count for both in each module (ca65 counts in the source's order, as
+  the object has them).
+- **Symbols**: `scope=`, or for a cheap local `parent=`; `def=` and
+  `ref=`; an import is `type=imp`, with `exp=`, the symbol that is the
+  export, if the exporting module has debug information (as ld65). Any
+  other symbol has `val=`, its value as 32 bits (`0xFFFFFFFE` for -2, as
+  ld65 writes it), `seg=` if the value is one segment's address plus or
+  minus constants (ld65's `GetSegExprVal`: through imports to the
+  exports' values; an address in a memory area that the configuration
+  defines, such as `__DATA_LOAD__`, has none), and `type=lab` or `equ`.
+  A symbol written without a value (it names an import nothing else
+  uses: task 4's "Symbols" above) has no `val`.
+- Tests: `tests/link/dbgfile/` (`ld69_dbgfile`), whose README says how
+  its expected file was checked against ld65's for the same link and
+  lists the differences; cc65's `dbgsh` loads it. Milestone 9's
+  acceptance, `ld69_link_mk2_dbgfile`: the Mk2 ROM assembled with `-g`
+  links to `mk2.bin` still, and `dbgfile_check` (`tests/support/`)
+  checks that each export has `mk2.map`'s value and each label's lines
+  made bytes at its address (a label on a line of its own: the next
+  line with bytes, in the same file). The unit tests check the main
+  file's place in the file table (`test_objfile`, `test_objout`).
 
 ## Architecture
 
@@ -3356,7 +3432,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-22 (milestone 9, task 4 merged: #65; task 5 next). Update this section whenever a PR merges.*
+*Updated 2026-11-22 (milestone 9, task 4 merged: #65; task 5 in review). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3634,7 +3710,7 @@ and debug information (milestone 9)", which has each task's scope):
 | 2 | Load and run addresses: `run`, `align_load`, `offset`, segment `fillval`. | merged (#63) |
 | 3 | An entry point (`-e`/`--entry`) in `S9` and Intel HEX type 05; `--label-format vice`. | merged (#64) |
 | 4 | Debug information in objects: `ca69 -g`'s file sizes, lines and spans, scopes and symbols; `docs/OBJECT.md`; `od69`. | merged (#65) |
-| 5 | `--dbgfile`: cc65's debug file. Milestone 9 done. | not started |
+| 5 | `--dbgfile`: cc65's debug file. Milestone 9 done. | in review |
 
 Estimates are about 400, 250, 120, 500 and 400 lines of non-test
 source. Task 1 came to about 850 ("Expressions and symbols in the
@@ -3642,9 +3718,10 @@ configuration as built (milestone 9, task 1)"), task 2 to about 280
 ("Load and run addresses as built (milestone 9, task 2)"), task 3 to about
 140 ("Entry point and VICE labels as built (milestone 9, task 3)"), task 4
 to about 1,300 ("Debug information in objects as built (milestone 9,
-task 4)").
+task 4)"), task 5 to about 650 ("The debug file as built (milestone 9,
+task 5)").
 
-**Next: milestone 9, task 5** (`--dbgfile`).
+**Next: review of task 5's PR**, which completes milestone 9.
 
 ## Open questions
 

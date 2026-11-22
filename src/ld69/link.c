@@ -38,6 +38,7 @@ void link_free(Linker *l)
 {
     for (size_t i = 0; i < l->nobjs; i++) {
         free(l->objs[i].name);
+        free(l->objs[i].module);
         obj_free(&l->objs[i].obj);
         free(l->objs[i].seg_addr);
         free(l->objs[i].seg_fill);
@@ -62,6 +63,9 @@ void link_free(Linker *l)
     free(l->sym_of);
     free(l->name_use);
     free(l->forced);
+    for (size_t i = 0; i < l->nlibs; i++)
+        free(l->libs[i]);
+    free(l->libs);
     memset(l, 0, sizeof *l);
 }
 
@@ -115,13 +119,27 @@ void link_set_entry_address(Linker *l, uint32_t addr)
     l->entry = addr;
 }
 
-void link_add_object(Linker *l, ObjFile *obj, const char *name)
+/* The name of a file without its directories, as ld65 names a module. */
+static const char *base_name(const char *path)
+{
+    const char *base = path;
+    for (const char *p = path; *p; p++) {
+        if (*p == '/' || *p == '\\')
+            base = p + 1;
+    }
+    return base;
+}
+
+/* Add an object named `name`, the module `module`, from library `lib` (1 + its index, or 0). */
+static void add_object(Linker *l, ObjFile *obj, const char *name, const char *module, size_t lib)
 {
     note_names(l, obj);
     l->objs = xgrow(l->objs, &l->objs_cap, l->nobjs + 1, sizeof *l->objs);
     LinkObject *o = &l->objs[l->nobjs++];
     memset(o, 0, sizeof *o);
     o->name = xstrdup(name);
+    o->module = xstrdup(module);
+    o->lib = lib;
     o->obj = *obj;
     obj_init(obj);
     size_t n = o->obj.nsegs ? o->obj.nsegs : 1;
@@ -130,6 +148,11 @@ void link_add_object(Linker *l, ObjFile *obj, const char *name)
     o->seg_area = xcalloc(n, sizeof *o->seg_area);
     o->seg_load = xcalloc(n, sizeof *o->seg_load);
     o->import_sym = xcalloc(o->obj.nimports ? o->obj.nimports : 1, sizeof *o->import_sym);
+}
+
+void link_add_object(Linker *l, ObjFile *obj, const char *name)
+{
+    add_object(l, obj, name, base_name(name), 0);
 }
 
 bool link_add_library(Linker *l, const LibFile *lib, const char *name)
@@ -159,11 +182,18 @@ bool link_add_library(Linker *l, const LibFile *lib, const char *name)
             added = true;
         }
     }
+    size_t used = 0;
+    for (size_t i = 0; i < n; i++)
+        used += names[i] != NULL;
+    if (ok && used) { /* the libraries listed are those members are linked from, as in ld65 */
+        l->libs = xgrow(l->libs, &l->libs_cap, l->nlibs + 1, sizeof *l->libs);
+        l->libs[l->nlibs++] = xstrdup(name);
+    }
     for (size_t i = 0; i < n; i++) {
         if (!names[i])
             continue;
         if (ok)
-            link_add_object(l, &objs[i], names[i]);
+            add_object(l, &objs[i], names[i], lib->members[i].name, l->nlibs);
         obj_free(&objs[i]);
         free(names[i]);
     }
@@ -474,6 +504,19 @@ static bool same_file(const Linker *l, size_t a, size_t b)
     return x->file == y->file && (x->file != CFG_FILE_NAMED || x->file_name == y->file_name);
 }
 
+uint32_t link_area_offset(const Linker *l, size_t m)
+{
+    /* After the areas before it in the same file (none without a file). */
+    uint32_t offset = 0;
+    if (l->cfg->mems[m].file != CFG_FILE_NONE) {
+        for (size_t k = 0; k < m; k++) {
+            if (same_file(l, k, m))
+                offset += l->areas[k].len;
+        }
+    }
+    return offset;
+}
+
 /*
  * The value of a symbol the linker makes for a memory area or segment;
  * EVAL_UNKNOWN until the segments are placed.
@@ -491,15 +534,7 @@ static EvalStatus placed_value(const Linker *l, const LinkSymbol *sym, int32_t *
     case LGEN_MEM_START: v = mem->start; break;
     case LGEN_MEM_SIZE: v = mem->size; break;
     case LGEN_MEM_LAST: v = l->area_end[sym->exp]; break;
-    case LGEN_MEM_FILEOFFS:
-        /* After the areas before it in the same file (none without a file). */
-        if (mem->file != CFG_FILE_NONE) {
-            for (size_t m = 0; m < sym->exp; m++) {
-                if (same_file(l, m, sym->exp))
-                    v += l->areas[m].len;
-            }
-        }
-        break;
+    case LGEN_MEM_FILEOFFS: v = link_area_offset(l, sym->exp); break;
     case LGEN_SYMBOL: break;
     }
     *value = (int32_t)v;
@@ -1026,7 +1061,7 @@ bool link_run(Linker *l)
 /* Output                                                              */
 
 /* The file memory area `m` is written to, or NULL for none. */
-static const char *area_file(const Linker *l, size_t m, const char *output)
+const char *link_area_file(const Linker *l, size_t m, const char *output)
 {
     const CfgMemory *mem = &l->cfg->mems[m];
     switch (mem->file) {
@@ -1100,13 +1135,13 @@ bool link_write(const Linker *l, const char *output)
     bool *written = xcalloc(cfg->nmems ? cfg->nmems : 1, sizeof *written);
     bool ok = true;
     for (size_t m = 0; m < cfg->nmems; m++) {
-        const char *path = area_file(l, m, output);
+        const char *path = link_area_file(l, m, output);
         if (written[m] || !path)
             continue;
         CfgFormat format = config_format(cfg, m);
         StrBuf data = STRBUF_INIT;
         for (size_t k = m; k < cfg->nmems; k++) {
-            const char *other = area_file(l, k, output);
+            const char *other = link_area_file(l, k, output);
             if (other && strcmp(other, path) == 0) {
                 if (format == CFG_FORMAT_BIN)
                     sb_appendn(&data, (const char *)l->areas[k].data, l->areas[k].len);

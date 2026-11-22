@@ -529,6 +529,8 @@ bool objout_build(Asm *a, ObjFile *obj)
     b.seg_used = xcalloc(a->nsegs, sizeof *b.seg_used);
     b.seg_of = xcalloc(a->nsegs, sizeof *b.seg_of);
     b.import_of = xcalloc(a->syms.count + 1, sizeof *b.import_of);
+    if (a->main_file) /* the file table starts with it */
+        obj_add_file(obj, a->main_file);
 
     for (size_t i = 0; i < a->nsegs; i++) {
         const AsmSegment *sg = &a->segs[i];

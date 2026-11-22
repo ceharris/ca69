@@ -102,7 +102,7 @@ static void test_defaults(void)
     CHECK_INT_EQ(m->fillval, 0);
     CHECK(!m->writable);
     const CfgSegment *s = &cfg.segs[0];
-    CHECK(!s->writable);
+    CHECK(s->writable); /* as in ld65: read-only only with type = ro */
     CHECK_INT_EQ(s->align, 1);
     CHECK_INT_EQ(s->align_load, 1);
     CHECK_INT_EQ(s->run, s->load);

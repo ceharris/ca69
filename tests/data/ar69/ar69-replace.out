@@ -1,6 +1,6 @@
 member puts.o: 324 bytes, exports puts newline
 member putc.o: 201 bytes, exports putc
-member none.o: 155 bytes, no exports
+member none.o: 169 bytes, no exports
 
 replace.lib(puts.o):
 segment CODE: absolute, align 1, 14 bytes

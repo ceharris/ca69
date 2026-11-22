@@ -482,6 +482,23 @@ static void test_debug_symbols(void)
     free(got);
 }
 
+/* The file assembled is the object's first file, though no position names it. */
+static void test_main_file(void)
+{
+    AsmOptions opt;
+    asm_default_options(&opt);
+    Asm a;
+    asm_init(&a, &opt);
+    ObjFile obj;
+    obj_init(&obj);
+    const char *text = "        .byte 1\n";
+    CHECK(asm_assemble(&a, "main.s", text, strlen(text)) && objout_build(&a, &obj));
+    CHECK_INT_EQ(obj.nfiles, 1);
+    CHECK_STR_EQ(srcfile_name(obj.files[0]), "main.s");
+    obj_free(&obj);
+    asm_free(&a);
+}
+
 int main(void)
 {
     diag_set_program("test_objout");
@@ -496,6 +513,7 @@ int main(void)
     RUN_TEST(test_debug_info);
     RUN_TEST(test_debug_lines);
     RUN_TEST(test_debug_symbols);
+    RUN_TEST(test_main_file);
     free(first_error);
     return test_finish();
 }
