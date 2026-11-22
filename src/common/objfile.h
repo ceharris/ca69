@@ -204,6 +204,13 @@ typedef struct ObjAssert {
 
 typedef struct ObjFile {
     StrPool pool;      /* names */
+    uint32_t *files;   /* source files (srcfile ids), each once: the file
+                          assembled first (ca69 always adds it), then any
+                          others. The encoder writes these first in the
+                          file table, then each other file a position
+                          names; the decoder gives the whole table. */
+    size_t nfiles;
+    size_t files_cap;
     ObjSegment *segs;
     size_t nsegs;
     size_t segs_cap;
@@ -232,6 +239,9 @@ typedef struct ObjFile {
 
 void obj_init(ObjFile *obj);
 void obj_free(ObjFile *obj);
+
+/* Add a source file (a srcfile id) to `files`, unless it is there already. */
+void obj_add_file(ObjFile *obj, uint32_t file);
 
 /*
  * Add a segment of `size` bytes; returns its index. With `data`, they are

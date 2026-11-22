@@ -1800,7 +1800,8 @@ bool asm_assemble_mapped(Asm *a, const char *name, const char *text, size_t len,
     a->input.on_line = line_read;
     a->input.line_ctx = a;
     input_push(&a->input, name, text, len);
-    dbg_file(&a->dbg, srcfile_add(name), len);
+    a->main_file = srcfile_add(name);
+    dbg_file(&a->dbg, a->main_file, len);
     if (map)
         input_set_line_map(&a->input, map, nmap);
     tokreader_init(&a->in, define_token_source, a);

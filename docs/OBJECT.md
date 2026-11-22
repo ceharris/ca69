@@ -79,7 +79,10 @@ terminator. Strings may not contain NUL bytes. Strings are numbered from
 ### Files (id 2)
 
 A count, then for each source file a string: its name, as given to
-`ca69`. Positions refer to these files, numbered from 1.
+`ca69`. Positions refer to these files, numbered from 1. The first is
+the source file assembled, which `ca69` always writes, even if no
+position names it (the linker's debug file names each module's main
+file).
 
 ### Segments (id 3)
 

@@ -424,6 +424,7 @@ typedef struct Asm {
     AsmStop stop;       /* `.end` or `.fatal` has stopped reading */
 
     InputStack input; /* while assembling: the files being read */
+    uint32_t main_file; /* the file assembled (a srcfile id), once asm_assemble has started */
     Listing list;
     DbgInfo dbg;      /* for the debug information (always recorded) */
     AsmMacro *macros;
