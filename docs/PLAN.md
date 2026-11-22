@@ -3423,7 +3423,7 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 6 | Text and tokens: `.repeat`, `.define`, token and string functions, `.match`, `.charmap`, ca65's text features, and the small directives (`.fatal`, `.end`, `.time`, ...) | Likewise (**done**) |
 | 7 | Translating legacy sources: `tr69` and `ca69 --dialect`, the `as9` dialect first; the linker configuration the translation implies (`--ld-config`) | `ExBasROM.asm` translates to as9's bytes, and `msbasic.s` to `msbasic.bin`, which the Mk2 runs (**done**) |
 | 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects (**done**) |
-| 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it |
+| 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it (**done**) |
 
 Decisions for milestones 5, 6, 8 and 9 are under "Milestones 5, 6, 8
 and 9"; for milestone 7, under "Translating legacy sources (milestone
@@ -3432,7 +3432,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-22 (milestone 9, task 4 merged: #65; task 5 in review). Update this section whenever a PR merges.*
+*Updated 2026-11-22 (milestone 9, task 5 merged: #66; milestone 9 done). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3700,7 +3700,7 @@ about 350 ("Libraries in ld69 as built (milestone 8, task 2)"), task
 3 to about 45 and the tool's 90 ("`.forceimport` and acceptance as
 built (milestone 8, task 3)").
 
-**Milestone 9 — in progress.** Linker features and debug
+**Milestone 9 — done.** Linker features and debug
 information. Planned in #61 as these tasks (decisions under "Linker features
 and debug information (milestone 9)", which has each task's scope):
 
@@ -3710,7 +3710,7 @@ and debug information (milestone 9)", which has each task's scope):
 | 2 | Load and run addresses: `run`, `align_load`, `offset`, segment `fillval`. | merged (#63) |
 | 3 | An entry point (`-e`/`--entry`) in `S9` and Intel HEX type 05; `--label-format vice`. | merged (#64) |
 | 4 | Debug information in objects: `ca69 -g`'s file sizes, lines and spans, scopes and symbols; `docs/OBJECT.md`; `od69`. | merged (#65) |
-| 5 | `--dbgfile`: cc65's debug file. Milestone 9 done. | in review |
+| 5 | `--dbgfile`: cc65's debug file. Milestone 9 done. | merged (#66) |
 
 Estimates are about 400, 250, 120, 500 and 400 lines of non-test
 source. Task 1 came to about 850 ("Expressions and symbols in the
@@ -3721,7 +3721,8 @@ to about 1,300 ("Debug information in objects as built (milestone 9,
 task 4)"), task 5 to about 650 ("The debug file as built (milestone 9,
 task 5)").
 
-**Next: review of task 5's PR**, which completes milestone 9.
+**Next:** no milestone is planned after 9; the next one is the user's
+to choose.
 
 ## Open questions
 
