@@ -174,7 +174,7 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   library so unit tests can link it: `config` (the ld65-style linker
   configuration), `link` (placement, symbols, fixups, and output as raw
   binary, S-records or Intel HEX), `map` (the map file, `-m`, and the
-  label file, `-Ln`).
+  label file, `-Ln`), `dbgfile` (cc65's debug file, `--dbgfile`).
 - `src/od69/` — the object file dumper (`od69 file.o...`; a library
   is dumped as its index, then each member).
 - `src/ar69/` — the librarian (`ar69 r|d|t|x lib file...`, as ar65),
@@ -189,7 +189,8 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   prints each line of a translation after the source line it came
   from. `docs/TR69.md` is its user's guide.
 - `tests/support/` — unit-test macros (`test.h`), the golden-file reader,
-  and `srec_compare` (compares two S-record files as memory).
+  `srec_compare` (compares two S-record files as memory) and
+  `dbgfile_check` (checks a debug file's lines against a map).
 - `tests/unit/` — one executable per `test_*.c`, registered in
   `tests/CMakeLists.txt` with `ca69_unit_test(name [LIBS ...] [ARGS ...])`.
 - `tests/data/` — input files and expected output for command-line tests.
@@ -213,8 +214,11 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   `tests/link/mk2/` is the SB 6809 Mk2 ROM, ported from lwasm; its
   README says how its expected image was built, and how
   `ld69_link_mk2_lib` (milestone 8's acceptance) links it from a
-  library. `tests/link/lib/` has
-  the tests of linking libraries (its README). cmake also takes `-L`
+  library, and `ld69_link_mk2_dbgfile` (milestone 9's acceptance)
+  checks its debug file. `tests/link/lib/` has
+  the tests of linking libraries (its README), and
+  `tests/link/dbgfile/` the debug file's (its README says how it was
+  checked against ld65's). cmake also takes `-L`
   as its own option, so a test of ld69's `-L` runs ld69 directly.
 - `tests/golden/` — golden instruction-encoding files; format in its README.
   `test_encoding` compares ca69 with the files listed in
