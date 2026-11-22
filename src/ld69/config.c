@@ -711,6 +711,7 @@ static size_t add_item(Parser *p, ItemKind kind, StrId name, SrcPos pos)
     memset(s, 0, sizeof *s);
     s->name = name;
     s->pos = pos;
+    s->writable = true; /* without a type, as in ld65 */
     s->align = 1;
     s->align_load = 1;
     p->areas[cfg->nsegs] = (struct SegAreas){ 0, 0, SRCPOS_NONE, SRCPOS_NONE, false };

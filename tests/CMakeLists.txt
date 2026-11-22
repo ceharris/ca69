@@ -664,6 +664,29 @@ set_tests_properties(ld69_label_format_unknown PROPERTIES
 add_test(NAME ld69_label_file_needs_value COMMAND ld69 --config x.cfg x.o -Ln)
 set_tests_properties(ld69_label_file_needs_value PROPERTIES
     PASS_REGULAR_EXPRESSION "-Ln needs a file name")
+# The debug file (--dbgfile; tests/link/dbgfile/README.md, which says how
+# it was checked against ld65's): a module with -g, one without it, a
+# library member with it; a segment that runs elsewhere, a bss segment,
+# and two memory areas in one S-record file.
+set(DBGFILE_TEST_DIR ${LINK_TEST_DIR}/dbgfile)
+foreach(f main.s inc.s ext.s putc.s blob.bin dbgfile.cfg)
+    configure_file(link/dbgfile/${f} ${DBGFILE_TEST_DIR}/${f} COPYONLY)
+endforeach()
+add_test(NAME ld69_dbgfile
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/link/dbgfile/dbgfile.dbg
+            ${CMAKE_COMMAND} -E rm -f main.o ext.o putc.o dbgfile.lib dbgfile.dbg
+            THEN $<TARGET_FILE:ca69> -g main.s
+            THEN $<TARGET_FILE:ca69> -g ext.s
+            THEN $<TARGET_FILE:ca69> putc.s
+            THEN $<TARGET_FILE:ar69> r dbgfile.lib ext.o
+            THEN $<TARGET_FILE:ld69> --config dbgfile.cfg -o dbgfile.srec --dbgfile dbgfile.dbg
+                 main.o putc.o dbgfile.lib
+            THEN ${CMAKE_COMMAND} -E cat dbgfile.dbg
+    WORKING_DIRECTORY ${DBGFILE_TEST_DIR})
+add_test(NAME ld69_dbgfile_needs_value COMMAND ld69 --config x.cfg x.o --dbgfile)
+set_tests_properties(ld69_dbgfile_needs_value PROPERTIES
+    PASS_REGULAR_EXPRESSION "--dbgfile needs a file name")
 # Every export is computed, so one that nothing uses fails the link if its
 # value has an error, with a map file or without one.
 ld69_link_test(ld69_unused_export_setup
@@ -856,6 +879,31 @@ add_test(NAME ld69_link_mk2_lib
             THEN ${CMAKE_COMMAND} -E cat mk2-lib.map
     WORKING_DIRECTORY ${MK2_TEST_DIR})
 set_tests_properties(ld69_link_mk2_lib PROPERTIES FIXTURES_REQUIRED mk2)
+# Milestone 9's acceptance: the modules assembled with -g, the debug file
+# names their lines at the addresses mk2.map gives (dbgfile_check: each
+# export has the map's value, and each label's line made bytes there),
+# and the image is mk2.bin still. cc65's own reader (src/dbginfo in cc65)
+# reads it too; checked by hand.
+add_executable(dbgfile_check support/dbgfile_check.c)
+target_link_libraries(dbgfile_check PRIVATE ca69_warnings)
+target_include_directories(dbgfile_check PRIVATE ${PROJECT_SOURCE_DIR}/src)
+add_test(NAME ld69_link_mk2_dbgfile
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+            ${CMAKE_COMMAND} -E rm -f monitor-g.o acia-g.o stdio-g.o registers-g.o vectors-g.o
+                 mk2-g.bin mk2-g.map mk2.dbg
+            THEN $<TARGET_FILE:ca69> -g -o monitor-g.o monitor.s
+            THEN $<TARGET_FILE:ca69> -g -o acia-g.o acia.s
+            THEN $<TARGET_FILE:ca69> -g -o stdio-g.o stdio.s
+            THEN $<TARGET_FILE:ca69> -g -o registers-g.o registers.s
+            THEN $<TARGET_FILE:ca69> -g -o vectors-g.o vectors.s
+            THEN $<TARGET_FILE:ld69> --config mk2.cfg -o mk2-g.bin -m mk2-g.map --dbgfile mk2.dbg
+                 monitor-g.o acia-g.o stdio-g.o vectors-g.o registers-g.o
+            THEN ${CMAKE_COMMAND} -E compare_files mk2-g.bin
+                 ${CMAKE_CURRENT_SOURCE_DIR}/link/mk2/mk2.bin
+            THEN $<TARGET_FILE:dbgfile_check> mk2.dbg
+                 ${CMAKE_CURRENT_SOURCE_DIR}/link/mk2/mk2.map
+    WORKING_DIRECTORY ${MK2_TEST_DIR})
 # A program for the Mk2's RAM, as Intel HEX (tools/mk2emu runs it in an
 # emulator of the Mk2, with the ROM as ld69_link_mk2_ihex writes it).
 add_test(NAME ld69_link_mk2_hello

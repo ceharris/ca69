@@ -30,6 +30,9 @@ static void usage(FILE *out)
           "                     labels of objects assembled with ca69 -g\n"
           "  --label-format FMT Write the label file as FMT: generic (NAME=0xVALUE\n"
           "                     lines, the default) or vice (al 00VALUE .NAME)\n"
+          "  --dbgfile FILE     Write a debug file to FILE (cc65's format): the\n"
+          "                     files, modules and segments, and the lines, scopes\n"
+          "                     and symbols of objects assembled with ca69 -g\n"
           "  -e, --entry SYM    Give the entry point, a symbol or an address, in\n"
           "                     S-records' S9 record and an Intel HEX type 05 record\n"
           "  --lib FILE         Link the library FILE (looked for as a library)\n"
@@ -124,6 +127,7 @@ typedef struct Options {
     bool verbose_map;
     const char *labels;
     LabelFormat label_format;
+    const char *dbgfile;
     const char *entry;     /* -e's symbol, or NULL */
     bool has_entry;        /* -e */
     uint32_t entry_addr;   /* -e's address, if not a symbol */
@@ -257,6 +261,8 @@ static void link_files(const Options *o)
                 link_write_map(&l, o->map, o->verbose_map);
             if (o->labels)
                 link_write_labels(&l, o->labels, o->label_format);
+            if (o->dbgfile)
+                link_write_dbgfile(&l, o->dbgfile, o->output);
         }
         link_free(&l);
     }
@@ -305,6 +311,9 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "-Ln") == 0) {
             if ((v = option_arg(argc, argv, &i, "a file name")))
                 o.labels = v;
+        } else if (strcmp(arg, "--dbgfile") == 0) {
+            if ((v = option_arg(argc, argv, &i, "a file name")))
+                o.dbgfile = v;
         } else if (strcmp(arg, "--label-format") == 0) {
             if (!(v = option_arg(argc, argv, &i, "a format"))) {
                 /* reported */
