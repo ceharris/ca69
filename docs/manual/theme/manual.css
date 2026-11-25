@@ -1,0 +1,18 @@
+/* The manual's additions to mdBook's stylesheets, on screen. */
+
+/* Tables of options and directives: the first column names them. */
+table td:first-child,
+table td:first-child code {
+    white-space: nowrap;
+}
+
+/* In the text's column, as mdBook's general.css places main. */
+.manual-footer {
+    max-width: var(--content-max-width);
+    margin-inline: auto;
+    margin-block-start: 4em;
+    padding-block-start: 1em;
+    border-block-start: 1px solid var(--table-border-color);
+    font-size: 0.85em;
+    opacity: 0.7;
+}

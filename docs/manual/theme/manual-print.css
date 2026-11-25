@@ -1,0 +1,97 @@
+/*
+ * The manual on paper, and in the PDF that tools/manual-pdf.py makes
+ * from print.html. mdBook's own print stylesheet already leaves out the
+ * sidebar, the menu bar and the buttons to turn the page; this adds the
+ * rest, and the title page and part pages that manual-pdf.py puts in.
+ */
+
+@media print {
+    @page {
+        margin: 18mm 16mm 20mm;
+
+        @bottom-center {
+            content: counter(page);
+            font-family: "Open Sans", sans-serif;
+            font-size: 9pt;
+            color: #555;
+        }
+    }
+
+    /* No page number on the title page. */
+    @page :first {
+        @bottom-center {
+            content: none;
+        }
+    }
+
+    table td:first-child code {
+        white-space: nowrap;
+    }
+
+    html {
+        font-size: 56%;
+    }
+
+    /* The copy button on code blocks, and the footer that manual.js
+       adds to each page on screen. */
+    pre > .buttons,
+    .manual-footer {
+        display: none !important;
+    }
+
+    pre {
+        border: 1px solid #d8d8d8;
+        border-radius: 3px;
+    }
+
+    pre > code.hljs {
+        background: #f6f7f6;
+    }
+
+    table {
+        break-inside: auto;
+    }
+
+    tr,
+    img {
+        break-inside: avoid;
+    }
+
+    thead {
+        display: table-header-group;
+    }
+
+    /* Keep a heading with what follows it. */
+    h1, h2, h3, h4, h5, h6 {
+        break-after: avoid;
+    }
+
+    /* The title page. */
+    .manual-title-page {
+        padding-block-start: 30vh;
+        text-align: center;
+    }
+
+    .manual-title-page .manual-title {
+        font-size: 3.6rem;
+        font-weight: 600;
+        margin: 0;
+    }
+
+    .manual-title-page .manual-version {
+        font-size: 2rem;
+        margin-block-start: 1em;
+    }
+
+    .manual-title-page .manual-subtitle {
+        font-size: 1.8rem;
+        margin-block-start: 2em;
+    }
+
+    /* A part's title, on a page of its own. */
+    h1.manual-part {
+        padding-block-start: 30vh;
+        text-align: center;
+        font-size: 3.2rem;
+    }
+}
