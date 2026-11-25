@@ -109,7 +109,7 @@ included file can change it for its own strings.
 | Directive | |
 |---|---|
 | `.case -` | Make names case-insensitive from here, as `-i` does; `.case +` makes them case-sensitive again. |
-| `.localchar '?'` | Start cheap locals with `?` instead of `@` (or `@` again). |
+| `.localchar '?'` | Start cheap locals with `?` instead of `@`; `.localchar '@'` goes back. These are the only two characters it takes. |
 | `.linecont +` | Let a `\` at the end of a line join the next line to it; `.linecont -` stops it. |
 | `.feature name [+ \| -]` | Turn on or off one of the features in [Running ca69](ca69-usage.md#how-the-source-is-read). |
 

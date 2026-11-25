@@ -45,8 +45,9 @@ nor be exported or imported. Any definition of an ordinary name starts
 a new set of cheap locals, a constant included, so a `=` between a
 cheap local and a use of it hides it. `.proc` starts a new set too (see
 below), and so does the end of any scope; a macro's expansion doesn't.
-`.localchar '?'` makes `?` the character that starts cheap locals,
-instead of `@`.
+A cheap local can start with `?` instead: `.localchar '?'` makes `?`
+the character that starts them from there on, and `.localchar '@'`
+makes it `@` again. These are the only two characters it can be.
 
 ### Unnamed labels
 

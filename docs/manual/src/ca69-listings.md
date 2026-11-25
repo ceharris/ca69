@@ -56,7 +56,7 @@ include depth marks each level of expansion:
 |---|---|
 | `.list off` / `.list on` | Stop and start listing lines. They nest: listing resumes after as many `on`s as there were `off`s. The `.list` lines themselves are listed. |
 | `.listbytes n` | Show at most `n` bytes for a line, from 4 to 255, or `unlimited`; the same as `--list-bytes` from that point on. |
-| `.pagelength n` | Split the listing into pages of `n` lines, from 32 to 127, or `unlimited`, as `--pagelength` does. Each page starts with a form feed and the header. |
+| `.pagelength n` | (Or `.pagelen`.) Split the listing into pages of `n` lines, from 32 to 127, or `unlimited`, as `--pagelength` does. Each page starts with a form feed and the header. |
 
 The listing is written only when the source assembles without errors,
 as the object file is. `--dump-code` (see

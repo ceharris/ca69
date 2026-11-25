@@ -16,7 +16,8 @@ assembles a piece of source a number of times.
         .endmacro
 ```
 
-The body is the lines up to `.endmacro` (or `.endmac`). Nothing in it
+`.mac` is short for `.macro`, and `.endmac` for `.endmacro`. The
+body is the lines up to `.endmacro`. Nothing in it
 is assembled where it is defined: ca69 keeps its tokens, and assembles
 them at each call. The parameters are names, separated by commas; a
 macro may have none.
