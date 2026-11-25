@@ -25,7 +25,7 @@
 - [Text and tokens](ca69-text.md)
 - [Listings and debug information](ca69-listings.md)
 - [Legacy dialects](ca69-dialects.md)
-- [Directives]()
+- [Directives](ca69-directives.md)
 - [Differences from ca65](ca69-differences.md)
 
 # ld69, the linker

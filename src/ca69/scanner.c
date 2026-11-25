@@ -45,7 +45,9 @@ static const ScanOptions default_options = { .local_char = '@' };
 
 /*
  * The keywords: ca65 2.19's (its scanner's DotKeywords), then ca69's own,
- * all sorted.
+ * all sorted. Each has an entry in the manual's directive reference
+ * (docs/manual/src/ca69-directives.md), which the test manual_ca69_keywords
+ * checks.
  */
 static const char *const keywords[] = {
     ".a16", ".a8", ".addr", ".addrsize", ".align", ".and", ".asciiz", ".asize", ".assert",

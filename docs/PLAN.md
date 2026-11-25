@@ -3694,6 +3694,41 @@ tests); and the getting-started project builds as its chapter says.
   chapter on dialects that the estimate didn't count, and about 170 of
   examples and 45 of tests.
 
+### The directive reference as built (milestone 10, task 5)
+
+- **`ca69-directives.md`**, "Directives": all 175 keywords of the
+  scanner, in four sections, each alphabetical: the directives
+  (statements), the functions (in expressions), the operators written
+  as words (a table), and ca65's words that ca69 doesn't support (a
+  table, with what each does in ca65 and what to use in ca69). Each
+  directive and function is a heading of its own, with its other names
+  (the heading "`.byte`, `.byt`") and its closing directive (`.enum`,
+  `.endenum`), so each has an anchor to link to; the form comes first,
+  then what it does, and a link to the chapter that says more. Entries
+  are short, since the chapters before have the detail.
+- ca65's manual has the same split (pseudo-variables, pseudo-functions,
+  control commands); ca69's puts `.paramcount`, `.time` and `.version`
+  with the functions.
+- **The keywords test** (`tests/manual_keywords.cmake`,
+  `manual_ca69_keywords`): the keywords are read from `keywords[]` in
+  `scanner.c`, and the entries from the chapter: each keyword in code
+  in a heading, or in the first cell of a table's row. Each keyword
+  must have an entry, and each entry must be a keyword, so an entry
+  for a keyword taken out fails too. Checked to fail both ways.
+  `scanner.c`'s comment on the list says so. A script run with `cmake
+  -P` gets CMake's old policies unless it calls
+  `cmake_minimum_required`, so its `IN_LIST` failed with CI's CMake
+  3.28, while CMake 4 on the Mac, which has dropped those old
+  behaviors, passed it: the script sets the policies itself now.
+- **Tables' first column** (`theme/manual.css`): each code span in it
+  stays on one line, but the cell may wrap between them. Keeping the
+  whole cell on one line, as task 1 did, pushed the unsupported
+  keywords' table off the page in the PDF.
+- The introduction links to the chapter.
+- Size: about 670 lines of Markdown (estimate 1,200, which assumed
+  ca65's longer entries; the chapters before had already said most of
+  it), and about 55 of tests.
+
 ### The a09 dialect (milestone 11)
 
 Outlined 2026-11-25, from question 5 of milestone 10 (review of #67);
@@ -4203,7 +4238,7 @@ were settled in review of #67.
 | 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | merged (#69) |
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | merged (#70) |
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | merged (#71) |
-| 5 | ca69, part 3: the directive reference; the keywords test. | next |
+| 5 | ca69, part 3: the directive reference; the keywords test. | in review (#72) |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | |
 | 7 | ar69, od69 and tr69; the appendices; the man pages. | |
 | 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | |

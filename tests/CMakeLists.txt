@@ -70,13 +70,18 @@ add_test(NAME install
         -DVERSION=${PROJECT_VERSION}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/install_check.cmake)
 # The manual (docs/manual): each option in a tool's --help is in its
-# chapter on options (manual_options.cmake), and its examples
+# chapter on options (manual_options.cmake), each of ca69's keywords is
+# in its directive reference (manual_keywords.cmake), and its examples
 # (docs/manual/examples) assemble and give the output it shows.
 set(MANUAL_DIR ${PROJECT_SOURCE_DIR}/docs/manual)
 add_test(NAME manual_ca69_options
     COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:ca69>
             -DCHAPTER=${MANUAL_DIR}/src/ca69-usage.md
             -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
+add_test(NAME manual_ca69_keywords
+    COMMAND ${CMAKE_COMMAND} -DSCANNER=${PROJECT_SOURCE_DIR}/src/ca69/scanner.c
+            -DCHAPTER=${MANUAL_DIR}/src/ca69-directives.md
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_keywords.cmake)
 add_test(NAME manual_ca69_example_dump
     COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
             ${MANUAL_DIR}/examples/ca69/example.dump
