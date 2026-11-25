@@ -75,7 +75,8 @@ directly.
 
 - **Installing** says how to build the tools from their source and
   install them.
-- **Getting started** takes a small program for a 6809 board through
+- **Getting started** ([A small 6809 board](start-board.md)) takes a
+  small program for a 6809 board through
   every step: writing the source and the linker configuration,
   assembling, linking, reading the listing and the map, making a
   library, and looking inside an object file.

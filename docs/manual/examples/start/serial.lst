@@ -1,0 +1,53 @@
+Main file   : serial.s
+Current file: serial.s
+
+0000r 1                 ; serial.s: characters through the 6850 ACIA.
+0000r 1                         .include "board.inc"
+0000r 2                 ; board.inc: the board's addresses.
+0000r 2                 ACIA_STATUS = $A000     ; status (in), control (out)
+0000r 2                 ACIA_DATA   = $A001     ; a character, in or out
+0000r 2                 STACK_TOP   = $8000     ; the top of RAM
+0000r 2
+0000r 2                 CR          = $0D       ; carriage return
+0000r 2                 LF          = $0A       ; line feed
+0000r 1                         .export serial_init, serial_getc
+0000r 1                         .export serial_putc, serial_puts
+0000r 1
+0000r 1                 RDRF    = %00000001     ; status: one has come in
+0000r 1                 TDRE    = %00000010     ; status: one can be sent
+0000r 1
+0000r 1                         .code
+0000r 1
+0000r 1                 ; Reset the ACIA, then set it to 8N1:
+0000r 1                 ; 8 bits, no parity, 1 stop bit.
+0000r 1                 serial_init:
+0000r 1    86 03                lda     #%00000011      ; master reset
+0002r 1    B7 A0 00             sta     ACIA_STATUS
+0005r 1    86 15                lda     #%00010101      ; 8N1, clock / 16
+0007r 1    B7 A0 00             sta     ACIA_STATUS
+000Ar 1    39                   rts
+000Br 1
+000Br 1                 ; Wait for a character, and return it in A.
+000Br 1                 serial_getc:
+000Br 1    B6 A0 00             lda     ACIA_STATUS
+000Er 1    85 01                bita    #RDRF
+0010r 1    27 F9                beq     serial_getc
+0012r 1    B6 A0 01             lda     ACIA_DATA
+0015r 1    39                   rts
+0016r 1
+0016r 1                 ; Send the character in A, when the ACIA can take it.
+0016r 1                 serial_putc:
+0016r 1    34 04                pshs    b
+0018r 1    F6 A0 00     @wait:  ldb     ACIA_STATUS
+001Br 1    C5 02                bitb    #TDRE
+001Dr 1    27 F9                beq     @wait
+001Fr 1    B7 A0 01             sta     ACIA_DATA
+0022r 1    35 84                puls    b,pc            ; restore B, return
+0024r 1
+0024r 1                 ; Send the string X points at, up to its 0.
+0024r 1                 serial_puts:
+0024r 1    A6 80        @next:  lda     ,x+
+0026r 1    27 04                beq     @done
+0028r 1    8D EC                bsr     serial_putc
+002Ar 1    20 F8                bra     @next
+002Cr 1    39           @done:  rts
