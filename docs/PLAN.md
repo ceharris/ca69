@@ -3436,7 +3436,8 @@ stylesheets and scripts, but not its examples, which ctest builds: its
 `'!docs/manual/**'`, `'docs/manual/examples/**'`).
 
 **Getting started** (decided, by the user, in review of #67: both of
-the following, as two chapters of the part):
+the following, as two chapters of the part; the second comes in
+milestone 11, question 5):
 
 - **A small 6809 board**, the main chapter, with the detail and the
   explanation: a generic board (RAM at $0000, a 6850 ACIA, ROM at
@@ -3448,17 +3449,12 @@ the following, as two chapters of the part):
   isn't run, since there is no emulator of such a board to point
   everyone at. Its project is under `docs/manual/examples/`, built by
   ctest.
-- **Extended BASIC on the CoCo**, brief: the Tandy Color Computer's
-  BASIC translated with `tr69`, assembled and linked into ROM images
-  with ld69's raw binary output, and run under XRoar, which loads ROM
-  images (Color BASIC at $A000, Extended Color BASIC at $8000). It
-  shows `tr69` on a well-known machine anyone can run. Its source is
-  question 5: `reference/ExBasROM.asm` is not the CoCo's BASIC but a
-  port for a board with a serial console (a UART at $A000, BASIC at
-  $DB00), and the CoCo's BASIC is Microsoft's and Tandy's, so it can't
-  be in the repository; the chapter says where to get it, and it is
-  checked by hand (or by a developer tool, as `tools/tr69check.py`
-  checks milestone 7's sources), not by ctest.
+- **Extended BASIC on the CoCo**, brief, in milestone 11 (below): the
+  Tandy Color Computer's BASIC translated with `tr69`, assembled and
+  linked into ROM images with ld69's raw binary output, and run under
+  XRoar, which loads ROM images (Color BASIC at $A000, Extended Color
+  BASIC at $8000). It shows `tr69` on a well-known machine anyone can
+  run. Milestone 10 leaves a place for it in the part's outline.
 
 **Tasks** (estimates in lines of Markdown; each PR's text is the
 review, as code is in the other milestones):
@@ -3472,18 +3468,14 @@ review, as code is in the other milestones):
 | 5 | ca69, part 3: the directive reference; the keywords test. | 1,200 |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | 900 |
 | 7 | ar69, od69 and tr69; the appendices; the five man pages, made by the `manual` target and installed, and the options test extended to them. | 400, and 350 of man pages |
-| 8 | Getting started on a small 6809 board, with its project under `docs/manual/examples/` built by ctest. | 500 |
-| 9 | Extended BASIC on the CoCo: `tr69`, ld69's ROM images, XRoar; whatever the source needs of `tr69`'s `as9` dialect, if it is written for as9 (question 5). Milestone 10 done. | 200, and the dialect's needs |
+| 8 | Getting started on a small 6809 board, with its project under `docs/manual/examples/` built by ctest. Milestone 10 done. | 500 |
 
 Done when the manual builds as HTML and as a PDF with bookmarks, with
 no broken links, and the man pages build and install; every option
 and keyword is in the manual, and every option in its man page (the
-tests); the getting-started project builds as its chapter says; and
-the CoCo's BASIC, translated and linked as its chapter says, runs
-under XRoar.
+tests); and the getting-started project builds as its chapter says.
 
-**Questions** (a proposal for each; the first four settled in review
-of #67):
+**Questions** (a proposal for each; all settled in review of #67):
 
 1. **GitHub Pages while the repository is private** (decided: built
    locally, with no workflow until the repository is public; see
@@ -3511,15 +3503,69 @@ of #67):
    Proposed: `docs/OBJECT.md` and `docs/LIBRARY.md` in the manual, as
    above, for writers of tools that read the files. The alternative is
    to leave them out, as cc65's manual leaves out its object format.
-5. **The source of the CoCo's BASIC** (new, from the review). Not
-   `reference/ExBasROM.asm` (above). Which source the user has in mind
-   for Color BASIC and Extended Color BASIC, and for which assembler
-   it is written, settles how much task 9 needs: a source for as9, or
-   one `tr69`'s `as9` dialect reads, needs only the chapter; one for
-   another assembler needs a new dialect, which would be a milestone
-   of its own rather than part of this one. Proposed: the user names
-   the source; task 9 waits until it is known, and moves out of this
-   milestone if it needs a new dialect.
+5. **The source of the CoCo's BASIC** (new, from the review; decided:
+   `tomctomc/coco_roms`, for a09, so the CoCo's chapter moves to
+   milestone 11 with an `a09` dialect). Not `reference/ExBasROM.asm`,
+   which is a port for a board with a serial console (a UART at $A000,
+   BASIC at $DB00). Which source, and for which assembler it is
+   written, settled how much the chapter needs: a source `tr69`'s
+   `as9` dialect reads needs only the chapter; one for another
+   assembler needs a new dialect, a milestone of its own. Proposed:
+   the user names the source, and the chapter moves out of this
+   milestone if it needs a new dialect. The user named
+   `github.com/tomctomc/coco_roms`, which is written for a09; see
+   "The a09 dialect (milestone 11)".
+
+### The a09 dialect (milestone 11)
+
+Outlined 2026-11-25, from question 5 of milestone 10 (review of #67);
+to be planned in detail when milestone 10 is done. A second dialect
+for `tr69` and `ca69 --dialect`: a09, Hermann Seib's 6809 assembler,
+for the sources of the CoCo's ROMs, and the brief getting-started
+chapter that milestone 10 leaves a place for: Extended BASIC on the
+CoCo, translated, linked into ROM images and run under XRoar.
+
+**The sources** (`github.com/tomctomc/coco_roms`, looked at
+2026-11-25): `cocodefs.asm` (the CoCo's memory map and constants),
+`bas.asm` (Color BASIC 1.0 to 1.3 and 2.0), `extbas.asm` (Extended
+Color BASIC 1.0, 1.1 and 2.0), `disk.asm` (Disk BASIC 1.0 and 1.1),
+`supbas.asm` (Super Extended BASIC 2.0), from the "Unravelled" books.
+Its `Makefile` builds every version with a09 (`a09.c`, slightly
+modified, is in the repository) and compares each ROM with the
+original's SHA-1, which makes a byte-for-byte acceptance check, as
+`ExBasROM.asm` was for milestone 7. It has patches for asm6809, lwasm,
+mamou and vasm, none for as9. It has no license, and the code is
+Microsoft's and Tandy's, so none of it is copied into this
+repository: a developer tool checks a checkout beside it
+(`../coco_roms`), as `tools/tr69check.py` checks milestone 7's
+sources, and the chapter says where to get it.
+
+**What the `as9` dialect lacks for `bas.asm` and `extbas.asm`** (a
+first look; the plan checks a09's source):
+
+- Conditional assembly: 36 `if` ... `else` ... `endif` blocks, in
+  lower case, on the version (`if VERBAS<12`, `if VEREXTBAS<11`).
+- Comparison operators in expressions: `<` there is "less than",
+  where as9 reads `<` before an operand as the force-direct prefix.
+- `FCS`: 103 strings with the last character's high bit set
+  (`FCS "FOR"`).
+- The version from the command line (`-DVERBAS=20`): the translation
+  can keep `.if VERBAS<12` and leave the value to `ca69 -D`.
+- Symbols across ROMs: `extbas.asm` uses Color BASIC's symbols through
+  a file a09 writes when it assembles `bas.asm` (`-Y`,
+  `auto_symbols_bas.asm`). Here both can be translated as one source
+  and linked into the $8000 and $A000 images, or exported and
+  imported between modules.
+- Probably operator precedence: as9 reads strictly left to right;
+  what a09 does, `a09.c` settles.
+
+Mnemonics, `FCB`, `FDB`, `FCC`, `EQU`, `ORG`, `END`, `;` comments
+and the `>`/`<` prefixes look as they are in as9.
+
+**Done when** each ROM version builds from `coco_roms`' sources
+through `tr69 --dialect a09` (or `ca69 --dialect a09`) and ld69 to
+the original's SHA-1, and Extended Color BASIC with Color BASIC runs
+under XRoar as the getting-started chapter says.
 
 ## Architecture
 
@@ -3666,9 +3712,11 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 7 | Translating legacy sources: `tr69` and `ca69 --dialect`, the `as9` dialect first; the linker configuration the translation implies (`--ld-config`) | `ExBasROM.asm` translates to as9's bytes, and `msbasic.s` to `msbasic.bin`, which the Mk2 runs (**done**) |
 | 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects (**done**) |
 | 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it (**done**) |
-| 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), its getting-started project builds, and the CoCo's BASIC built as it says runs under XRoar |
+| 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") |
+| 11 | An `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources (`coco_roms`); the getting-started chapter on Extended BASIC under XRoar (outlined; planned after milestone 10) | Each CoCo ROM version builds to the original's SHA-1, and Extended BASIC runs under XRoar |
 
-Decisions for milestone 10 are under "Documentation (milestone 10)".
+Decisions for milestone 10 are under "Documentation (milestone 10)";
+milestone 11's outline under "The a09 dialect (milestone 11)".
 Decisions for milestones 5, 6, 8 and 9 are under "Milestones 5, 6, 8
 and 9"; for milestone 7, under "Translating legacy sources (milestone
 7)"; for milestones 8 and 9, also under "Libraries (milestone 8)" and
@@ -3966,23 +4014,24 @@ task 4)"), task 5 to about 650 ("The debug file as built (milestone 9,
 task 5)").
 
 **Milestone 10 — planned.** Documentation: the user's manual, in
-Markdown with mdBook. Planned in #67 as nine tasks (decisions,
+Markdown with mdBook. Planned in #67 as eight tasks (decisions,
 the tasks and their estimates under "Documentation (milestone 10)");
-its first four questions were settled in review of #67, and a fifth
-(the source of the CoCo's BASIC) is open below.
+its five questions were settled in review of #67.
 
-**Next:** merge the plan (#67), then task 1 (the book and its tools).
-Question 5 (the CoCo's BASIC) needs an answer before task 9.
+**Milestone 11 — outlined.** An `a09` dialect for `tr69`, for the
+CoCo's ROM sources, with the CoCo's getting-started chapter (outline
+under "The a09 dialect (milestone 11)"); planned in detail when
+milestone 10 is done.
+
+**Next:** merge the plan (#67), then milestone 10, task 1 (the book
+and its tools).
 
 ## Open questions
 
-Milestone 10's fifth, under "Documentation (milestone 10)": the
-source of the CoCo's BASIC for task 9. Its other four were settled in
-review of #67 (each marked "decided" there).
-
-Settled before: milestone 9's four (the entry
-point, modification times and address sizes in the debug file, `.dbg`)
-in review of #61, under "Linker features and debug information
+None at present. Settled before: milestone 10's five, in review of
+#67, under "Documentation (milestone 10)" (each marked "decided");
+milestone 9's four (the entry point, modification times and address
+sizes in the debug file, `.dbg`) in review of #61, under "Linker features and debug information
 (milestone 9)"; modification times in libraries in review of #57
 (left out; see "Libraries (milestone 8)"). Parentheses in the `as9` dialect were settled when
 milestone 7 was designed: see "Translating legacy sources (milestone
