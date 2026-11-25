@@ -189,7 +189,7 @@ else, as in `lda #<value`, they are errors; use `.lobyte()` and
 memory prefix on an indexed operand, or an offset prefix on a memory
 operand, is an error, and so is any of these on a branch.
 
-**`.feature lt_gt_bytes`** gives `<` and `>` ca65's meaning instead:
+**`.feature lt_gt_bytes`** gives `<` and `>` another meaning instead:
 the low and high byte of the value that follows, anywhere in an
 expression (`lda #<message`). With it on, only the prefixes force
 sizes. `.feature lt_gt_bytes -` turns it off again. Code shared with

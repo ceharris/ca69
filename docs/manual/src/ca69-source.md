@@ -150,8 +150,10 @@ A source is assembled for the 6809 unless the command line says
 ```
 
 which applies from where it is to the end of the source, or to the
-next `.setcpu`. The CPU decides which instructions and registers there
-are, and which mnemonics are reserved.
+next `.setcpu`. `.setcpu "6809"` switches back to the 6809, so a
+source can keep 6309 code to the parts that need it. The CPU decides
+which instructions and registers there are, and which mnemonics are
+reserved.
 
 ## Other files
 

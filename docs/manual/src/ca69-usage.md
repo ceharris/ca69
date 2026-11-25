@@ -84,14 +84,14 @@ used.
 | `--feature NAME` | Turn on the feature `NAME` from the start, as `.feature NAME` in the first line would. May be given more than once. |
 | `-i`, `--ignore-case` | Make names case-insensitive, as `.case -` would. |
 
-The features are ca65's, and change how ca69 reads its source. All
+The features change how ca69 reads its source. All
 are off unless turned on, here or with `.feature` in the source, which
 can also turn one off again (`.feature c_comments -`). Their names may
 be written in any case.
 
 | Feature | |
 |---|---|
-| `lt_gt_bytes` | `<` and `>` before a value give its low and high byte, as in ca65, rather than forcing an operand's size (see "Instructions and operands"). |
+| `lt_gt_bytes` | `<` and `>` before a value give its low and high byte, rather than forcing an operand's size (see "Instructions and operands"). |
 | `string_escapes` | In strings, `\` starts an escape: `\\`, `\'`, `\"`, `\t`, `\r`, `\n`, and `\xNN` for the character with the hex code `NN`. |
 | `c_comments` | `/* ... */` is a comment, which may run over several lines. Comments don't nest. |
 | `line_continuations` | A `\` at the end of a line joins the next line to it. Also `.linecont +`. |
@@ -105,8 +105,8 @@ be written in any case.
 | `org_per_seg` | Accepted, for ca65's sources, and always on: in ca69, `.org` applies to the segment it is in. It can't be turned off. |
 | `addrsize` | Accepted, for ca65's sources, and does nothing, with a warning: `.addrsize` always works. |
 
-With `-i`, names are changed to upper case as they are read, as ca65
-does, so they are upper case in the object file too, and in what the
+With `-i`, names are changed to upper case as they are read, so they
+are upper case in the object file too, and in what the
 linker writes: `.export count` exports `COUNT`. Directives, mnemonics
 and register names are case-insensitive anyway.
 

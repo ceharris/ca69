@@ -1,8 +1,7 @@
 # Expressions
 
 Wherever a statement takes a value (an operand, a constant's
-definition, a directive's argument), it takes an expression, written
-as in ca65:
+definition, a directive's argument), it takes an expression:
 
 ```ca69
 buffer  = $0400
@@ -55,19 +54,18 @@ the same precedence, and are applied from left to right.
   false.
 - The logical operators take any value but 0 as true, and give 1 or 0.
   `.xor` is true when exactly one side is.
-- `!` has the lowest precedence of all, as in ca65, so it can only
+- `!` has the lowest precedence of all, so it can only
   start an expression or a parenthesized part of one: `a && !b` is an
   error, and is written `a && (!b)`.
 - `=` compares. It defines a constant only as the first thing after a
   name at the start of a statement.
 
-The words (`.mod`, `.and`, `.shl`, ...) are ca65's spellings, and may
-be written in any case.
+The words (`.mod`, `.and`, `.shl`, ...) may be written in any case.
 
 `<` and `>` before a value are not operators: at the start of an
 operand they force its size, and elsewhere they are errors (see
 "Instructions and operands"). With `.feature lt_gt_bytes`, they give
-the low and high byte of the value, as in ca65.
+the low and high byte of the value.
 
 ## Functions
 

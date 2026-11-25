@@ -286,7 +286,10 @@ cmake --build build-manual --target manual
   with the output they show where they show any; `manual_*_options`
   checks that each option in a tool's `--help` is in its chapter on
   options (`tests/manual_options.cmake`). A change to a tool's
-  options or output changes the manual with it.
+  options or output changes the manual with it. Mention ca65 or ld65
+  only where it explains something (why a feature is accepted, or
+  where ca69 differs), not to say that ca65 does the same: readers
+  who know ca65 know that, and others don't care (review of #70).
 - `tools/manual-pdf.py` — developer tool, run by the `manual` target:
   `check-links` checks the links of the built book, and `pdf` prints
   it with headless Chrome to a PDF whose bookmarks follow
