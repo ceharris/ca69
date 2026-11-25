@@ -78,6 +78,10 @@ add_test(NAME manual_ca69_options
     COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:ca69>
             -DCHAPTER=${MANUAL_DIR}/src/ca69-usage.md
             -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
+add_test(NAME manual_ld69_options
+    COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:ld69>
+            -DCHAPTER=${MANUAL_DIR}/src/ld69-usage.md
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
 add_test(NAME manual_ca69_keywords
     COMMAND ${CMAKE_COMMAND} -DSCANNER=${PROJECT_SOURCE_DIR}/src/ca69/scanner.c
             -DCHAPTER=${MANUAL_DIR}/src/ca69-directives.md
@@ -95,6 +99,40 @@ foreach(example scopes segments macros structs)
         COMMAND ca69 -o ${CMAKE_CURRENT_BINARY_DIR}/manual-${example}.o ${example}.s
         WORKING_DIRECTORY ${MANUAL_DIR}/examples/ca69)
 endforeach()
+# The ld69 example: two modules linked for a ROM, each output compared
+# with the one its chapter shows. Each test copies the sources into a
+# directory of its own in the build tree and works there.
+foreach(output rom.s19 rom.map rom.lbl)
+    set(dir ${CMAKE_CURRENT_BINARY_DIR}/manual-ld69-${output})
+    file(MAKE_DIRECTORY ${dir})
+    set(src ${MANUAL_DIR}/examples/ld69)
+    add_test(NAME manual_ld69_${output}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${src}/${output}
+                ${CMAKE_COMMAND} -E copy ${src}/main.s ${src}/acia.s ${src}/rom.cfg .
+                THEN $<TARGET_FILE:ca69> -g main.s
+                THEN $<TARGET_FILE:ca69> -g acia.s
+                THEN $<TARGET_FILE:ld69> --config rom.cfg -o rom.s19 --mapfile rom.map
+                     -Ln rom.lbl --entry reset main.o acia.o
+                THEN ${CMAKE_COMMAND} -E cat ${output}
+        WORKING_DIRECTORY ${dir})
+endforeach()
+# The same ROM, with acia.o in a library found with --lib-path (cmake
+# takes -L as its own option).
+set(dir ${CMAKE_CURRENT_BINARY_DIR}/manual-ld69-library)
+file(MAKE_DIRECTORY ${dir}/lib)
+add_test(NAME manual_ld69_library
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${MANUAL_DIR}/examples/ld69/rom.s19
+            ${CMAKE_COMMAND} -E copy ${src}/main.s ${src}/acia.s ${src}/rom.cfg .
+            THEN ${CMAKE_COMMAND} -E rm -f lib/board.lib
+            THEN $<TARGET_FILE:ca69> main.s
+            THEN $<TARGET_FILE:ca69> acia.s
+            THEN $<TARGET_FILE:ar69> r lib/board.lib acia.o
+            THEN $<TARGET_FILE:ld69> --config rom.cfg -o rom.s19 --lib-path lib
+                 --entry reset main.o board.lib
+            THEN ${CMAKE_COMMAND} -E cat rom.s19
+    WORKING_DIRECTORY ${dir})
 add_test(NAME manual_ca69_listing
     COMMAND ${CMAKE_COMMAND} -DCA69=$<TARGET_FILE:ca69> -DSOURCE=listing.s
             -DEXPECTED=listing.lst -DOUT=${CMAKE_CURRENT_BINARY_DIR}/manual-listing
