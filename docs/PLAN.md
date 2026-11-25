@@ -3580,6 +3580,41 @@ tests); and the getting-started project builds as its chapter says.
 - Size: about 140 lines of Markdown (estimate 150), and about 530 of
   theme, scripts and CMake (estimate 400).
 
+### Installing as built (milestone 10, task 2)
+
+- **Install rules** (top-level `CMakeLists.txt`): `GNUInstallDirs`,
+  included before the subdirectories so that the tests see its paths;
+  the five tools in `${CMAKE_INSTALL_BINDIR}`, and `LICENSE` and
+  `README.md` in `${CMAKE_INSTALL_DOCDIR}` (`share/doc/ca69`). No
+  uninstall target, as CMake has none: the chapter removes the files in
+  `build/install_manifest.txt`. The man pages join them in task 7.
+- **A Release build** is what the chapter tells users to make; the
+  default stays Debug, for working on the tools. CI builds only Debug,
+  so Release was checked by hand with `-DCA69_WERROR=ON`: no warnings,
+  and every test passes, with GCC and Clang (Ubuntu 24.04, in the
+  image of `tools/linux-ci`) and Apple's Clang.
+- **The `install` test** (`tests/install_check.cmake`) installs the
+  build into `build/tests/install-test`, and checks that each tool is
+  there and gives its version, and that the documents are there. It
+  runs everywhere ctest does, CI included.
+- **The chapter** (`docs/manual/src/installing.md`): what the build
+  needs, and how to get it on macOS (Xcode's command-line tools, CMake
+  from Homebrew), Debian and Ubuntu, Fedora, and Windows (WSL2 with
+  Ubuntu); getting the source, building, testing, installing (to
+  `/usr/local` with `sudo`, or `--prefix ~/.local` and the `PATH`),
+  uninstalling, and building the manual. Its steps were followed as
+  written (`git archive` for the clone, as root without `sudo`) in
+  Docker on Debian 12 (CMake 3.25.1) and Ubuntu 22.04 (3.22.1), the
+  oldest releases it names, and on Fedora (CMake 4.3.0): the build, the
+  tests, installing in both places and uninstalling. macOS was checked
+  locally; WSL2 wasn't checked.
+- **`README.md`**: what the tools are, the four commands to build,
+  test and install, and pointers to the manual's chapter, the manual,
+  `PLAN.md` and the formats, and the license. It doesn't repeat the
+  chapter.
+- Size: about 210 lines of Markdown (estimate 250), and about 60 of
+  CMake, the test's script included (estimate 30).
+
 ### The a09 dialect (milestone 11)
 
 Outlined 2026-11-25, from question 5 of milestone 10 (review of #67);
@@ -4086,7 +4121,7 @@ were settled in review of #67.
 | Task | Work | Status |
 |---|---|---|
 | 1 | The book and its tools: `docs/manual/`, the theme, the `manual` target, `tools/manual-pdf.py`, `ci.yml`'s paths, `docs/TR69.md` moved in. | merged (#68) |
-| 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | next |
+| 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | in review |
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | |
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | |
 | 5 | ca69, part 3: the directive reference; the keywords test. | |
