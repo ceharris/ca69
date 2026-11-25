@@ -19,6 +19,7 @@ option(CA69_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer
 option(CA69_LWASM_CHECK "Add golden-check/golden-update targets (requires lwasm and Python 3)" OFF)
 option(CA69_CA65_CHECK "Add ca65ref-check/ca65ref-update targets (requires cc65 and Python 3)" OFF)
 option(CA69_AS9_CHECK "Add as9ref-check/as9ref-update targets (requires as9 and Python 3)" OFF)
+option(CA69_MANUAL "Add the manual target: the user's manual as HTML and a PDF (requires mdBook, Python 3 and Chrome or Chromium)" OFF)
 
 # Warning flags, applied to our own targets only.
 add_library(ca69_warnings INTERFACE)
@@ -98,5 +99,34 @@ if(CA69_AS9_CHECK)
     add_custom_target(as9ref-update
         COMMAND ${_as9ref_cmd} update --as9 ${AS9_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/as9
         COMMENT "Updating the tests compared with as9 from as9"
+        USES_TERMINAL)
+endif()
+
+# The user's manual (docs/manual): the HTML in build/manual/html, the PDF
+# in build/manual/ca69-manual.pdf. Never needed by the build.
+if(CA69_MANUAL)
+    find_program(MDBOOK_EXECUTABLE mdbook REQUIRED)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    find_program(CHROME_EXECUTABLE
+        NAMES google-chrome google-chrome-stable chromium chromium-browser
+              "Google Chrome" Chromium
+        PATHS "/Applications/Google Chrome.app/Contents/MacOS"
+              "/Applications/Chromium.app/Contents/MacOS"
+        REQUIRED)
+    set(_manual_out ${PROJECT_BINARY_DIR}/manual)
+    set(_manual_cmd ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/manual-pdf.py)
+    add_custom_target(manual
+        COMMAND ${CMAKE_COMMAND} -E env
+                "MDBOOK_BOOK__TITLE=ca69 ${PROJECT_VERSION} User's Manual"
+                ${MDBOOK_EXECUTABLE} build ${PROJECT_SOURCE_DIR}/docs/manual
+                --dest-dir ${_manual_out}/html
+        COMMAND ${_manual_cmd} check-links ${_manual_out}/html
+        COMMAND ${_manual_cmd} pdf
+                --summary ${PROJECT_SOURCE_DIR}/docs/manual/src/SUMMARY.md
+                --chrome ${CHROME_EXECUTABLE}
+                --title "ca69 User's Manual" --version ${PROJECT_VERSION}
+                ${_manual_out}/html ${_manual_out}/ca69-manual.pdf
+        COMMENT "Building the user's manual"
+        VERBATIM
         USES_TERMINAL)
 endif()

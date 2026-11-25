@@ -5,16 +5,25 @@ name: CI
 # much (macOS about 10x, Windows about 1.7x), so those builds run only when
 # the workflow is started by hand: `gh workflow run CI --ref <branch>`
 # (which builds on Linux too). Changes to Markdown files alone (the docs
-# and project notes) start no run.
+# and project notes), and to the user's manual (docs/manual) other than
+# its examples, which ctest builds, start no run.
 #
 # tools/linux-ci/check.sh runs the Linux jobs below locally, in Docker,
 # for when these can't run; keep it in step with them.
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/manual/**'
+      - 'docs/manual/examples/**'
   pull_request:
-    paths-ignore: ['**.md']
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/manual/**'
+      - 'docs/manual/examples/**'
   workflow_dispatch:
 
 permissions:
@@ -109,3 +118,9 @@ jobs:
         run: |
           python3 -m py_compile tools/golden.py
           python3 tools/golden.py --help > /dev/null
+
+      # Likewise tools/manual-pdf.py, which needs mdBook and Chrome.
+      - name: Check tools/manual-pdf.py
+        run: |
+          python3 -m py_compile tools/manual-pdf.py
+          python3 tools/manual-pdf.py --help > /dev/null

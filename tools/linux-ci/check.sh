@@ -45,7 +45,8 @@ job "Linux GCC" gcc
 job "Linux Clang" clang
 job "Linux Clang ASan+UBSan" clang -DCA69_SANITIZE=ON
 echo "== Developer tools"
-if python3 -m py_compile tools/golden.py && python3 tools/golden.py --help >/dev/null; then
+if python3 -m py_compile tools/golden.py && python3 tools/golden.py --help >/dev/null &&
+   python3 -m py_compile tools/manual-pdf.py && python3 tools/manual-pdf.py --help >/dev/null; then
     echo "ok"
 else
     status=1
