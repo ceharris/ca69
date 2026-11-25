@@ -166,6 +166,14 @@ add_test(NAME manual_od69_library
             THEN $<TARGET_FILE:od69> board.lib
     WORKING_DIRECTORY ${dir})
 # tr69's example: the translation and the linker configuration it shows.
+# The a09 example: one version's translation.
+add_test(NAME manual_tr69_greet
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${MANUAL_DIR}/examples/tr69/greet.s
+            $<TARGET_FILE:tr69> --dialect a09 --define VER=2
+                -o ${CMAKE_CURRENT_BINARY_DIR}/manual-tr69-greet.s greet.asm
+            THEN ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/manual-tr69-greet.s
+    WORKING_DIRECTORY ${MANUAL_DIR}/examples/tr69)
 foreach(ext s cfg)
     set(out ${CMAKE_CURRENT_BINARY_DIR}/manual-tr69-${ext})
     add_test(NAME manual_tr69_hello.${ext}
@@ -1351,9 +1359,9 @@ foreach(src ${AS9_TEST_SOURCES})
 endforeach()
 
 # Tests compared with a09 (tests/a09/README.md), as those compared with
-# as9: each NAME.asm, translated by tr69 with the values of its
-# "; -D NAME=VALUE" lines, assembled and linked, must hold the bytes a09
-# made, NAME.s19 (written by tools/a09ref.py).
+# as9: each NAME.asm, translated by tr69 (and by ca69 --dialect) with the
+# values of its "; -D NAME=VALUE" lines, assembled and linked, must hold
+# the bytes a09 made, NAME.s19 (written by tools/a09ref.py).
 set(A09_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/a09)
 file(MAKE_DIRECTORY ${A09_TEST_DIR})
 file(GLOB A09_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/a09/*.asm)
@@ -1361,9 +1369,11 @@ foreach(src ${A09_TEST_SOURCES})
     get_filename_component(name ${src} NAME_WE)
     file(STRINGS ${src} define_lines REGEX "^; -D [A-Za-z][A-Za-z0-9_.]*=[^ ]+")
     set(defines "")
+    set(ca69_defines "")
     foreach(line ${define_lines})
         string(REGEX REPLACE "^; -D ([^ ]+).*" "\\1" def "${line}")
         list(APPEND defines --define ${def})
+        list(APPEND ca69_defines -D ${def})
     endforeach()
     add_test(NAME a09_${name}
         COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
@@ -1376,20 +1386,23 @@ foreach(src ${A09_TEST_SOURCES})
                 THEN $<TARGET_FILE:srec_compare> ${name}.s19
                      ${CMAKE_CURRENT_SOURCE_DIR}/a09/${name}.s19
         WORKING_DIRECTORY ${A09_TEST_DIR})
-    # The same, translated as ca69 reads it, for sources without -D.
-    if(NOT defines)
-        add_test(NAME a09_dialect_${name}
-            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
-                    ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
-                    ${CMAKE_COMMAND} -E rm -f ${name}-d.cfg ${name}-d.o ${name}-d.s19
-                    THEN $<TARGET_FILE:ca69> --dialect a09 --ld-config ${name}-d.cfg
-                         -o ${name}-d.o ${src}
-                    THEN $<TARGET_FILE:ld69> --config ${name}-d.cfg -o ${name}-d.s19
-                         ${name}-d.o
-                    THEN $<TARGET_FILE:srec_compare> ${name}-d.s19
-                         ${CMAKE_CURRENT_SOURCE_DIR}/a09/${name}.s19
-            WORKING_DIRECTORY ${A09_TEST_DIR})
-    endif()
+    # The same, translated as ca69 reads it, with its -D: run directly,
+    # since cmake -P would take -D as its own, then linked and compared.
+    add_test(NAME a09_dialect_${name}_assemble
+        COMMAND ca69 --dialect a09 ${ca69_defines} --ld-config ${name}-d.cfg
+                -o ${name}-d.o ${src}
+        WORKING_DIRECTORY ${A09_TEST_DIR})
+    set_tests_properties(a09_dialect_${name}_assemble PROPERTIES
+        FIXTURES_SETUP a09_dialect_${name})
+    add_test(NAME a09_dialect_${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                ${CMAKE_COMMAND} -E rm -f ${name}-d.s19
+                THEN $<TARGET_FILE:ld69> --config ${name}-d.cfg -o ${name}-d.s19 ${name}-d.o
+                THEN $<TARGET_FILE:srec_compare> ${name}-d.s19
+                     ${CMAKE_CURRENT_SOURCE_DIR}/a09/${name}.s19
+        WORKING_DIRECTORY ${A09_TEST_DIR})
+    set_tests_properties(a09_dialect_${name} PROPERTIES FIXTURES_REQUIRED a09_dialect_${name})
 endforeach()
 
 add_test(NAME od69_version COMMAND od69 --version)

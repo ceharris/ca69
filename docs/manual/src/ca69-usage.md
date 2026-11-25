@@ -62,7 +62,7 @@ source can also choose its CPU with `.setcpu "6309"` (see
 
 | Option | |
 |---|---|
-| `-D NAME[=VALUE]` | Define the constant `NAME` before the first line, as `NAME = VALUE` would. `VALUE` is decimal, `$` hex or `0x` hex, with a `-` before it if negative; without it, the value is 0. |
+| `-D NAME[=VALUE]` | Define the constant `NAME` before the first line, as `NAME = VALUE` would. `VALUE` is decimal, `$` hex or `0x` hex, with a `-` before it if negative; without it, the value is 0. With `--dialect a09`, it is the value a09's `-D` would give, which decides the source's `if`s. |
 
 `-D` lets one source be assembled in different ways, with `.ifdef` or
 `.if` testing the name:
