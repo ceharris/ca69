@@ -57,6 +57,18 @@ set_tests_properties(ca69_version PROPERTIES
 add_test(NAME ld69_version COMMAND ld69 --version)
 set_tests_properties(ld69_version PROPERTIES
     PASS_REGULAR_EXPRESSION "^ld69 ${PROJECT_VERSION}\r?\n$")
+# cmake --install puts the tools where the manual says, and they run
+# (install_check.cmake).
+add_test(NAME install
+    COMMAND ${CMAKE_COMMAND}
+        -DBUILD_DIR=${PROJECT_BINARY_DIR}
+        -DCONFIG=$<CONFIG>
+        -DPREFIX=${CMAKE_CURRENT_BINARY_DIR}/install-test
+        -DBINDIR=${CMAKE_INSTALL_BINDIR}
+        -DDOCDIR=${CMAKE_INSTALL_DOCDIR}
+        -DEXE=${CMAKE_EXECUTABLE_SUFFIX}
+        -DVERSION=${PROJECT_VERSION}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/install_check.cmake)
 # ld69 reports errors in its configuration (-C) at their position.
 add_test(NAME ld69_config_error COMMAND ld69 -C ${CMAKE_CURRENT_SOURCE_DIR}/data/bad.cfg in.o)
 set_tests_properties(ld69_config_error PROPERTIES

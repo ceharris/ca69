@@ -47,6 +47,9 @@ if(CA69_SANITIZE)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
+# Where cmake --install puts things (bin, share/doc/ca69, ...).
+include(GNUInstallDirs)
+
 configure_file(src/common/version.h.in ${PROJECT_BINARY_DIR}/generated/version.h @ONLY)
 
 enable_testing()
@@ -58,6 +61,13 @@ add_subdirectory(src/ld69)
 add_subdirectory(src/od69)
 add_subdirectory(src/tr69)
 add_subdirectory(tests)
+
+# cmake --install: the five tools in bin, the license and the README in
+# share/doc/ca69 (under the prefix, /usr/local by default).
+install(TARGETS ca69 ld69 ar69 od69 tr69
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES LICENSE README.md
+    DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 if(CA69_LWASM_CHECK)
     find_program(LWASM_EXECUTABLE lwasm REQUIRED)
