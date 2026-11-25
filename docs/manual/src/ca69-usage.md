@@ -139,7 +139,7 @@ The chapter [Listings and debug information](ca69-listings.md) describes the lis
 |---|---|
 | `-g`, `--debug-info` | Put debug information into the object file: every symbol, not only the exported ones; the lines and spans of the source that made the code; and the scopes and files. |
 
-`ld69` uses this for its label file (`-Ln`), which then has every
+`ld69` uses this for its [label file](ld69-maps.md#the-label-file) (`-Ln`), which then has every
 label rather than only the exports, and for its debug file
 (`--dbgfile`), for debuggers and emulators. `.debuginfo +` in the
 source does the same as `-g`.

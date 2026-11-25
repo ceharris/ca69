@@ -165,5 +165,5 @@ uses, if it comes after the code that uses them. `.referto name` (or
 ## Names outside the assembler
 
 Messages, and the debug information that `-g` writes, give names with
-their scopes, `print::putc` or `print::@next`. So does `ld69`'s label
-file (`-Ln`), as `print::putc=0x...`. Exports are always plain names.
+their scopes, `print::putc` or `print::@next`. So does `ld69`'s
+[label file](ld69-maps.md#the-label-file) (`-Ln`), as `print::putc=0x...`. Exports are always plain names.

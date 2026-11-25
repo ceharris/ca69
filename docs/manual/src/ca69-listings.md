@@ -77,9 +77,9 @@ as its source:
   spans;
 - the source files, with their sizes.
 
-The linker uses it for its label file (`ld69 -Ln`), which then lists
-every label, with its scopes (`print::putc`), and for the debug file
-(`ld69 --dbgfile`), in the format of cc65's debug files, which
+The linker uses it for its [label file](ld69-maps.md#the-label-file) (`ld69 -Ln`), which then lists
+every label, with its scopes (`print::putc`), and for the
+[debug file](ld69-maps.md#the-debug-file) (`ld69 --dbgfile`), in the format of cc65's debug files, which
 debuggers and emulators that read those can load. With `--dialect`,
 the lines are those of the original source.
 

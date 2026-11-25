@@ -12,7 +12,7 @@ code and constant data in ROM, variables in RAM.
 The assembler doesn't decide where a segment goes. It assembles each
 segment's contents as though the segment started at 0, and leaves the
 addresses that depend on where it is for the linker to fill in. The
-linker's configuration names each segment and the memory it goes in,
+linker's [configuration](ld69-config.md) names each segment and the memory it goes in,
 and the linker joins the segments of the same name from every module,
 one after another.
 
@@ -66,7 +66,7 @@ contents, so the linker writes nothing for them in S-records and Intel
 HEX, and in a binary image puts its fill value there only when bytes
 after them need it. Variables in RAM are reserved this way, usually in
 a segment of their own (`BSS`, `DATA`), which the linker's
-configuration can mark as `type = bss` so that bytes with contents
+configuration can mark as [`type = bss`](ld69-config.md#segments) so that bytes with contents
 there are an error.
 
 `.align n` pads to the next address that is a multiple of `n`, a

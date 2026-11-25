@@ -30,12 +30,12 @@
 
 # ld69, the linker
 
-- [Running ld69]()
-- [The configuration file]()
-- [Output formats]()
-- [Libraries and finding files]()
-- [Map, label and debug files]()
-- [Differences from ld65]()
+- [Running ld69](ld69-usage.md)
+- [The configuration file](ld69-config.md)
+- [Output formats](ld69-outputs.md)
+- [Libraries and finding files](ld69-libraries.md)
+- [Map, label and debug files](ld69-maps.md)
+- [Differences from ld65](ld69-differences.md)
 
 # The other tools
 
