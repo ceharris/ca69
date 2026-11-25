@@ -3347,8 +3347,18 @@ thing to install, and would need the same fix.
   (`mdbook build docs/manual -d <dir>`), never into the source tree.
   `docs/` keeps the developer's notes (`PLAN.md`, `OBJECT.md`,
   `LIBRARY.md`) beside it.
+- **Man pages** (decided, by the user, in review of #67): one for each
+  tool, `ca69(1)`, `ld69(1)`, `ar69(1)`, `od69(1)` and `tr69(1)`,
+  written for the purpose in `docs/man/NAME.1.md` (name, synopsis,
+  description, options, environment where the tool reads any, and a
+  pointer to the manual) and made by pandoc (`pandoc -s -t man`).
+  The manual's chapters don't include them: a man page is short, and a
+  chapter on options says more. The `manual` target makes them in
+  `build/man/`, and `cmake --install` installs them in
+  `share/man/man1` when they were made. They come in task 7.
 - A CMake target, `manual`, when configured with `-DCA69_MANUAL=ON`
-  (off by default, so the build never needs mdBook, Chrome or Python):
+  (off by default, so the build never needs mdBook, Chrome, Python or
+  pandoc):
   the HTML in `build/manual/html/`, the PDF in
   `build/manual/ca69-manual.pdf`. The version in the manual's title and
   footer is the project's (`PROJECT_VERSION`).
@@ -3401,7 +3411,7 @@ thing to install, and would need the same fix.
   assembles and links them and compares their output with expected
   files, as the tests under `tests/` do.
 - A test that each option in each tool's `--help` is in that tool's
-  chapter on options, and one that each keyword in ca69's scanner
+  chapter on options and, from task 7, in its man page; and one that each keyword in ca69's scanner
   (`keywords` in `src/ca69/scanner.c`: ca65 2.19's, then ca69's own) has
   an entry in the directive reference, saying what ca69 does with it,
   including the 6502 directives it rejects. CMake scripts (`cmake -P`),
@@ -3442,11 +3452,13 @@ review, as code is in the other milestones):
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | 900 |
 | 5 | ca69, part 3: the directive reference; the keywords test. | 1,200 |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | 900 |
-| 7 | ar69, od69 and tr69; the appendices. | 400 |
+| 7 | ar69, od69 and tr69; the appendices; the five man pages, made by the `manual` target and installed, and the options test extended to them. | 400, and 350 of man pages |
 | 8 | Getting started, with its project under `docs/manual/examples/` built by ctest. Milestone 10 done. | 500 |
 
 Done when the manual builds as HTML and as a PDF with bookmarks, with
-no broken links; every option and keyword is in it (the tests); the
+no broken links, and the man pages build and install; every option
+and keyword is in the manual, and every option in its man page (the
+tests); the
 getting-started project builds as the chapter says; and the manual is
 on GitHub Pages (or, while the repository is private, the workflow's
 artifact; question 1).
@@ -3467,9 +3479,10 @@ artifact; question 1).
    would then have to be published as a user's tool), or the Tandy
    Color Computer under XRoar, which anyone can run but which loads
    its own binary format that ld69 doesn't write.
-3. **Man pages.** Proposed: none in this milestone; `--help` and the
-   manual cover the options. pandoc could make them from a page per
-   tool later, if wanted.
+3. **Man pages** (decided: yes, in task 7; see "Layout" above).
+   Proposed: none in this milestone; `--help` and the manual cover the
+   options. pandoc could make them from a page per tool later, if
+   wanted. The user chose to have them in this milestone.
 4. **The formats as appendices.** Proposed: `docs/OBJECT.md` and
    `docs/LIBRARY.md` in the manual, as above, for writers of tools that
    read the files. The alternative is to leave them out, as cc65's
@@ -3922,17 +3935,18 @@ task 5)").
 **Milestone 10 — planned.** Documentation: the user's manual, in
 Markdown with mdBook. Planned in #67 as eight tasks (decisions,
 the tasks and their estimates under "Documentation (milestone 10)");
-its four questions are open below.
+three of its four questions are open below (man pages were decided:
+in task 7).
 
 **Next:** settle milestone 10's questions in review of the plan, then
 task 1 (the book and its tools).
 
 ## Open questions
 
-Milestone 10's four, each with a proposal, under "Documentation
+Milestone 10's three, each with a proposal, under "Documentation
 (milestone 10)": GitHub Pages while the repository is private, the
-machine for getting started, man pages, and the file formats as
-appendices.
+machine for getting started, and the file formats as appendices.
+(Its man pages were settled in review of #67: in task 7.)
 
 Settled before: milestone 9's four (the entry
 point, modification times and address sizes in the debug file, `.dbg`)
