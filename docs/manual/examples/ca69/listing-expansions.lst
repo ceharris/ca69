@@ -1,0 +1,26 @@
+Main file   : listing.s
+Current file: listing.s
+
+0000r 1                 ; A short program, to show a listing.
+0000r 1                         .import putc
+0000r 1
+0000r 1                         .macro  print char
+0000r 1                         lda     #char
+0000r 1                         jsr     putc
+0000r 1                         .endmacro
+0000r 1
+0000r 1                 start:  print   'O'
+0000r 1+   86 4F                lda     #char
+0002r 1+   BD rr rr             jsr     putc
+0005r 1                         print   'K'
+0005r 1+   86 4B                lda     #char
+0007r 1+   BD rr rr             jsr     putc
+000Ar 1    20 F4                bra     start
+000Cr 1
+000Cr 1                         .bss
+0000r 1    xx xx xx xx  buffer: .res    6
+0004r 1    xx xx
+0006r 1
+0006r 1                         .code
+000Cr 1                         .org    $FFFE
+FFFE  1    rr rr                .word   start
