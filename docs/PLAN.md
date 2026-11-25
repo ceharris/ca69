@@ -3976,7 +3976,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-25 (milestone 10, task 5 merged in #72). Update this section whenever a PR merges.*
+*Updated 2026-11-25 (milestone 10, task 6 merged in #73). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -4278,8 +4278,8 @@ were settled in review of #67.
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | merged (#70) |
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | merged (#71) |
 | 5 | ca69, part 3: the directive reference; the keywords test. | merged (#72) |
-| 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | in review (#73) |
-| 7 | ar69, od69 and tr69; the appendices; the man pages. | |
+| 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | merged (#73) |
+| 7 | ar69, od69 and tr69; the appendices; the man pages. | next |
 | 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | |
 
 **Milestone 11 — outlined.** An `a09` dialect for `tr69`, for the
@@ -4287,9 +4287,10 @@ CoCo's ROM sources, with the CoCo's getting-started chapter (outline
 under "The a09 dialect (milestone 11)"); planned in detail when
 milestone 10 is done.
 
-**Next:** milestone 10, task 6 (ld69: usage and options, the
-configuration, outputs, libraries, map, label and debug files, what
-differs from ld65; its options test), on a branch such as `m10-ld69`.
+**Next:** milestone 10, task 7 (ar69, od69 and tr69; the
+appendices; the five man pages, made by the `manual` target and
+installed, and the options test extended to them), on a branch such as
+`m10-tools`.
 
 **CI until 2026-12-01.** The month's GitHub Actions budget is spent
 (since milestone 10, task 1, #68) and resets on 2026-12-01, so until
