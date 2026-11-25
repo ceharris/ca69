@@ -4356,7 +4356,7 @@ were settled in review of #67.
 | 5 | ca69, part 3: the directive reference; the keywords test. | merged (#72) |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | merged (#73) |
 | 7 | ar69, od69 and tr69; the appendices; the man pages. | merged (#74) |
-| 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | in review |
+| 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | in review (#75) |
 
 **Milestone 11 — outlined.** An `a09` dialect for `tr69`, for the
 CoCo's ROM sources, with the CoCo's getting-started chapter (outline
