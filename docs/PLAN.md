@@ -3846,54 +3846,162 @@ tests); and the getting-started project builds as its chapter says.
 
 ### The a09 dialect (milestone 11)
 
-Outlined 2026-11-25, from question 5 of milestone 10 (review of #67);
-to be planned in detail when milestone 10 is done. A second dialect
-for `tr69` and `ca69 --dialect`: a09, Hermann Seib's 6809 assembler,
-for the sources of the CoCo's ROMs, and the brief getting-started
-chapter that milestone 10 leaves a place for: Extended BASIC on the
+Outlined 2026-11-25, from question 5 of milestone 10 (review of #67),
+and planned 2026-11-25. A second dialect for `tr69` and `ca69
+--dialect`: a09, the 6809 assembler of L. C. Benschop and Hermann
+Seib, for the sources of the CoCo's ROMs; and the getting-started
+chapter that milestone 10 left a place for: Extended BASIC on the
 CoCo, translated, linked into ROM images and run under XRoar.
 
-**The sources** (`github.com/tomctomc/coco_roms`, looked at
-2026-11-25): `cocodefs.asm` (the CoCo's memory map and constants),
-`bas.asm` (Color BASIC 1.0 to 1.3 and 2.0), `extbas.asm` (Extended
-Color BASIC 1.0, 1.1 and 2.0), `disk.asm` (Disk BASIC 1.0 and 1.1),
-`supbas.asm` (Super Extended BASIC 2.0), from the "Unravelled" books.
-Its `Makefile` builds every version with a09 (`a09.c`, slightly
-modified, is in the repository) and compares each ROM with the
-original's SHA-1, which makes a byte-for-byte acceptance check, as
-`ExBasROM.asm` was for milestone 7. It has patches for asm6809, lwasm,
-mamou and vasm, none for as9. It has no license, and the code is
-Microsoft's and Tandy's, so none of it is copied into this
-repository: a developer tool checks a checkout beside it
-(`../coco_roms`), as `tools/tr69check.py` checks milestone 7's
-sources, and the chapter says where to get it.
+**The sources** (`github.com/tomctomc/coco_roms`, commit 3bce10f,
+read 2026-11-25): `cocodefs.asm` (the CoCo's memory map: RAM
+variables by `RMB` in an `ORG $0000` block, and the ROMs' and I/O
+page's addresses by `RMB` in an `ORG $8000` block, which make no
+bytes), `bas.asm` (Color BASIC 1.0 to 1.3 and 2.0, at $A000),
+`extbas.asm` (Extended Color BASIC 1.0, 1.1 and 2.0, at $8000),
+`disk.asm` (Disk BASIC 1.0 and 1.1, at $C000) and `supbas.asm` (Super
+Extended BASIC 2.0, at $C000, NTSC or PAL), 18,500 lines from the
+"Unravelled" books. Its `Makefile` builds 14 images with a09 and checks
+each against the original's SHA-1: an acceptance check byte for byte,
+as `ExBasROM.asm` was for milestone 7. Checked 2026-11-25 (the user
+allowed running its `Makefile`): `make verify` gives "OK" for all 14,
+eight 8K images, two 16K and two 32K. Its `a09` rule runs `gcc` by
+name, which on the main workstation is Homebrew's GCC 14, whose headers
+don't fit the macOS SDK; building `a09` first with `cc -w -o a09 a09.c`
+gets round it. The repository has no license,
+and the code is Microsoft's and Tandy's, so none of it is copied here:
+a developer tool reads a checkout beside this one (`../coco_roms`), as
+`tools/tr69check.py` reads milestone 7's sources, and the chapter says
+where to get it.
 
-**What the `as9` dialect lacks for `bas.asm` and `extbas.asm`** (a
-first look; the plan checks a09's source):
+**How the Makefile builds** each ROM: a09 reads a file of symbols and
+the ROM's source as one source, with the version from the command line
+(`-DVERBAS=13`). The file of symbols is one a09 writes (`-Y`, an option
+coco_roms added) from the ROM before: `cocodefs.asm`'s for Color BASIC,
+Color BASIC 2.0's for every Extended BASIC (so Extended BASIC 1.0 is
+built against Color BASIC 2.0's addresses), and Extended BASIC 2.0's
+for Disk and Super Extended BASIC. No two sources define the same name.
 
-- Conditional assembly: 36 `if` ... `else` ... `endif` blocks, in
-  lower case, on the version (`if VERBAS<12`, `if VEREXTBAS<11`).
-- Comparison operators in expressions: `<` there is "less than",
-  where as9 reads `<` before an operand as the force-direct prefix.
-- `FCS`: 103 strings with the last character's high bit set
-  (`FCS "FOR"`).
-- The version from the command line (`-DVERBAS=20`): the translation
-  can keep `.if VERBAS<12` and leave the value to `ca69 -D`.
-- Symbols across ROMs: `extbas.asm` uses Color BASIC's symbols through
-  a file a09 writes when it assembles `bas.asm` (`-Y`,
-  `auto_symbols_bas.asm`). Here both can be translated as one source
-  and linked into the $8000 and $A000 images, or exported and
-  imported between modules.
-- Probably operator precedence: as9 reads strictly left to right;
-  what a09 does, `a09.c` settles.
+**What a09 does** (from `coco_roms`' `a09.c`, which is a09 with
+changes for these sources, and checked with the stock a09 1.61 and
+1.68 on the main workstation: 1.68 has all of the changes the sources
+need, `FCS` included, and only lacks `-Y`):
 
-Mnemonics, `FCB`, `FDB`, `FCC`, `EQU`, `ORG`, `END`, `;` comments
-and the `>`/`<` prefixes look as they are in as9.
+- Lines in Motorola's style: a label in column 1, no colon; `;`
+  comments; `*` in column 1 for a comment line. Names may contain `.`
+  (`INT.JUMP`) and are case-insensitive: a09 upper-cases them. The sources write each name in one case; only
+  `if`, `else`, `endif` and `set` are in lower case.
+- Numbers `$` hex, `%` binary (16 bits), `@` octal, decimal; `'c`
+  with its closing quote optional; `*`.
+- Expressions with C's precedence, from the highest: unary `+ - ! ~`;
+  `* / %`; `+ -`; `<< >>`; `< <= > >=`; `= == !=`; `&`; `^`; `|`.
+  ca65's differs (`&`, `^` and the shifts are with `*`; the comparisons
+  below `+`), so the translation adds parentheses where they group
+  differently, as the `as9` dialect does for as9's left-to-right
+  order. The sources use parentheses, `*`, `/`, `%`, unary `-`, and
+  `<` and `>` as comparisons in `if`.
+- Directives the sources use: `ORG`, `EQU`, `SET` (twice, in
+  `disk.asm`), `RMB`, `FCB` (values and `"strings"`), `FDB`, `FCC` (one
+  string, any delimiter), `FCS` (as `FCC`, with the last character's
+  high bit set: in a09 1.68, not 1.61; 157 uses),
+  `SETDP`, `END`, and
+  `if` ... `else` ... `endif` (85 blocks, all `if NAME<N` or `if
+  NAME>N`). a09 has more (macros, `INCLUDE`, `DUP`, `IFC`, `IFD`,
+  relocating mode, TSC and GNU syntax options) that the sources don't
+  use.
+- `END` ends the assembly, wherever it is: with `cocodefs.asm`,
+  `bas.asm` and `extbas.asm` read as one, a09 1.68 stops at `bas.asm`'s
+  `END` and makes Color BASIC alone. In the sources it is each file's
+  last line, when it is there at all.
+- Stock a09's `-D` (1.61 and 1.68) defines nothing a source can use
+  ("Undefined label" for `if FOO<4` with `-DFOO=3`; its help says it is
+  for TSC's parameters). `coco_roms`' copy reads it as the Makefile
+  needs; with stock a09, a file of `EQU`s read first does the same.
+- Values cut down: `FCB` keeps a value's low byte and `FDB` its low
+  16 bits, without a word, as as9 does.
+- Sizes: an operand whose value isn't known in the first pass (a
+  forward reference) gets the larger form, as in as9; a known address
+  in the direct page (`SETDP`, 0 by default) is direct. A known
+  offset of 0 written as an offset (`0,X`) is a 5-bit offset of 0, not
+  `,X` (`coco_roms`' copy marks this as its change, "to assemble the
+  basic roms bit-for-bit"; a09 1.61 does it too: `LDA 0,X` is `A6
+  00`). ca69 makes `0,x` into `,x` unless forced (`<<0,x`).
+- `>` forces extended addressing (1,369 operands start with it); `<`
+  isn't used as a prefix.
+
+**The plan.**
+
+- A new dialect, `a09`, in `src/tr69/a09.c` beside `as9.c`, sharing
+  `tr69.c` (the text, symbols, ORG blocks and linker configuration) and
+  whatever of `as9.c`'s operand reading reads a09's operands alike,
+  which task 1 moves to a file both use. Names with `.` become `_`, as
+  in the `as9` dialect. The translation starts with `.case -`, so that
+  ca69 reads names as a09 does.
+- **Versions** (question 1): `tr69 -D NAME=VALUE` (and `ca69 --dialect
+  a09 -D`, which passes its `-D`s to the translation too) gives the
+  values a09's `-D` would. The translation has the lines of the
+  branches taken, and those of the others as comments, so it is one
+  version's, exact, with the whole source still in it.
+- **Several files** (question 2): read as one source, as a09 reads its
+  command line, with `END` ending its own file only. So
+  `tr69 --dialect a09 -D VERBAS=20 -D VEREXTBAS=11 cocodefs.asm bas.asm
+  extbas.asm` translates the three, and one link writes both ROMs.
+- **Out of scope** (question 4): a09's features the sources don't use
+  are errors that name the feature ("a09's MACRO isn't supported").
+- **Tests**: `tests/a09/`, small a09 sources with the S-records a09
+  makes from them, compared as `tests/as9/` are (`tools/a09ref.py`,
+  like `as9ref.py`, with the reference a09 of question 3).
+- **Acceptance**: `tools/cocorom_check.py` builds the 14 images from
+  `../coco_roms` with `tr69` (and the single-file ones with `ca69
+  --dialect a09` too), assembles and links them with a configuration
+  for ROM images, and compares each with the Makefile's SHA-1 (the CoCo
+  3's two 32K images are three ROMs end to end).
+
+**Tasks** (estimates in lines of non-test source):
+
+| Task | Work | Estimate |
+|---|---|---|
+| 1 | The dialect's text: lines, names, numbers, expressions by a09's precedence, the directives, `-D` and conditionals, several files and `END`; what the dialects share moved to a file of its own; `tests/a09/` and `tools/a09ref.py`. | 700 |
+| 2 | Operands and sizes as a09 chooses them: forward references, the direct page and `SETDP`, `0,X`, `>`; values cut down; `ca69 --dialect a09` and its `-D`; `--help`, the man pages and the `tr69` chapter. | 350 |
+| 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. Milestone 11 done when the chapter is too. | 250 of Python |
+| 4 | Getting started: Extended BASIC on the CoCo, built with `tr69` and `ld69` and run under XRoar (`brew install xroar`, 1.13.1 checked), with its configuration under `docs/manual/examples/`. | 250 of Markdown |
 
 **Done when** each ROM version builds from `coco_roms`' sources
-through `tr69 --dialect a09` (or `ca69 --dialect a09`) and ld69 to
-the original's SHA-1, and Extended Color BASIC with Color BASIC runs
-under XRoar as the getting-started chapter says.
+through `tr69 --dialect a09` and ld69 to the original's SHA-1, and
+Extended Color BASIC with Color BASIC runs under XRoar as the
+getting-started chapter says.
+
+**Questions** (a proposal for each; for review):
+
+1. **Versions: one translation per version, or one for all?**
+   Proposed: per version, from `-D`, as above. Exact by construction:
+   which names a line uses before they are defined, and so its sizes,
+   can differ between versions. The alternative keeps `.if` in the
+   translation and leaves the values to `ca69 -D`, one translation for
+   every version, but then each line's sizes must be right for every
+   version, which a09 never had to make them.
+2. **Symbols between ROMs.** Proposed: read the sources as one, with
+   `END` ending its own file (a09 ends the assembly there; the
+   sources' `END`s are their last lines, so nothing is lost). The
+   alternatives: a file of symbols as a09's `-Y` writes (from a link's
+   label file, which has no constants that weren't exported), or
+   modules that export and import (the sizes of operands using imported
+   names are then decided without their values, so they may differ
+   from a09's).
+3. **The reference a09.** Proposed: the stock a09 1.68 (Hermann
+   Seib's, GPL), installed on the main workstation as `a09-1_68` (with
+   `a09` a link to it; 1.61 is `a09-1_61`), for `tests/a09/`. It builds all 14 images to their
+   SHA-1s (checked 2026-11-25), given `coco_roms`' symbol files and the
+   versions as `EQU`s; and reading `cocodefs.asm` instead of its symbol
+   file gives Color BASIC 1.3's SHA-1 too, as question 2's proposal
+   assumes. The alternative is `coco_roms`' own `a09.c`, built beside
+   it (`cc -w -o a09 a09.c`), which has `-Y` and the Makefile's `-D`,
+   but is code without a license.
+4. **Scope.** Proposed: what the CoCo sources use, plus a09's syntax
+   around it (all its operators, numbers and comments), with its
+   macros, `INCLUDE`, `DUP`, `IFC`/`IFD`, `PHASE`, relocating mode and
+   TSC and GNU options left out as errors. Each could come later if a
+   source needs it.
 
 ## Architecture
 
@@ -4041,6 +4149,7 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects (**done**) |
 | 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it (**done**) |
 | 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") (**done**) |
+| 11 | The `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources; getting started on the CoCo | Each of `coco_roms`' 14 ROM images builds to its original's SHA-1, and Extended Color BASIC runs under XRoar as the chapter says |
 | 11 | An `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources (`coco_roms`); the getting-started chapter on Extended BASIC under XRoar (outlined; planned after milestone 10) | Each CoCo ROM version builds to the original's SHA-1, and Extended BASIC runs under XRoar |
 
 Decisions for milestone 10 are under "Documentation (milestone 10)";
@@ -4052,7 +4161,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-25 (milestone 10 done, its last task merged in #75). Update this section whenever a PR merges.*
+*Updated 2026-11-25 (milestone 10 done, its last task merged in #75; milestone 11 planned). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -4369,15 +4478,14 @@ point to what the parts before it had said. Building it turned up a
 fix to make in `ld69` (`-D`, under "Fixes to make" below) and a
 chapter's example that had gone out of date (`tr69`'s `hello.cfg`).
 
-**Milestone 11 — outlined.** An `a09` dialect for `tr69`, for the
-CoCo's ROM sources, with the CoCo's getting-started chapter (outline
-under "The a09 dialect (milestone 11)"); planned in detail when
-milestone 10 is done.
+**Milestone 11 — planned, in review.** An `a09` dialect for `tr69`
+and `ca69 --dialect`, for the CoCo's ROM sources, with the CoCo's
+getting-started chapter: four tasks, with four questions for review
+(under "The a09 dialect (milestone 11)").
 
-**Next:** plan milestone 11 (the `a09` dialect, from the outline
-under "The a09 dialect (milestone 11)"), as a PR of its own like
-#67, with its tasks and questions for the user; or, first, the fix in
-"Fixes to make" below, if the user prefers.
+**Next:** settle milestone 11's questions and merge its plan, then
+task 1 (the dialect's text), on a branch such as `m11-text`; or the fix
+under "Fixes to make" first, if the user prefers.
 
 **CI until 2026-12-01.** The month's GitHub Actions budget is spent
 (since milestone 10, task 1, #68) and resets on 2026-12-01, so until
@@ -4399,7 +4507,10 @@ its own, when the user says):
 
 ## Open questions
 
-None at present. Settled before: milestone 10's five, in review of
+Milestone 11's four, under "The a09 dialect (milestone 11)": one
+translation per version or one for all; how symbols pass between
+ROMs; the reference a09 for the tests; and the dialect's scope. Each
+has a proposal. Settled before: milestone 10's five, in review of
 #67, under "Documentation (milestone 10)" (each marked "decided");
 milestone 9's four (the entry point, modification times and address
 sizes in the debug file, `.dbg`) in review of #61, under "Linker features and debug information
