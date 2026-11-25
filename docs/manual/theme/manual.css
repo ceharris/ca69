@@ -1,7 +1,8 @@
 /* The manual's additions to mdBook's stylesheets, on screen. */
 
-/* Tables of options and directives: the first column names them. */
-table td:first-child,
+/* Tables of options and directives: the first column names them. Each
+   name stays on one line, but a cell of several names can wrap between
+   them. */
 table td:first-child code {
     white-space: nowrap;
 }
