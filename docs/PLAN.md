@@ -3615,6 +3615,47 @@ tests); and the getting-started project builds as its chapter says.
 - Size: about 210 lines of Markdown (estimate 250), and about 60 of
   CMake, the test's script included (estimate 30).
 
+### ca69, part 1, as built (milestone 10, task 3)
+
+- **Four chapters**: "Running ca69" (`ca69-usage.md`: messages and
+  exit status, every option by group, the table of features), "The
+  source" (`ca69-source.md`: statements, comments, labels, constants,
+  names, numbers, characters and strings, long lines, the CPU, other
+  files), "Instructions and operands" (`ca69-instructions.md`: the
+  addressing modes and their forms, the 6309's operands, how sizes are
+  chosen and forced, the direct page, `.setdp`, direct segments and
+  their checks) and "Expressions" (`ca69-expressions.md`: values,
+  terms, operators by precedence, the functions that give values,
+  values known when linking, and where a constant is needed).
+- Every statement about behavior was checked by assembling it with
+  ca69 (the forms of every addressing mode, the ranges, the errors for
+  sizes, operators and functions, `-D`, `.setdp`, the include search),
+  and some were corrected that way: escapes are in strings only, not
+  character constants; `.include` looks in the directories of every
+  file being read, innermost first, before `-I`'s; `.defined`,
+  `.const` and `.referenced` are about the source so far.
+- **Links to chapters not yet written** can't be made (a draft has no
+  page), so the text names them ("see "Symbols and scopes""). The
+  task that writes a chapter turns the mentions of it into links.
+- **Examples** (`docs/manual/examples/ca69/`): the chapters include
+  `example.s` and what `--dump-code` prints for it (`example.dump`),
+  and `print.s`, with mdBook's `{{#include}}`. ctest checks that
+  `example.s` gives `example.dump` (`manual_ca69_example_dump`) and
+  that `print.s` assembles (`manual_ca69_print`, into the build tree).
+  Shorter fragments stay in the text; they were assembled by hand.
+- **The options test** (`tests/manual_options.cmake`,
+  `manual_ca69_options`): the options are read from `--help` (the
+  first column of lines starting with two spaces and `-`, split at
+  `, `), and each must be in the chapter in code, as `` `-o` `` or
+  `` `-o FILE` ``. It takes the tool and the chapter, so task 6 and
+  task 7 add a line each for ld69's and the others'. Checked to fail,
+  naming the options missing.
+- `ca69 --help` now points at the manual for `--feature`'s list.
+- For "Differences from ca65" (task 4), found while writing: `:=`
+  defines a constant, as `=` does; in ca65 it defines a label.
+- Size: about 770 lines of Markdown (estimate 900), and about 70 of
+  tests.
+
 ### The a09 dialect (milestone 11)
 
 Outlined 2026-11-25, from question 5 of milestone 10 (review of #67);
@@ -4122,7 +4163,7 @@ were settled in review of #67.
 |---|---|---|
 | 1 | The book and its tools: `docs/manual/`, the theme, the `manual` target, `tools/manual-pdf.py`, `ci.yml`'s paths, `docs/TR69.md` moved in. | merged (#68) |
 | 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | merged (#69) |
-| 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | next |
+| 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | in review (#70) |
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | |
 | 5 | ca69, part 3: the directive reference; the keywords test. | |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | |

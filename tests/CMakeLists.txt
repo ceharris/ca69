@@ -69,6 +69,23 @@ add_test(NAME install
         -DEXE=${CMAKE_EXECUTABLE_SUFFIX}
         -DVERSION=${PROJECT_VERSION}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/install_check.cmake)
+# The manual (docs/manual): each option in a tool's --help is in its
+# chapter on options (manual_options.cmake), and its examples
+# (docs/manual/examples) assemble and give the output it shows.
+set(MANUAL_DIR ${PROJECT_SOURCE_DIR}/docs/manual)
+add_test(NAME manual_ca69_options
+    COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:ca69>
+            -DCHAPTER=${MANUAL_DIR}/src/ca69-usage.md
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
+add_test(NAME manual_ca69_example_dump
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${MANUAL_DIR}/examples/ca69/example.dump
+            $<TARGET_FILE:ca69> --dump-code example.s
+    WORKING_DIRECTORY ${MANUAL_DIR}/examples/ca69)
+add_test(NAME manual_ca69_print
+    COMMAND ca69 -o ${CMAKE_CURRENT_BINARY_DIR}/manual-print.o print.s
+    WORKING_DIRECTORY ${MANUAL_DIR}/examples/ca69)
+
 # ld69 reports errors in its configuration (-C) at their position.
 add_test(NAME ld69_config_error COMMAND ld69 -C ${CMAKE_CURRENT_SOURCE_DIR}/data/bad.cfg in.o)
 set_tests_properties(ld69_config_error PROPERTIES
