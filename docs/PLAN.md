@@ -4080,6 +4080,30 @@ proposed, after #76 merged):
   neither comments nor blank lines) and 150 elsewhere (estimate 700,
   which left the sizes to task 2), and 145 of Python.
 
+### The a09 dialect in ca69 and the manual (milestone 11, task 2)
+
+- **`ca69 --dialect a09 -D NAME=VALUE`**: with the a09 dialect, ca69's
+  `-D` values go to the translation (`Tr69Options.defines`), which
+  defines them (`NAME = VALUE ; from -D`); the assembler doesn't
+  define them again, which would be a second definition. With `as9`,
+  `-D` defines constants for the assembler, as before. `--help` says
+  so.
+- **Tests**: every `tests/a09/` source now runs through `ca69
+  --dialect` too, with its `-D` values: `a09_dialect_NAME_assemble`
+  runs ca69 directly (cmake -P would take `-D`), as a fixture for
+  `a09_dialect_NAME`, which links and compares.
+- **The manual**: the `tr69` chapter gains "The a09 dialect": versions
+  from `-D` (with `greet.asm`, its translation for `-D VER=2` tested by
+  `manual_tr69_greet`, and checked by hand to give a09 1.68's bytes),
+  several files and `END`, what the translation does (names and
+  `.case -`, precedence, directives, sizes, values cut down, `ORG`),
+  and what it leaves out of a09, as the user asked in settling question
+  4; and how the `a09` dialect is checked. "Running ca69", "Legacy
+  dialects" and `ca69`'s man page say what `-D` does with `--dialect
+  a09`.
+- Size: about 20 lines of non-test source, 110 of Markdown, and 30 of
+  tests.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -4564,7 +4588,7 @@ were settled by the user, as proposed, after #76 merged.
 | Task | Work | Status |
 |---|---|---|
 | 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. With the sizes, which reach all 14 images. | merged (#77) |
-| 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | next |
+| 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | in review |
 | 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | |
 | 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | |
 
