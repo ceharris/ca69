@@ -4202,7 +4202,7 @@ were settled in review of #67.
 | 1 | The book and its tools: `docs/manual/`, the theme, the `manual` target, `tools/manual-pdf.py`, `ci.yml`'s paths, `docs/TR69.md` moved in. | merged (#68) |
 | 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | merged (#69) |
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | merged (#70) |
-| 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | in review |
+| 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | in review (#71) |
 | 5 | ca69, part 3: the directive reference; the keywords test. | |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | |
 | 7 | ar69, od69 and tr69; the appendices; the man pages. | |
