@@ -371,9 +371,11 @@ cmake --build build-manual --target manual
   Tandy Color Computer's ROMs written for a09, may be checked out at
   `../coco_roms`: milestone 11's acceptance (`docs/PLAN.md`, "The a09
   dialect (milestone 11)"). It has no license, so nothing of it is
-  copied into this repository, and its `a09.c` and `Makefile` aren't
-  built or run unless the user says so. Its `Makefile` has each ROM's
-  SHA-1. The stock a09 1.61 (Hermann Seib's) is installed as `a09` on
+  copied into this repository. The user has allowed running its
+  `Makefile` (`make verify` builds and checks every ROM; build its
+  `a09` first with `cc -w -o a09 a09.c`, since the rule's `gcc` is
+  Homebrew's GCC 14 on the main workstation, which fails there). Its
+  `Makefile` has each ROM's SHA-1. The stock a09 1.61 (Hermann Seib's) is installed as `a09` on
   the main workstation; XRoar (`brew install xroar`) runs the CoCo's
   ROMs. Like lwtools, these are developer tools: the build and the
   regular tests must not depend on them.

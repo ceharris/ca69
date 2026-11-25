@@ -3863,7 +3863,12 @@ bytes), `bas.asm` (Color BASIC 1.0 to 1.3 and 2.0, at $A000),
 Extended BASIC 2.0, at $C000, NTSC or PAL), 18,500 lines from the
 "Unravelled" books. Its `Makefile` builds 14 images with a09 and checks
 each against the original's SHA-1: an acceptance check byte for byte,
-as `ExBasROM.asm` was for milestone 7. The repository has no license,
+as `ExBasROM.asm` was for milestone 7. Checked 2026-11-25 (the user
+allowed running its `Makefile`): `make verify` gives "OK" for all 14,
+eight 8K images, two 16K and two 32K. Its `a09` rule runs `gcc` by
+name, which on the main workstation is Homebrew's GCC 14, whose headers
+don't fit the macOS SDK; building `a09` first with `cc -w -o a09 a09.c`
+gets round it. The repository has no license,
 and the code is Microsoft's and Tandy's, so none of it is copied here:
 a developer tool reads a checkout beside this one (`../coco_roms`), as
 `tools/tr69check.py` reads milestone 7's sources, and the chapter says
@@ -3983,9 +3988,8 @@ getting-started chapter says.
    `FCS` it lacks, which is simple (the last character's high bit) and
    which the acceptance check covers, through the ROMs. The
    alternative is `coco_roms`' own `a09.c`, built beside it as a
-   developer tool, as as9 is: it has `FCS`, but it is code from a
-   repository without a license, so building and running it is the
-   user's to decide (it wasn't, while planning).
+   developer tool, as as9 is (`cc -w -o a09 a09.c`, as above): it has
+   `FCS`, and it is the a09 the ROMs were checked with.
 4. **Scope.** Proposed: what the CoCo sources use, plus a09's syntax
    around it (all its operators, numbers and comments), with its
    macros, `INCLUDE`, `DUP`, `IFC`/`IFD`, `PHASE`, relocating mode and
