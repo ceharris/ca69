@@ -4588,7 +4588,7 @@ were settled by the user, as proposed, after #76 merged.
 | Task | Work | Status |
 |---|---|---|
 | 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. With the sizes, which reach all 14 images. | merged (#77) |
-| 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | in review |
+| 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | in review (#78) |
 | 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | |
 | 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | |
 
