@@ -1,0 +1,49 @@
+# ca69
+
+An assembler, linker and tools for the Motorola 6809 and the Hitachi
+6309, after ca65 and ld65 of the [cc65](https://cc65.github.io/) suite:
+sources in ca65's syntax, with the 6809's and 6309's instructions, and
+linker configurations in ld65's.
+
+| Tool | What it does |
+|---|---|
+| `ca69` | The assembler: a source file to an object file. |
+| `ld69` | The linker: object files and libraries to a binary image, S-records or Intel HEX, placed as a configuration file says; also map, label and debug files. |
+| `ar69` | The librarian: object files to a library, from which `ld69` links only what a program needs. |
+| `od69` | The object file dumper: what an object file or library holds. |
+| `tr69` | The translator: a source for a legacy 6809 assembler (Motorola's freeware `as9`) to a ca69 source that makes the same bytes. |
+
+They run on macOS, Linux, and Windows under WSL2.
+
+## Building and installing
+
+You need a C11 compiler (GCC or Clang) and CMake 3.20 or later.
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build
+cmake --install build          # in /usr/local; --prefix DIR for elsewhere
+```
+
+The manual's chapter
+[Building and installing](docs/manual/src/installing.md) says more:
+how to get the compiler and CMake on each system, where things are
+installed, and how to build the manual.
+
+## Documentation
+
+The user's manual is in [`docs/manual`](docs/manual), written in
+Markdown for [mdBook](https://rust-lang.github.io/mdBook/). Built
+(`cmake -DCA69_MANUAL=ON`, then the `manual` target), it is a set of
+web pages and a PDF.
+
+For those working on the tools: [`docs/PLAN.md`](docs/PLAN.md) has the
+design, the decisions behind it and the milestones, and
+[`docs/OBJECT.md`](docs/OBJECT.md) and
+[`docs/LIBRARY.md`](docs/LIBRARY.md) specify the object file and
+library formats.
+
+## License
+
+MIT; see [LICENSE](LICENSE).

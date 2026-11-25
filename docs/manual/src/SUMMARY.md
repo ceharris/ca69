@@ -4,7 +4,7 @@
 
 # Installing
 
-- [Building and installing]()
+- [Building and installing](installing.md)
 
 # Getting started
 
