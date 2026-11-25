@@ -4234,7 +4234,7 @@ were settled in review of #67.
 | 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | merged (#69) |
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | merged (#70) |
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | merged (#71) |
-| 5 | ca69, part 3: the directive reference; the keywords test. | in review |
+| 5 | ca69, part 3: the directive reference; the keywords test. | in review (#72) |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | |
 | 7 | ar69, od69 and tr69; the appendices; the man pages. | |
 | 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | |
