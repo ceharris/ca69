@@ -3312,16 +3312,31 @@ printed by headless Chrome:
 
 ```
 chrome --headless --no-pdf-header-footer --generate-pdf-document-outline \
-    --print-to-pdf=ca69-manual.pdf book/print.html
+    --print-to-pdf=ca69-manual.pdf print-nested.html
 ```
 
 `--generate-pdf-document-outline` turns the headings into the PDF's
 bookmarks, nested as the headings are; Apple Books shows them as its
-table of contents. Checked with Chrome 158 on macOS: a page with
-`h1` > `h2` > `h3` headings gave an outline of the same shape. A print
-stylesheet (the theme's) starts each chapter on a new page and leaves
-out the sidebar and the buttons. No `mdbook-pdf` backend: it does the
-same through Chrome, as one more thing to install.
+table of contents. Checked with mdBook 0.5.4 and Chrome 158 on macOS,
+on a small book with parts and nested chapters:
+
+- `print.html` gives each chapter's title an `h1`, however deep the
+  chapter is in `SUMMARY.md`, and has no headings for the parts
+  (`# User's guide`). So its outline is flat: a sub-chapter is beside
+  its chapter, not under it, and there are no parts.
+- It already starts each chapter on a new page: a `break-before: page`
+  `div` between chapters, in `SUMMARY.md`'s order.
+- So a script (`tools/manual-pdf.py`, Python 3 with only the standard
+  library, like the other tools) reads `SUMMARY.md`, moves each
+  chapter's headings down by its depth, puts each part's title before
+  its first chapter as an `h1`, writes `print-nested.html` and runs
+  Chrome on it. The prototype gave the outline `SUMMARY.md` has: parts,
+  then chapters, sub-chapters and their sections. Headings deeper than
+  `h6` stay `h6`, so chapters keep their own headings shallow.
+
+The theme's print stylesheet leaves out the sidebar and the buttons.
+No `mdbook-pdf` backend: it prints through Chrome too, as one more
+thing to install, and would need the same fix.
 
 **Layout:**
 
@@ -3333,10 +3348,10 @@ same through Chrome, as one more thing to install.
   `docs/` keeps the developer's notes (`PLAN.md`, `OBJECT.md`,
   `LIBRARY.md`) beside it.
 - A CMake target, `manual`, when configured with `-DCA69_MANUAL=ON`
-  (off by default, so the build never needs mdBook or Chrome): the HTML
-  in `build/manual/html/`, the PDF in `build/manual/ca69-manual.pdf`.
-  The version in the manual's title and footer is the project's
-  (`PROJECT_VERSION`).
+  (off by default, so the build never needs mdBook, Chrome or Python):
+  the HTML in `build/manual/html/`, the PDF in
+  `build/manual/ca69-manual.pdf`. The version in the manual's title and
+  footer is the project's (`PROJECT_VERSION`).
 - The manual's parts, after an introduction (what each tool is, and
   ca69's relation to ca65 and ld65):
   1. **Installing**: what the build needs and how to get it on macOS
@@ -3364,9 +3379,10 @@ same through Chrome, as one more thing to install.
      extended).
   6. Appendices: the object file and library formats, included from
      `docs/OBJECT.md` and `docs/LIBRARY.md` where they are (mdBook's
-     `{{#include}}`; task 1 checks that it reads files outside
-     `src/`), so those files stay the specifications that `CLAUDE.md`
-     says change with the code.
+     `{{#include}}`, which reads files outside `src/`: checked), so
+     those files stay the specifications that `CLAUDE.md` says change
+     with the code. Their links to `PLAN.md` and each other are
+     made to work in the book or taken out.
 - Syntax highlighting: mdBook's is highlight.js, which has no grammar
   for ca65's syntax or the 6809's mnemonics. The theme adds one for
   ca69 sources (directives, mnemonics, registers, numbers, strings,
@@ -3380,7 +3396,8 @@ same through Chrome, as one more thing to install.
 - The getting-started project and every complete example are files
   under `docs/manual/examples/`, which the chapters include (all of a
   file, or the part between `; ANCHOR: name` and `; ANCHOR_END: name`
-  lines, mdBook's own markers, which it leaves out of the text). ctest
+  lines, mdBook's own markers, which it leaves out of the text; checked
+  in a ca69 comment). ctest
   assembles and links them and compares their output with expected
   files, as the tests under `tests/` do.
 - A test that each option in each tool's `--help` is in that tool's
@@ -3389,9 +3406,11 @@ same through Chrome, as one more thing to install.
   an entry in the directive reference, saying what ca69 does with it,
   including the 6502 directives it rejects. CMake scripts (`cmake -P`),
   without mdBook, so they run in CI as the other tests do.
-- The manual's build reports broken links between chapters, with
-  mdBook's own warnings if they are enough (task 1 checks), else a
-  small check in the `manual` target; the docs workflow runs it.
+- The manual's build fails on a broken link. mdBook 0.5.4 says nothing
+  about a link to a missing page or to a missing heading (checked), so
+  the same script checks the built pages: each link within the book
+  names a page that exists and an `id` on it. The `manual` target and
+  the docs workflow run it.
 
 **Publishing.** A workflow, `.github/workflows/manual.yml`, on pushes
 and PRs that change `docs/manual/` or the workflow: it builds the HTML
@@ -3417,7 +3436,7 @@ review, as code is in the other milestones):
 
 | Task | Work | Estimate |
 |---|---|---|
-| 1 | The book and its tools: `docs/manual/` with the introduction and the parts' outline, the theme (stylesheet, print stylesheet, the two highlight.js grammars), the `manual` target with the PDF and the link check, `manual.yml`, `ci.yml`'s paths, `docs/TR69.md` moved in. | 150, and 400 of theme and scripts |
+| 1 | The book and its tools: `docs/manual/` with the introduction and the parts' outline, the theme (stylesheet, print stylesheet, the two highlight.js grammars), the `manual` target, `tools/manual-pdf.py` (the PDF's outline and the link check), `manual.yml`, `ci.yml`'s paths, `docs/TR69.md` moved in. | 150, and 400 of theme and scripts |
 | 2 | Installing: CMake `install()` rules for the five tools (there are none yet), a `README.md` for the repository, the chapter on installing. | 250, and 30 of CMake |
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | 900 |
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | 900 |
