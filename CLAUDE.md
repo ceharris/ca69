@@ -160,9 +160,12 @@ can't run (needs Docker running; builds the image the first time):
 tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebuild the image
 ```
 
-The user's manual (needs mdBook, Python 3 and Chrome or Chromium; never
-needed by the build): HTML in `build-manual/manual/html/`, the PDF in
-`build-manual/manual/ca69-manual.pdf`, after checking the links:
+The user's manual and the man pages (needs mdBook, Python 3, Chrome
+or Chromium, and pandoc; never needed by the build): HTML in
+`build-manual/manual/html/`, the PDF in
+`build-manual/manual/ca69-manual.pdf`, after checking the links, and
+the man pages in `build-manual/man/` (which `cmake --install` then
+installs):
 
 ```
 cmake -S . -B build-manual -DCA69_MANUAL=ON
@@ -285,7 +288,8 @@ cmake --build build-manual --target manual
   ctest assembles (the `manual_*` tests in `tests/CMakeLists.txt`),
   with the output they show where they show any; `manual_*_options`
   checks that each option in a tool's `--help` is in its chapter on
-  options (`tests/manual_options.cmake`), `manual_ca69_keywords` that
+  options (`tests/manual_options.cmake`; `manual_*_man_options`, in
+  its man page), `manual_ca69_keywords` that
   each keyword in ca69's scanner has an entry in the directive
   reference (`tests/manual_keywords.cmake`), and `manual_ca69_listing*`
   that a listing is the one its chapter shows, but for the first line
@@ -294,6 +298,10 @@ cmake --build build-manual --target manual
   only where it explains something (why a feature is accepted, or
   where ca69 differs), not to say that ca65 does the same: readers
   who know ca65 know that, and others don't care (review of #70).
+- `docs/man/` — the five man pages, `NAME.1.md`, made into `NAME.1`
+  by pandoc (`--from markdown-smart`, so that `--` stays two hyphens)
+  in the `manual` target, with the version and date from CMake. Options
+  are in bold, as man pages have them.
 - `tools/manual-pdf.py` — developer tool, run by the `manual` target:
   `check-links` checks the links of the built book, and `pdf` prints
   it with headless Chrome to a PDF whose bookmarks follow
@@ -323,6 +331,10 @@ cmake --build build-manual --target manual
   other change to the format is a major version.
 - Likewise the library format: `docs/LIBRARY.md` and
   `src/common/libfile.c`, changed together, under the same rules.
+- `docs/OBJECT.md` and `docs/LIBRARY.md` are also the manual's
+  appendices (`{{#include}}`d whole), so they are written to read
+  there too: no links, and mentions of this repository's files as "in
+  ca69's source", not as paths relative to `docs/`.
 
 ## Reference material
 
