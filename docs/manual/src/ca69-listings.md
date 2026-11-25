@@ -83,4 +83,4 @@ every label, with its scopes (`print::putc`), and for the
 debuggers and emulators that read those can load. With `--dialect`,
 the lines are those of the original source.
 
-`od69` prints the debug information of an object file.
+[`od69`](od69.md) prints the debug information of an object file.

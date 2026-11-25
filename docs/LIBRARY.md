@@ -1,9 +1,9 @@
 # ca69 library format
 
-Version 1.0. Written by `ar69`, read by `ar69`, `od69` and (from
-milestone 8, task 2) `ld69`. The design decisions behind it are in
-`PLAN.md` ("Libraries (milestone 8)"); this file is the specification.
-`src/common/libfile.c` implements it.
+Version 1.0. Written by `ar69`, read by `ar69`, `od69` and `ld69`.
+This is the specification; in ca69's source, `src/common/libfile.c`
+implements it, and `docs/PLAN.md` ("Libraries (milestone 8)") gives
+the decisions behind it.
 
 A library holds object files (its *members*), each whole, byte for byte
 as `ca69` wrote it, with an index of each member's name and exports. The
@@ -12,7 +12,7 @@ decodes only those.
 
 ## Conventions
 
-As in `OBJECT.md`: little-endian `u8`, `u16` and `u32`; a *string* is a
+As in object files: little-endian `u8`, `u16` and `u32`; a *string* is a
 `u32` index into the string table; a *count* is a `u32` giving the
 number of entries that follow.
 
@@ -42,7 +42,7 @@ object version.
 
 ### Directory
 
-As in `OBJECT.md`: one 12-byte entry per section (`u32` id, `u32` offset
+As in object files: one 12-byte entry per section (`u32` id, `u32` offset
 from the start of the file, `u32` size), following the header. Sections
 must lie within the file, an id may appear at most once, an absent
 section is the same as one with no entries, and ids not listed here are
@@ -59,7 +59,7 @@ the members' entries locate).
 
 ### Strings (id 1)
 
-As in `OBJECT.md`: a count, then for each string its length (`u32`) and
+As in object files: a count, then for each string its length (`u32`) and
 its bytes, with no terminator and no NUL bytes, numbered from 0.
 
 ### Members (id 2)
@@ -74,7 +74,7 @@ searches them in, and `ar69 t` lists them in):
 | `u32` | size of its object file in bytes, at least 12 |
 | count | exports, then each export's name as a string |
 
-The exports are the names in the member's exports section (`OBJECT.md`,
+The exports are the names in the member's exports section (the object file format's
 id 5), in the same order. Two members may export the same name (`ar69`
 warns when it adds the second); `ld69` links the first in library order
 that a program needs.
@@ -87,7 +87,7 @@ order, with nothing between them, but a reader doesn't rely on that.
 Members may not overlap.
 
 A reader checks the index (the rules above) when it reads the library,
-and a member's object (`OBJECT.md`) only when it decodes it: `ld69`
+and a member's object (the object file format) only when it decodes it: `ld69`
 decodes the members it links, `od69` all of them.
 
 ## Example

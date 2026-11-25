@@ -112,6 +112,7 @@ Under the prefix, these are installed:
 |---|---|
 | `bin` | The tools: `ca69`, `ld69`, `ar69`, `od69` and `tr69`. |
 | `share/doc/ca69` | The license (`LICENSE`), and the source's `README.md`. |
+| `share/man/man1` | The man pages, `ca69.1` and the others, if you built them with the manual (below). |
 
 The prefix's `bin` directory needs to be on your `PATH`. `/usr/local/bin`
 usually is. For `~/.local/bin`, if it isn't already, add a line like
@@ -148,6 +149,9 @@ This manual is in the source, in `docs/manual`, written in Markdown for
   or `cargo install mdbook` if you have Rust.
 - Python 3.
 - Google Chrome or Chromium, which makes the PDF.
+- [pandoc](https://pandoc.org/), which makes the man pages: on macOS,
+  `brew install pandoc`; on Debian and Ubuntu, `sudo apt install
+  pandoc`; on Fedora, `sudo dnf install pandoc`.
 
 Configure the build with the manual, and build it:
 
@@ -157,5 +161,7 @@ cmake --build build --target manual
 ```
 
 The web pages are then in `build/manual/html`, starting from
-`index.html`, and the PDF is `build/manual/ca69-manual.pdf`. The build
-fails if a link in the manual leads nowhere.
+`index.html`, the PDF is `build/manual/ca69-manual.pdf`, and the man
+pages are in `build/man`. The build fails if a link in the manual
+leads nowhere. Install as above, and the man pages are installed with
+the tools: then `man ca69` shows the summary of `ca69`'s options.

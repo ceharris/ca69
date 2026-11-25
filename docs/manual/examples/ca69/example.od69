@@ -1,0 +1,4 @@
+segment CODE: absolute, align 1, 7 bytes
+  0000: 86 41 bd 00 00 20 f9
+  fixup 0003 WORD = putc  at example.s:3:17
+import putc: absolute  at example.s:1:17
