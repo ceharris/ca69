@@ -33,7 +33,9 @@ Claude's per-machine memory directory:
   without merging it, and left review comments on it, at the top level or
   inline on the code. Read both kinds: `gh pr view <n> --comments` shows
   top-level comments and reviews; inline comments need
-  `gh api repos/ceharris/ca69/pulls/<n>/comments`.
+  `gh api repos/ceharris/ca69/pulls/<n>/comments`. If the review is
+  still pending (not submitted), don't read its draft comments another
+  way: tell the user they forgot to submit it, and wait.
 - Each PR is a unit sized for review by a human: one coherent change,
   typically a few hundred lines of non-test code. Milestones larger than that
   are split into several tasks, each its own PR (e.g. milestone 1 might be
