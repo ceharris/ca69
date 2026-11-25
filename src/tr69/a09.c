@@ -1331,6 +1331,7 @@ static void locate(Ctx *c, int k, Pseudo op)
         sb_free(&e.text);
         break;
     case PS_FILL:
+        /* The value, then the count, as RMB's. */
         i = expr(&q, i, &e, 0);
         sb_free(&e.text);
         i = skip_blank(c->l, i);
@@ -1339,7 +1340,7 @@ static void locate(Ctx *c, int k, Pseudo op)
             break;
         }
         i++;
-        /* fall through: the count */
+        /* fall through */
     case PS_RMB:
     case PS_RZB:
         expr(&q, i, &n, 0);
