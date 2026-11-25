@@ -3422,56 +3422,80 @@ thing to install, and would need the same fix.
   names a page that exists and an `id` on it. The `manual` target and
   the docs workflow run it.
 
-**Publishing.** A workflow, `.github/workflows/manual.yml`, on pushes
-and PRs that change `docs/manual/` or the workflow: it builds the HTML
-and the PDF, and on `main` deploys them to GitHub Pages (the PDF linked
-from the introduction), as emma65's `pages.yml` does. It runs on
-an ARM64 runner if Chromium prints the PDF there as Chrome does
-(task 1 finds out), else on `ubuntu-24.04`, whose image has Chrome; it
-takes about a minute, and only when the manual changes. `ci.yml` ignores the manual's Markdown, stylesheets and
-scripts, but not its examples, which ctest builds: its `paths-ignore`
-becomes `paths` with exclusions (`'**'`, `'!**.md'`,
-`'!docs/manual/**'`, `'docs/manual/examples/**'`). GitHub Pages isn't
-offered for a private repository on the free plan (question 1).
+**Publishing** (decided, by the user, in review of #67): while the
+repository is private, the manual is built locally (the `manual`
+target), and the user checks the HTML, PDF and man pages with local
+tools. No workflow builds it or uploads it in this milestone. GitHub
+Pages isn't offered for a private repository on the free plan; when
+the repository is made public, a workflow is added that builds the
+manual and deploys it to Pages (the PDF linked from the introduction),
+as emma65's `pages.yml` does (`CLAUDE.md` lists it with the other
+steps for going public). `ci.yml` ignores the manual's Markdown,
+stylesheets and scripts, but not its examples, which ctest builds: its
+`paths-ignore` becomes `paths` with exclusions (`'**'`, `'!**.md'`,
+`'!docs/manual/**'`, `'docs/manual/examples/**'`).
 
-**Getting started**: one project, two modules and a library, through
-each tool: write the sources and a linker configuration, assemble,
-look at the listing, link to S-records and read the map, make a
-library of the common code and link against it, and look into an
-object with `od69` when something goes wrong. Which machine it targets
-is question 2.
+**Getting started** (decided, by the user, in review of #67: both of
+the following, as two chapters of the part):
+
+- **A small 6809 board**, the main chapter, with the detail and the
+  explanation: a generic board (RAM at $0000, a 6850 ACIA, ROM at
+  $E000), the primary use of the tools. One project, two modules and a
+  library, through each tool: write the sources and a linker
+  configuration, assemble, look at the listing, link to S-records and
+  read the map, make a library of the common code and link against it,
+  and look into an object with `od69` when something goes wrong. It
+  isn't run, since there is no emulator of such a board to point
+  everyone at. Its project is under `docs/manual/examples/`, built by
+  ctest.
+- **Extended BASIC on the CoCo**, brief: the Tandy Color Computer's
+  BASIC translated with `tr69`, assembled and linked into ROM images
+  with ld69's raw binary output, and run under XRoar, which loads ROM
+  images (Color BASIC at $A000, Extended Color BASIC at $8000). It
+  shows `tr69` on a well-known machine anyone can run. Its source is
+  question 5: `reference/ExBasROM.asm` is not the CoCo's BASIC but a
+  port for a board with a serial console (a UART at $A000, BASIC at
+  $DB00), and the CoCo's BASIC is Microsoft's and Tandy's, so it can't
+  be in the repository; the chapter says where to get it, and it is
+  checked by hand (or by a developer tool, as `tools/tr69check.py`
+  checks milestone 7's sources), not by ctest.
 
 **Tasks** (estimates in lines of Markdown; each PR's text is the
 review, as code is in the other milestones):
 
 | Task | Work | Estimate |
 |---|---|---|
-| 1 | The book and its tools: `docs/manual/` with the introduction and the parts' outline, the theme (stylesheet, print stylesheet, the two highlight.js grammars), the `manual` target, `tools/manual-pdf.py` (the PDF's outline and the link check), `manual.yml`, `ci.yml`'s paths, `docs/TR69.md` moved in. | 150, and 400 of theme and scripts |
+| 1 | The book and its tools: `docs/manual/` with the introduction and the parts' outline, the theme (stylesheet, print stylesheet, the two highlight.js grammars), the `manual` target, `tools/manual-pdf.py` (the PDF's outline and the link check), `ci.yml`'s paths, `docs/TR69.md` moved in. | 150, and 400 of theme and scripts |
 | 2 | Installing: CMake `install()` rules for the five tools (there are none yet), a `README.md` for the repository, the chapter on installing. | 250, and 30 of CMake |
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | 900 |
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | 900 |
 | 5 | ca69, part 3: the directive reference; the keywords test. | 1,200 |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | 900 |
 | 7 | ar69, od69 and tr69; the appendices; the five man pages, made by the `manual` target and installed, and the options test extended to them. | 400, and 350 of man pages |
-| 8 | Getting started, with its project under `docs/manual/examples/` built by ctest. Milestone 10 done. | 500 |
+| 8 | Getting started on a small 6809 board, with its project under `docs/manual/examples/` built by ctest. | 500 |
+| 9 | Extended BASIC on the CoCo: `tr69`, ld69's ROM images, XRoar; whatever the source needs of `tr69`'s `as9` dialect, if it is written for as9 (question 5). Milestone 10 done. | 200, and the dialect's needs |
 
 Done when the manual builds as HTML and as a PDF with bookmarks, with
 no broken links, and the man pages build and install; every option
 and keyword is in the manual, and every option in its man page (the
-tests); the
-getting-started project builds as the chapter says; and the manual is
-on GitHub Pages (or, while the repository is private, the workflow's
-artifact; question 1).
+tests); the getting-started project builds as its chapter says; and
+the CoCo's BASIC, translated and linked as its chapter says, runs
+under XRoar.
 
-**Questions** (a proposal for each):
+**Questions** (a proposal for each; the first four settled in review
+of #67):
 
-1. **GitHub Pages while the repository is private.** Proposed: the
+1. **GitHub Pages while the repository is private** (decided: built
+   locally, with no workflow until the repository is public; see
+   "Publishing" above). Proposed: the
    workflow builds the HTML and PDF on every change and uploads them as
    an artifact (downloadable from the run for 90 days), and the deploy
    job is turned on when the repository is made public. The
    alternatives: make it public first, or a paid plan, which offers
    Pages for private repositories.
-2. **The machine for getting started.** Proposed: a small generic
+2. **The machine for getting started** (decided: both the generic
+   board, in detail, and the CoCo, briefly; see "Getting started"
+   above). Proposed: a small generic
    6809 board (RAM at $0000, a 6850 ACIA, ROM at $E000) and a program
    that prints to the ACIA, without running it, since there is no
    emulator to point everyone at. The alternatives: the SB 6809 Mk2
@@ -3483,10 +3507,19 @@ artifact; question 1).
    Proposed: none in this milestone; `--help` and the manual cover the
    options. pandoc could make them from a page per tool later, if
    wanted. The user chose to have them in this milestone.
-4. **The formats as appendices.** Proposed: `docs/OBJECT.md` and
-   `docs/LIBRARY.md` in the manual, as above, for writers of tools that
-   read the files. The alternative is to leave them out, as cc65's
-   manual leaves out its object format.
+4. **The formats as appendices** (decided: yes, as proposed).
+   Proposed: `docs/OBJECT.md` and `docs/LIBRARY.md` in the manual, as
+   above, for writers of tools that read the files. The alternative is
+   to leave them out, as cc65's manual leaves out its object format.
+5. **The source of the CoCo's BASIC** (new, from the review). Not
+   `reference/ExBasROM.asm` (above). Which source the user has in mind
+   for Color BASIC and Extended Color BASIC, and for which assembler
+   it is written, settles how much task 9 needs: a source for as9, or
+   one `tr69`'s `as9` dialect reads, needs only the chapter; one for
+   another assembler needs a new dialect, which would be a milestone
+   of its own rather than part of this one. Proposed: the user names
+   the source; task 9 waits until it is known, and moves out of this
+   milestone if it needs a new dialect.
 
 ## Architecture
 
@@ -3633,7 +3666,7 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 7 | Translating legacy sources: `tr69` and `ca69 --dialect`, the `as9` dialect first; the linker configuration the translation implies (`--ld-config`) | `ExBasROM.asm` translates to as9's bytes, and `msbasic.s` to `msbasic.bin`, which the Mk2 runs (**done**) |
 | 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects (**done**) |
 | 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it (**done**) |
-| 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML on GitHub Pages and one PDF | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") |
+| 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), its getting-started project builds, and the CoCo's BASIC built as it says runs under XRoar |
 
 Decisions for milestone 10 are under "Documentation (milestone 10)".
 Decisions for milestones 5, 6, 8 and 9 are under "Milestones 5, 6, 8
@@ -3933,20 +3966,19 @@ task 4)"), task 5 to about 650 ("The debug file as built (milestone 9,
 task 5)").
 
 **Milestone 10 — planned.** Documentation: the user's manual, in
-Markdown with mdBook. Planned in #67 as eight tasks (decisions,
+Markdown with mdBook. Planned in #67 as nine tasks (decisions,
 the tasks and their estimates under "Documentation (milestone 10)");
-three of its four questions are open below (man pages were decided:
-in task 7).
+its first four questions were settled in review of #67, and a fifth
+(the source of the CoCo's BASIC) is open below.
 
-**Next:** settle milestone 10's questions in review of the plan, then
-task 1 (the book and its tools).
+**Next:** merge the plan (#67), then task 1 (the book and its tools).
+Question 5 (the CoCo's BASIC) needs an answer before task 9.
 
 ## Open questions
 
-Milestone 10's three, each with a proposal, under "Documentation
-(milestone 10)": GitHub Pages while the repository is private, the
-machine for getting started, and the file formats as appendices.
-(Its man pages were settled in review of #67: in task 7.)
+Milestone 10's fifth, under "Documentation (milestone 10)": the
+source of the CoCo's BASIC for task 9. Its other four were settled in
+review of #67 (each marked "decided" there).
 
 Settled before: milestone 9's four (the entry
 point, modification times and address sizes in the debug file, `.dbg`)

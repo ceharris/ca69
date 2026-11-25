@@ -98,6 +98,10 @@ Claude's per-machine memory directory:
   approve their own PRs), require the four CI jobs that run on PRs
   (Linux and the developer tools; not macOS or Windows) to pass, and block
   force-pushes and deletion. If CI job names change, update the ruleset.
+  Also add a workflow that builds the user's manual and deploys it to
+  GitHub Pages, as emma65's `pages.yml` does (`docs/PLAN.md`,
+  "Documentation (milestone 10)"); until then the manual is built
+  locally.
 
 ## Build and test
 
