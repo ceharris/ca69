@@ -285,7 +285,9 @@ cmake --build build-manual --target manual
   ctest assembles (the `manual_*` tests in `tests/CMakeLists.txt`),
   with the output they show where they show any; `manual_*_options`
   checks that each option in a tool's `--help` is in its chapter on
-  options (`tests/manual_options.cmake`). A change to a tool's
+  options (`tests/manual_options.cmake`), and `manual_ca69_listing*`
+  that a listing is the one its chapter shows, but for the first line
+  (`tests/manual_listing.cmake`). A change to a tool's
   options or output changes the manual with it. Mention ca65 or ld65
   only where it explains something (why a feature is accepted, or
   where ca69 differs), not to say that ca65 does the same: readers

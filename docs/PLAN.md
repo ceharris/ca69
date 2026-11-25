@@ -3656,6 +3656,44 @@ tests); and the getting-started project builds as its chapter says.
 - Size: about 770 lines of Markdown (estimate 900), and about 70 of
   tests.
 
+### ca69, part 2, as built (milestone 10, task 4)
+
+- **Nine chapters**: "Symbols and scopes" (labels, cheap locals,
+  unnamed labels, `.set`, scopes, modules and address sizes,
+  references, scoped names outside the assembler), "Segments"
+  (choosing one, direct segments, `.res` and `.align`, `.org` and
+  `.reloc`), "Macros and .repeat", "Conditional assembly" (with the
+  messages and `.assert`), "Structures, unions and enums", "Text and
+  tokens" (`.define`, the token functions, the character map, how
+  names are read), "Listings and debug information", "Legacy dialects"
+  (a short chapter on `--dialect`, pointing at the one on `tr69`, so
+  that the part's outline is all written) and "Differences from ca65",
+  gathered from the differences this plan records, ca65 2.19's
+  options, and the directives and features left out.
+- Every example and statement about behavior was assembled with ca69,
+  which corrected two things: an error in a macro's argument is
+  reported at the argument in the call, not at the body's line (the
+  note at the call is there either way); and with `--dialect`, the
+  listing shows the translated lines, only the messages using the
+  original's line numbers ("Running ca69" said otherwise, and was
+  fixed).
+- **Links.** The mentions of chapters in task 3's text are links now,
+  and new text links to written chapters and their sections. Mentions
+  of the directive reference and of ld69's chapters wait for tasks 5
+  and 6.
+- **Examples and their tests**: `scopes.s`, `segments.s`, `macros.s`
+  and `structs.s` are included whole and assembled by ctest
+  (`manual_ca69_NAME`); `listing.s` is listed both ways, and
+  `tests/manual_listing.cmake` compares each listing with the one the
+  chapter includes (`listing.lst`, `listing-expansions.lst`), leaving
+  out the first line, which has the version, so that a new version
+  doesn't change the manual's files. (CMake's `REGEX REPLACE` takes
+  `^` to match again after each replacement, so the script cuts the
+  first line with `string(FIND)`.)
+- Size: about 990 lines of Markdown (estimate 900), with the short
+  chapter on dialects that the estimate didn't count, and about 170 of
+  examples and 45 of tests.
+
 ### The a09 dialect (milestone 11)
 
 Outlined 2026-11-25, from question 5 of milestone 10 (review of #67);
@@ -4164,7 +4202,7 @@ were settled in review of #67.
 | 1 | The book and its tools: `docs/manual/`, the theme, the `manual` target, `tools/manual-pdf.py`, `ci.yml`'s paths, `docs/TR69.md` moved in. | merged (#68) |
 | 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | merged (#69) |
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | merged (#70) |
-| 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | next |
+| 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | in review |
 | 5 | ca69, part 3: the directive reference; the keywords test. | |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | |
 | 7 | ar69, od69 and tr69; the appendices; the man pages. | |
