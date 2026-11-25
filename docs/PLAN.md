@@ -3901,7 +3901,7 @@ task 4)"), task 5 to about 650 ("The debug file as built (milestone 9,
 task 5)").
 
 **Milestone 10 — planned.** Documentation: the user's manual, in
-Markdown with mdBook. Planned in this PR as eight tasks (decisions,
+Markdown with mdBook. Planned in #67 as eight tasks (decisions,
 the tasks and their estimates under "Documentation (milestone 10)");
 its four questions are open below.
 
