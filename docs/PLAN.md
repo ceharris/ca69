@@ -4238,7 +4238,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-25 (milestone 11 planned in #76, its questions settled). Update this section whenever a PR merges.*
+*Updated 2026-11-25 (milestone 11, task 1 merged in #77). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -4563,14 +4563,15 @@ were settled by the user, as proposed, after #76 merged.
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. With the sizes, which reach all 14 images. | in review (#77) |
-| 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | |
+| 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. With the sizes, which reach all 14 images. | merged (#77) |
+| 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | next |
 | 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | |
 | 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | |
 
-**Next:** milestone 11, task 1 (the dialect's text), on a branch such
-as `m11-text`; or the fix under "Fixes to make" first, if the user
-prefers.
+**Next:** milestone 11, task 2 (`ca69 --dialect a09` with `-D`, and the
+manual's description of the dialect with what it leaves out of a09),
+on a branch such as `m11-dialect`; or the fix under "Fixes to make"
+first, if the user prefers.
 
 **CI until 2026-12-01.** The month's GitHub Actions budget is spent
 (since milestone 10, task 1, #68) and resets on 2026-12-01, so until
