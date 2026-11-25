@@ -56,7 +56,7 @@ it in the same word (`-DDEBUG`).
 
 On the 6809, the 6309's instructions and registers are errors. A
 source can also choose its CPU with `.setcpu "6309"` (see
-"Instructions and operands"), which takes effect from where it is.
+[Instructions and operands](ca69-instructions.md)), which takes effect from where it is.
 
 ### Symbols
 
@@ -91,7 +91,7 @@ be written in any case.
 
 | Feature | |
 |---|---|
-| `lt_gt_bytes` | `<` and `>` before a value give its low and high byte, rather than forcing an operand's size (see "Instructions and operands"). |
+| `lt_gt_bytes` | `<` and `>` before a value give its low and high byte, rather than forcing an operand's size (see [Instructions and operands](ca69-instructions.md)). |
 | `string_escapes` | In strings, `\` starts an escape: `\\`, `\'`, `\"`, `\t`, `\r`, `\n`, and `\xNN` for the character with the hex code `NN`. |
 | `c_comments` | `/* ... */` is a comment, which may run over several lines. Comments don't nest. |
 | `line_continuations` | A `\` at the end of a line joins the next line to it. Also `.linecont +`. |
@@ -131,7 +131,7 @@ Both options may be given more than once.
 | `--list-expansions` | List the lines of macro expansions too, not only the lines that call the macros. |
 | `--pagelength N` | Split the listing into pages of `N` lines, from 32 to 127, each starting with a form feed and the listing's header. `-1`, the default, makes no pages. `.pagelength` in the source wins. |
 
-The chapter "Listings and debug information" describes the listing.
+The chapter [Listings and debug information](ca69-listings.md) describes the listing.
 
 ### Debug information
 
@@ -148,11 +148,12 @@ source does the same as `-g`.
 
 | Option | |
 |---|---|
-| `--dialect NAME` | The source is written for a legacy assembler: `as9`, the Motorola freeware 6809 assembler. It is translated as `tr69` translates it, and assembled. Messages and the listing give the original's lines. |
+| `--dialect NAME` | The source is written for a legacy assembler: `as9`, the Motorola freeware 6809 assembler. It is translated as `tr69` translates it, and assembled. Messages give the original's file and line numbers, and the listing shows the translated lines. |
 | `--dialect-feature NAME` | With `--dialect`, read the dialect with an extension: `parentheses`, for terms grouped in `(` and `)`. |
 | `--ld-config FILE` | With `--dialect`, also write to `FILE` the linker configuration that the translation implies: each `ORG` at its address. |
 
-The chapter on `tr69` describes the translation.
+[Legacy dialects](ca69-dialects.md) says more, and the chapter on
+[tr69](tr69.md) describes the translation.
 
 ### Help
 

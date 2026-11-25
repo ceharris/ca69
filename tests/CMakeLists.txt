@@ -85,6 +85,22 @@ add_test(NAME manual_ca69_example_dump
 add_test(NAME manual_ca69_print
     COMMAND ca69 -o ${CMAKE_CURRENT_BINARY_DIR}/manual-print.o print.s
     WORKING_DIRECTORY ${MANUAL_DIR}/examples/ca69)
+foreach(example scopes segments macros structs)
+    add_test(NAME manual_ca69_${example}
+        COMMAND ca69 -o ${CMAKE_CURRENT_BINARY_DIR}/manual-${example}.o ${example}.s
+        WORKING_DIRECTORY ${MANUAL_DIR}/examples/ca69)
+endforeach()
+add_test(NAME manual_ca69_listing
+    COMMAND ${CMAKE_COMMAND} -DCA69=$<TARGET_FILE:ca69> -DSOURCE=listing.s
+            -DEXPECTED=listing.lst -DOUT=${CMAKE_CURRENT_BINARY_DIR}/manual-listing
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_listing.cmake
+    WORKING_DIRECTORY ${MANUAL_DIR}/examples/ca69)
+add_test(NAME manual_ca69_listing_expansions
+    COMMAND ${CMAKE_COMMAND} -DCA69=$<TARGET_FILE:ca69> -DSOURCE=listing.s
+            -DEXPECTED=listing-expansions.lst -DOPTIONS=--list-expansions
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/manual-listing-expansions
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_listing.cmake
+    WORKING_DIRECTORY ${MANUAL_DIR}/examples/ca69)
 
 # ld69 reports errors in its configuration (-C) at their position.
 add_test(NAME ld69_config_error COMMAND ld69 -C ${CMAKE_CURRENT_SOURCE_DIR}/data/bad.cfg in.o)
