@@ -8,8 +8,9 @@ too, assembles the translation with ca69, links it with ld69 to
 S-records, and compares the two S-record files as memory with
 `srec_compare` (`tests/support/`), as the tests compared with as9 do.
 `a09_dialect_NAME` does the same with the translation made as ca69 reads
-the source (`ca69 --dialect a09 --ld-config ...`), for sources without
-`-D` values.
+the source (`ca69 --dialect a09 -D ... --ld-config ...`), run directly
+by `a09_dialect_NAME_assemble`, since cmake would take `-D` as its own
+option.
 
 The expected S-records are written by `tools/a09ref.py` and committed;
 regular test runs never need a09 (see "Reference material" in
@@ -29,7 +30,7 @@ Configured with `-DCA69_A09_CHECK=ON`, the build also has
   in: an image made with errors is no reference.
 - **Versions.** Lines `; -D NAME=VALUE` before the first statement give
   the values that a09's `-D` would: ctest passes them to `tr69` as
-  `--define NAME=VALUE`. Stock a09's own `-D` defines nothing a source
+  `--define NAME=VALUE`, and to `ca69` as `-D NAME=VALUE`. Stock a09's own `-D` defines nothing a source
   can use, so `tools/a09ref.py` gives a09 the same values as `EQU`s, in
   a file it reads before the source.
 - **`SETDP` first, if at all.** a09 doesn't reset its direct page

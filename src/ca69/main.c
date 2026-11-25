@@ -26,7 +26,8 @@ static void usage(FILE *out)
           "                   file's name, with its extension replaced by .o)\n"
           "  --cpu CPU        Target CPU: 6809 (default) or 6309\n"
           "  -D NAME[=VALUE]  Define a constant (default 0) before the first line;\n"
-          "                   VALUE is decimal, $hex or 0xhex\n"
+          "                   VALUE is decimal, $hex or 0xhex. With --dialect a09,\n"
+          "                   the value a09's -D gives, which decides its ifs\n"
           "  --feature NAME   Turn on a feature (as .feature): lt_gt_bytes, or one\n"
           "                   that changes how text is read (the manual lists\n"
           "                   them, in \"Running ca69\")\n"
@@ -482,6 +483,19 @@ int main(int argc, char **argv)
             diag_error(NULL, "the %s dialect has no feature '%s' (%s)", dialect_name,
                            features[i], tr69_features_note(dialect.dialect));
     }
+    /* With the a09 dialect, -D gives a09's -D values to the translation,
+       which defines them; the assembler doesn't again. */
+    Tr69Define *dialect_defines = NULL;
+    if (dialect_name && dialect.dialect == TR69_DIALECT_A09 && opt.ndefines) {
+        dialect_defines = xcalloc(opt.ndefines, sizeof *dialect_defines);
+        for (size_t i = 0; i < opt.ndefines; i++) {
+            dialect_defines[i].name = defines[i].name;
+            dialect_defines[i].value = defines[i].value;
+        }
+        dialect.defines = dialect_defines;
+        dialect.ndefines = opt.ndefines;
+        opt.ndefines = 0;
+    }
     const Tr69Options *dp = dialect_name ? &dialect : NULL;
     if (diag_error_count() == 0) {
         if (!input)
@@ -493,5 +507,6 @@ int main(int argc, char **argv)
     }
     free_options(dirs, bin_dirs, defines, names);
     free(features);
+    free(dialect_defines);
     return diag_error_count() ? 1 : 0;
 }
