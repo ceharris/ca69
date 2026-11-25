@@ -1191,7 +1191,8 @@ endforeach()
 # named relative to it, so the names the translation shows don't depend
 # on where the tree is.
 set(TR69_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/tr69)
-foreach(f sample.asm error.asm far.asm tokens.asm parens.asm)
+foreach(f sample.asm error.asm far.asm tokens.asm parens.asm a09-first.asm a09-second.asm
+          a09-errors.asm)
     configure_file(data/tr69/${f} ${TR69_TEST_DIR}/${f} COPYONLY)
 endforeach()
 function(tr69_output_test name expected)
@@ -1233,6 +1234,34 @@ tr69_message_test(tr69_unknown_dialect "tr69 has no dialect 'lwasm'" --dialect l
 tr69_message_test(tr69_no_input "no input file" --dialect as9)
 tr69_message_test(tr69_input_as_output "'sample.asm' is an input file; name another output with -o"
     --dialect as9 -o sample.asm sample.asm)
+# The a09 dialect: one version's translation (from --define), of two
+# files read as one, the first ending at END; and its messages.
+tr69_output_test(tr69_a09_translation tr69/a09.s
+    ${CMAKE_COMMAND} -E rm -f a09.s
+    THEN $<TARGET_FILE:tr69> --dialect a09 --define VER=2 -o a09.s a09-first.asm
+         a09-second.asm
+    THEN ${CMAKE_COMMAND} -E cat a09.s)
+tr69_output_test(tr69_a09_assembles empty.out
+    ${CMAKE_COMMAND} -E rm -f a09-asm.s a09-asm.o
+    THEN $<TARGET_FILE:tr69> --dialect a09 --define VER=2 -o a09-asm.s a09-first.asm
+         a09-second.asm
+    THEN $<TARGET_FILE:ca69> -o a09-asm.o a09-asm.s)
+tr69_message_test(tr69_a09_condition
+    "a09-errors.asm:2:17: error: tr69 needs to know if's condition"
+    --dialect a09 -o none.s a09-errors.asm)
+tr69_message_test(tr69_a09_unsupported
+    "a09-errors.asm:5:9: error: a09's MACRO isn't supported by tr69's a09 dialect"
+    --dialect a09 -o none.s a09-errors.asm)
+tr69_message_test(tr69_a09_local_label
+    "a09-errors.asm:6:17: error: a09's local labels \\('1B'\\) aren't supported"
+    --dialect a09 -o none.s a09-errors.asm)
+tr69_message_test(tr69_define_not_a09
+    "-D defines a name for the a09 dialect: the as9 dialect has none"
+    --dialect as9 --define X=1 sample.asm)
+tr69_message_test(tr69_a09_no_features
+    "the a09 dialect has no feature 'parentheses' \\(it has none\\)"
+    --dialect a09 --dialect-feature parentheses a09-first.asm)
+
 # Each line of the translation after the line it came from.
 tr69_output_test(tr69_dump_lines tr69/sample.lines
     $<TARGET_FILE:tr69> --dialect as9 --dump-lines sample.asm)
@@ -1319,6 +1348,48 @@ foreach(src ${AS9_TEST_SOURCES})
                 THEN $<TARGET_FILE:srec_compare> ${name}-d.s19
                      ${CMAKE_CURRENT_SOURCE_DIR}/as9/${name}.s19
         WORKING_DIRECTORY ${AS9_TEST_DIR})
+endforeach()
+
+# Tests compared with a09 (tests/a09/README.md), as those compared with
+# as9: each NAME.asm, translated by tr69 with the values of its
+# "; -D NAME=VALUE" lines, assembled and linked, must hold the bytes a09
+# made, NAME.s19 (written by tools/a09ref.py).
+set(A09_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/a09)
+file(MAKE_DIRECTORY ${A09_TEST_DIR})
+file(GLOB A09_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/a09/*.asm)
+foreach(src ${A09_TEST_SOURCES})
+    get_filename_component(name ${src} NAME_WE)
+    file(STRINGS ${src} define_lines REGEX "^; -D [A-Za-z][A-Za-z0-9_.]*=[^ ]+")
+    set(defines "")
+    foreach(line ${define_lines})
+        string(REGEX REPLACE "^; -D ([^ ]+).*" "\\1" def "${line}")
+        list(APPEND defines --define ${def})
+    endforeach()
+    add_test(NAME a09_${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                ${CMAKE_COMMAND} -E rm -f ${name}.s ${name}.cfg ${name}.o ${name}.s19
+                THEN $<TARGET_FILE:tr69> --dialect a09 ${defines} -o ${name}.s
+                     --ld-config ${name}.cfg ${src}
+                THEN $<TARGET_FILE:ca69> -o ${name}.o ${name}.s
+                THEN $<TARGET_FILE:ld69> --config ${name}.cfg -o ${name}.s19 ${name}.o
+                THEN $<TARGET_FILE:srec_compare> ${name}.s19
+                     ${CMAKE_CURRENT_SOURCE_DIR}/a09/${name}.s19
+        WORKING_DIRECTORY ${A09_TEST_DIR})
+    # The same, translated as ca69 reads it, for sources without -D.
+    if(NOT defines)
+        add_test(NAME a09_dialect_${name}
+            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                    ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                    ${CMAKE_COMMAND} -E rm -f ${name}-d.cfg ${name}-d.o ${name}-d.s19
+                    THEN $<TARGET_FILE:ca69> --dialect a09 --ld-config ${name}-d.cfg
+                         -o ${name}-d.o ${src}
+                    THEN $<TARGET_FILE:ld69> --config ${name}-d.cfg -o ${name}-d.s19
+                         ${name}-d.o
+                    THEN $<TARGET_FILE:srec_compare> ${name}-d.s19
+                         ${CMAKE_CURRENT_SOURCE_DIR}/a09/${name}.s19
+            WORKING_DIRECTORY ${A09_TEST_DIR})
+    endif()
 endforeach()
 
 add_test(NAME od69_version COMMAND od69 --version)
