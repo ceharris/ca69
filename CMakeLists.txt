@@ -19,6 +19,7 @@ option(CA69_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer
 option(CA69_LWASM_CHECK "Add golden-check/golden-update targets (requires lwasm and Python 3)" OFF)
 option(CA69_CA65_CHECK "Add ca65ref-check/ca65ref-update targets (requires cc65 and Python 3)" OFF)
 option(CA69_AS9_CHECK "Add as9ref-check/as9ref-update targets (requires as9 and Python 3)" OFF)
+option(CA69_A09_CHECK "Add a09ref-check/a09ref-update targets (requires a09 and Python 3)" OFF)
 option(CA69_MANUAL "Add the manual target: the user's manual as HTML and a PDF (requires mdBook, Python 3 and Chrome or Chromium)" OFF)
 
 # Warning flags, applied to our own targets only.
@@ -115,6 +116,20 @@ if(CA69_AS9_CHECK)
     add_custom_target(as9ref-update
         COMMAND ${_as9ref_cmd} update --as9 ${AS9_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/as9
         COMMENT "Updating the tests compared with as9 from as9"
+        USES_TERMINAL)
+endif()
+
+if(CA69_A09_CHECK)
+    find_program(A09_EXECUTABLE NAMES a09-1_68 a09 REQUIRED)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(_a09ref_cmd ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/a09ref.py)
+    add_custom_target(a09ref-check
+        COMMAND ${_a09ref_cmd} check --a09 ${A09_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/a09
+        COMMENT "Checking the tests compared with a09 against a09"
+        USES_TERMINAL)
+    add_custom_target(a09ref-update
+        COMMAND ${_a09ref_cmd} update --a09 ${A09_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/a09
+        COMMENT "Updating the tests compared with a09 from a09"
         USES_TERMINAL)
 endif()
 

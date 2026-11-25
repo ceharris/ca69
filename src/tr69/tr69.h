@@ -16,27 +16,44 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "common/srcpos.h"
 #include "common/strbuf.h"
 
 /* The legacy assemblers whose sources can be translated. */
 typedef enum Tr69Dialect {
-    TR69_DIALECT_AS9 /* the Motorola freeware 6809 assembler */
+    TR69_DIALECT_AS9, /* the Motorola freeware 6809 assembler */
+    TR69_DIALECT_A09  /* a09, L. C. Benschop's and Hermann Seib's assembler */
 } Tr69Dialect;
 
-/* The dialect called `name` ("as9"), or false if there is none. */
+/* The dialect called `name` ("as9", "a09"), or false if there is none. */
 bool tr69_find_dialect(const char *name, Tr69Dialect *dialect);
+
+/* The dialect's name. */
+const char *tr69_dialect_name(Tr69Dialect dialect);
+
+/* What features the dialect has, for messages: "it has parentheses". */
+const char *tr69_features_note(Tr69Dialect dialect);
+
+/* A symbol defined before the first line (a09's -D). */
+typedef struct Tr69Define {
+    const char *name;
+    int32_t value;
+} Tr69Define;
 
 typedef struct Tr69Options {
     Tr69Dialect dialect;
     bool parentheses; /* the parentheses feature: '(' and ')' group terms */
+    const Tr69Define *defines; /* a09's: -D NAME=VALUE */
+    size_t ndefines;
 } Tr69Options;
 
 /*
  * Enable the dialect feature called `name` ("parentheses"): an extension
  * to what the legacy assembler reads, for sources written with another
- * assembler in mind. False if the dialect has no such feature.
+ * assembler in mind. False if the dialect (opt->dialect) has no such
+ * feature.
  */
 bool tr69_set_feature(Tr69Options *opt, const char *name);
 

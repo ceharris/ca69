@@ -17,12 +17,27 @@ bool tr69_find_dialect(const char *name, Tr69Dialect *dialect)
         *dialect = TR69_DIALECT_AS9;
         return true;
     }
+    if (strcmp(name, "a09") == 0) {
+        *dialect = TR69_DIALECT_A09;
+        return true;
+    }
     return false;
+}
+
+const char *tr69_dialect_name(Tr69Dialect dialect)
+{
+    return dialect == TR69_DIALECT_A09 ? "a09" : "as9";
+}
+
+const char *tr69_features_note(Tr69Dialect dialect)
+{
+    return dialect == TR69_DIALECT_AS9 ? "it has parentheses" : "it has none";
 }
 
 bool tr69_set_feature(Tr69Options *opt, const char *name)
 {
-    if (strcmp(name, "parentheses") == 0) {
+    /* a09 has parentheses of its own, and no features. */
+    if (opt->dialect == TR69_DIALECT_AS9 && strcmp(name, "parentheses") == 0) {
         opt->parentheses = true;
         return true;
     }
@@ -214,7 +229,11 @@ const char *tr_name(Tr *t, StrId id)
 
 void tr_define(Tr *t, StrId id, bool equ)
 {
-    const char *name = tr_name(t, id);
+    tr_define_name(t, tr_name(t, id), equ);
+}
+
+void tr_define_name(Tr *t, const char *name, bool equ)
+{
     StrBuf sb = STRBUF_INIT;
     /* As in ca65, a mnemonic first on a line is the instruction; a scoped
        name isn't. */
@@ -225,6 +244,33 @@ void tr_define(Tr *t, StrId id, bool equ)
         sb_appendc(&sb, ':');
     tr_field(t, 0, sb_cstr(&sb));
     sb_free(&sb);
+}
+
+/* Lines. */
+
+void tr_each_line(Tr *t, const Tr69Source *srcs, size_t nsrcs,
+                  bool (*fn)(Tr *, const TrLine *), void (*skipped)(Tr *, const TrLine *))
+{
+    for (size_t s = 0; s < nsrcs; s++) {
+        const char *p = srcs[s].text, *end = p + srcs[s].len;
+        t->pos.file = srcfile_add(srcs[s].name);
+        t->pos.line = 0;
+        t->pos.col = 0;
+        bool reading = true;
+        while (p < end) {
+            const char *nl = memchr(p, '\n', (size_t)(end - p));
+            const char *stop = nl ? nl : end;
+            TrLine l = { p, (size_t)(stop - p) };
+            if (nl && l.n && l.s[l.n - 1] == '\r')
+                l.n--;
+            t->pos.line++;
+            if (reading)
+                reading = fn(t, &l);
+            else if (skipped)
+                skipped(t, &l);
+            p = nl ? nl + 1 : end;
+        }
+    }
 }
 
 /* Blocks. */
@@ -314,6 +360,9 @@ bool tr69_translate(const Tr69Options *opt, const Tr69Source *srcs, size_t nsrcs
     case TR69_DIALECT_AS9:
         as9_translate(&t, srcs, nsrcs);
         break;
+    case TR69_DIALECT_A09:
+        a09_translate(&t, srcs, nsrcs);
+        break;
     }
 
     tr69_output_free(out);
@@ -321,10 +370,11 @@ bool tr69_translate(const Tr69Options *opt, const Tr69Source *srcs, size_t nsrcs
     sb_append(&out->text, "; Translated by tr69 from");
     for (size_t i = 0; i < nsrcs; i++)
         sb_printf(&out->text, "%s %s", i ? "," : "", srcs[i].name);
-    sb_append(&out->text, " (as9 dialect).\n");
+    sb_printf(&out->text, " (%s dialect).\n", tr69_dialect_name(opt->dialect));
     add_line(out, none);
     const char *header[] = {
         ".setcpu \"6809\"",
+        t.fold_case ? ".case -" : NULL,
         t.dollar ? ".feature dollar_in_identifiers" : NULL,
         t.dot ? ".feature leading_dot_in_identifiers" : NULL,
     };

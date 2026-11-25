@@ -48,12 +48,13 @@ static void usage(FILE *out)
           "  --pagelength N   Split the listing into pages of N lines: 32 to 127,\n"
           "                   or -1 for no pages (the default; .pagelength wins)\n"
           "  --dialect NAME   The file is written for a legacy assembler: as9 (the\n"
-          "                   Motorola freeware 6809 assembler). It is translated\n"
-          "                   as tr69 translates it, and assembled\n"
+          "                   Motorola freeware 6809 assembler) or a09 (L. C.\n"
+          "                   Benschop's and Hermann Seib's). It is translated as\n"
+          "                   tr69 translates it, and assembled\n"
           "  --dialect-feature NAME\n"
           "                   With --dialect, read the dialect with an extension:\n"
-          "                   parentheses (group terms, within as9's left-to-right\n"
-          "                   order)\n"
+          "                   parentheses (as9: group terms, within its\n"
+          "                   left-to-right order)\n"
           "  --ld-config FILE With --dialect, write a linker configuration for the\n"
           "                   translation to FILE: each ORG at its address\n"
           "  -h, --help       Show this help and exit\n"
@@ -440,7 +441,7 @@ int main(int argc, char **argv)
             if (i + 1 < argc)
                 dialect_name = argv[++i];
             else
-                diag_error(NULL, "--dialect needs a dialect's name (as9)");
+                diag_error(NULL, "--dialect needs a dialect's name (a09 or as9)");
         } else if (strcmp(arg, "--dialect-feature") == 0) {
             if (i + 1 < argc)
                 features[nfeatures++] = argv[++i];
@@ -469,7 +470,7 @@ int main(int argc, char **argv)
     Tr69Options dialect;
     memset(&dialect, 0, sizeof dialect);
     if (dialect_name && !tr69_find_dialect(dialect_name, &dialect.dialect))
-        diag_error(NULL, "ca69 has no dialect '%s' (it has as9)", dialect_name);
+        diag_error(NULL, "ca69 has no dialect '%s' (it has a09 and as9)", dialect_name);
     else if (config && !dialect_name)
         diag_error(NULL, "--ld-config writes the configuration of a translation: it needs "
                          "--dialect");
@@ -478,8 +479,8 @@ int main(int argc, char **argv)
                          "needs --dialect");
     for (size_t i = 0; diag_error_count() == 0 && i < nfeatures; i++) {
         if (!tr69_set_feature(&dialect, features[i]))
-            diag_error(NULL, "the %s dialect has no feature '%s' (it has parentheses)",
-                       dialect_name, features[i]);
+            diag_error(NULL, "the %s dialect has no feature '%s' (%s)", dialect_name,
+                           features[i], tr69_features_note(dialect.dialect));
     }
     const Tr69Options *dp = dialect_name ? &dialect : NULL;
     if (diag_error_count() == 0) {

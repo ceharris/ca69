@@ -14,8 +14,9 @@ left to right. ca69 can read such a source in two ways:
 
 Either way, the translation keeps the original's names, layout and
 comments, and gives the bytes the original assembler gave, at the same
-addresses. The one dialect so far is `as9`, the Motorola freeware
-6809 assembler.
+addresses. The dialects are `as9`, the Motorola freeware 6809
+assembler, and `a09`, the assembler of L. C. Benschop and Hermann
+Seib, in which the Tandy Color Computer's ROM sources are written.
 
 ```
 ca69 --dialect as9 --ld-config hello.cfg hello.asm     # writes hello.o and hello.cfg
