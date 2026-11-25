@@ -375,9 +375,11 @@ cmake --build build-manual --target manual
   `Makefile` (`make verify` builds and checks every ROM; build its
   `a09` first with `cc -w -o a09 a09.c`, since the rule's `gcc` is
   Homebrew's GCC 14 on the main workstation, which fails there). Its
-  `Makefile` has each ROM's SHA-1. The stock a09 1.61 (Hermann Seib's) is installed as `a09` on
-  the main workstation; XRoar (`brew install xroar`) runs the CoCo's
-  ROMs. Like lwtools, these are developer tools: the build and the
+  `Makefile` has each ROM's SHA-1. The stock a09 (Hermann Seib's) is
+  installed on the main workstation, 1.68 as `a09` and 1.61 as
+  `a09-1_61`; its `-D` defines nothing a source can use, so give
+  values with a file of `EQU`s read first. XRoar (`brew install
+  xroar`) runs the CoCo's ROMs. Like lwtools, these are developer tools: the build and the
   regular tests must not depend on them.
 - usim (github.com/raybellis/usim, a 6809 emulator library) may be
   checked out at `../usim`. It runs the SB 6809 Mk2 machine in
