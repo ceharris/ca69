@@ -3724,7 +3724,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-25 (milestone 10 planned; milestone 9 done, its last task merged in #66). Update this section whenever a PR merges.*
+*Updated 2026-11-25 (milestone 10's plan merged in #67; milestone 9 done, its last task merged in #66). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -4013,18 +4013,29 @@ to about 1,300 ("Debug information in objects as built (milestone 9,
 task 4)"), task 5 to about 650 ("The debug file as built (milestone 9,
 task 5)").
 
-**Milestone 10 — planned.** Documentation: the user's manual, in
-Markdown with mdBook. Planned in #67 as eight tasks (decisions,
-the tasks and their estimates under "Documentation (milestone 10)");
-its five questions were settled in review of #67.
+**Milestone 10 — in progress.** Documentation: the user's manual, in
+Markdown with mdBook. Planned in #67 as these tasks (decisions and
+estimates under "Documentation (milestone 10)"); its five questions
+were settled in review of #67.
+
+| Task | Work | Status |
+|---|---|---|
+| 1 | The book and its tools: `docs/manual/`, the theme, the `manual` target, `tools/manual-pdf.py`, `ci.yml`'s paths, `docs/TR69.md` moved in. | next |
+| 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | |
+| 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | |
+| 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | |
+| 5 | ca69, part 3: the directive reference; the keywords test. | |
+| 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | |
+| 7 | ar69, od69 and tr69; the appendices; the man pages. | |
+| 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | |
 
 **Milestone 11 — outlined.** An `a09` dialect for `tr69`, for the
 CoCo's ROM sources, with the CoCo's getting-started chapter (outline
 under "The a09 dialect (milestone 11)"); planned in detail when
 milestone 10 is done.
 
-**Next:** merge the plan (#67), then milestone 10, task 1 (the book
-and its tools).
+**Next:** milestone 10, task 1 (the book and its tools), on a branch
+such as `m10-book`.
 
 ## Open questions
 
