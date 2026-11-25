@@ -13,10 +13,10 @@
 
 # ca69, the assembler
 
-- [Running ca69]()
-- [The source]()
-- [Instructions and operands]()
-- [Expressions]()
+- [Running ca69](ca69-usage.md)
+- [The source](ca69-source.md)
+- [Instructions and operands](ca69-instructions.md)
+- [Expressions](ca69-expressions.md)
 - [Symbols and scopes]()
 - [Segments]()
 - [Macros and .repeat]()
