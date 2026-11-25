@@ -4291,6 +4291,13 @@ milestone 10 is done.
 configuration, outputs, libraries, map, label and debug files, what
 differs from ld65; its options test), on a branch such as `m10-ld69`.
 
+**CI until 2026-12-01.** The month's GitHub Actions budget is spent
+(since milestone 10, task 1, #68) and resets on 2026-12-01, so until
+then every PR's checks fail at once without running. Run
+`tools/linux-ci/check.sh <branch>` on each PR's head instead, and
+note its result on the PR (`CLAUDE.md`, "Workflow"). Take this note
+out once GitHub's CI runs again.
+
 **Fixes to make** (outside the milestone's tasks; each a small PR of
 its own, when the user says):
 
