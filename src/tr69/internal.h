@@ -5,7 +5,7 @@
  * What the dialects share (tr69.c): the translated text and its line
  * map, built a line at a time with each field at a column; the symbols;
  * and the ORG blocks, which become segments and the linker
- * configuration. A dialect (as9.c) reads the sources and calls these.
+ * configuration. A dialect (as9.c, a09.c) reads the sources and calls these.
  */
 
 #include <stdbool.h>
@@ -18,12 +18,25 @@
 #include "common/strpool.h"
 #include "tr69/tr69.h"
 
+/* A source line, without its line end. Past its end, it reads as NULs. */
+typedef struct TrLine {
+    const char *s;
+    size_t n;
+} TrLine;
+
+static inline int tr_at(const TrLine *l, size_t i)
+{
+    return i < l->n ? (unsigned char)l->s[i] : 0;
+}
+
 typedef struct TrSym {
     bool defined; /* defined somewhere in the sources (found before translating) */
     bool seen;    /* its definition has been translated */
     bool known;   /* its value is known to the translator (seen, and an EQU of
                      numbers, characters and such EQUs) */
     bool taken;   /* the result of renaming another name */
+    bool variable; /* a09: defined with SET more than once */
+    unsigned defs; /* a09: how many lines define it (in the lines assembled) */
     int32_t value;
     StrId out;    /* the name written for it; 0 until worked out */
 } TrSym;
@@ -37,6 +50,8 @@ typedef struct TrBlock {
 
 typedef struct Tr {
     const Tr69Options *opt;
+    bool fold_case; /* names are case-insensitive: the translation starts with .case - */
+    void *dialect;  /* the dialect's own state, while it translates */
     StrPool pool;
     TrSym *syms; /* indexed by StrId */
     size_t symcap;
@@ -58,6 +73,15 @@ typedef struct Tr {
 
 /* The column (from 0) of s[off], with tabs every 8 columns. */
 size_t tr_column(const char *s, size_t off);
+
+/*
+ * Call `fn` for each line of each source, in order, with t->pos set to
+ * the line. A '\r' before a line's '\n' is dropped. When `fn` returns
+ * false, the rest of that file is passed to `skipped` instead (a09's END),
+ * if it isn't NULL.
+ */
+void tr_each_line(Tr *t, const Tr69Source *srcs, size_t nsrcs,
+                  bool (*fn)(Tr *, const TrLine *), void (*skipped)(Tr *, const TrLine *));
 
 /* Report at the current line, column `col` (from 0), or no column if SIZE_MAX. */
 void tr_error(Tr *t, size_t col, const char *fmt, ...) CA69_PRINTF(3, 4);
@@ -96,7 +120,11 @@ void tr_define(Tr *t, StrId id, bool equ);
 TrBlock *tr_block(Tr *t);
 void tr_org(Tr *t, uint32_t addr);
 
+/* Write the definition of the name `name` (as tr_define does). */
+void tr_define_name(Tr *t, const char *name, bool equ);
+
 /* Dialects. */
 void as9_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs);
+void a09_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs);
 
 #endif

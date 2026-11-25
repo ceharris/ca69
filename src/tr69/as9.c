@@ -14,15 +14,11 @@
 #include "common/opcodes.h"
 #include "tr69/internal.h"
 
-/* A source line, without its line end. Past its end, it reads as NULs. */
-typedef struct Line {
-    const char *s;
-    size_t n;
-} Line;
+typedef TrLine Line;
 
 static int at(const Line *l, size_t i)
 {
-    return i < l->n ? (unsigned char)l->s[i] : 0;
+    return tr_at(l, i);
 }
 
 /* as9's character classes (util.c). */
@@ -1063,7 +1059,7 @@ static bool has_lower(const char *s, size_t n)
     return false;
 }
 
-static void translate_line(Tr *t, const Line *l)
+static void translate(Tr *t, const Line *l)
 {
     Fields f;
     if (!split(l, &f)) {
@@ -1103,35 +1099,19 @@ static void translate_line(Tr *t, const Line *l)
     instruction(&c, op);
 }
 
-/* Call fn for each line of each source, with t->pos set. */
-static void each_line(Tr *t, const Tr69Source *srcs, size_t nsrcs,
-                      void (*fn)(Tr *, const Line *))
+/* as9 reads every line of every file (its END ends nothing). */
+static bool translate_line(Tr *t, const Line *l)
 {
-    for (size_t s = 0; s < nsrcs; s++) {
-        const char *p = srcs[s].text, *end = p + srcs[s].len;
-        t->pos.file = srcfile_add(srcs[s].name);
-        t->pos.line = 0;
-        t->pos.col = 0;
-        while (p < end) {
-            const char *nl = memchr(p, '\n', (size_t)(end - p));
-            const char *stop = nl ? nl : end;
-            Line l = { p, (size_t)(stop - p) };
-            /* as9 drops a '\r' before the '\n'. */
-            if (nl && l.n && l.s[l.n - 1] == '\r')
-                l.n--;
-            t->pos.line++;
-            fn(t, &l);
-            p = nl ? nl + 1 : end;
-        }
-    }
+    translate(t, l);
+    return true;
 }
 
 /* Before translating: the names defined, and the column for tr69's own lines. */
-static void find_definitions(Tr *t, const Line *l)
+static bool find_definitions(Tr *t, const Line *l)
 {
     Fields f;
     if (!split(l, &f))
-        return;
+        return true;
     if (f.label_end) {
         bool name = is_alpha(at(l, 0));
         for (size_t i = 0; i < f.label_end; i++)
@@ -1141,13 +1121,14 @@ static void find_definitions(Tr *t, const Line *l)
     }
     if (f.op != f.op_end && !t->indent)
         t->indent = tr_column(l->s, f.op);
+    return true;
 }
 
 void as9_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs)
 {
     t->indent = 0;
-    each_line(t, srcs, nsrcs, find_definitions);
+    tr_each_line(t, srcs, nsrcs, find_definitions, NULL);
     if (!t->indent)
         t->indent = 8;
-    each_line(t, srcs, nsrcs, translate_line);
+    tr_each_line(t, srcs, nsrcs, translate_line, NULL);
 }

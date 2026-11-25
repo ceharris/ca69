@@ -39,7 +39,7 @@ static bool run(const char *text)
     errors = warnings = 0;
     sb_clear(&messages);
     diag_set_sink(capture_sink, NULL);
-    Tr69Options opt = { TR69_DIALECT_AS9, parentheses };
+    Tr69Options opt = { .dialect = TR69_DIALECT_AS9, .parentheses = parentheses };
     Tr69Source src = { "t.asm", text, strlen(text) };
     bool ok = tr69_translate(&opt, &src, 1, &out);
     diag_set_sink(NULL, NULL);
@@ -230,7 +230,7 @@ static void test_parentheses(void)
     CHECK_MESSAGES("1:11: ')' expected, to close the '(' at column 7\n");
     parentheses = false;
 
-    Tr69Options opt = { TR69_DIALECT_AS9, false };
+    Tr69Options opt = { .dialect = TR69_DIALECT_AS9 };
     CHECK(tr69_set_feature(&opt, "parentheses") && opt.parentheses);
     CHECK(!tr69_set_feature(&opt, "brackets"));
 }
@@ -502,7 +502,7 @@ static void test_line_map(void)
     const char *b = "         SYS  1\n";
     errors = 0;
     diag_set_sink(capture_sink, NULL);
-    Tr69Options opt = { TR69_DIALECT_AS9, parentheses };
+    Tr69Options opt = { .dialect = TR69_DIALECT_AS9, .parentheses = parentheses };
     Tr69Source srcs[] = { { "a.asm", a, strlen(a) }, { "b.asm", b, strlen(b) } };
     CHECK(tr69_translate(&opt, srcs, 2, &out));
     diag_set_sink(NULL, NULL);
