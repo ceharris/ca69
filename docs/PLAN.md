@@ -4121,7 +4121,7 @@ were settled in review of #67.
 | Task | Work | Status |
 |---|---|---|
 | 1 | The book and its tools: `docs/manual/`, the theme, the `manual` target, `tools/manual-pdf.py`, `ci.yml`'s paths, `docs/TR69.md` moved in. | merged (#68) |
-| 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | in review |
+| 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | in review (#69) |
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | |
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | |
 | 5 | ca69, part 3: the directive reference; the keywords test. | |
