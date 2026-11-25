@@ -61,7 +61,7 @@ delay:  ldb     #10
         rts
 ```
 
-The chapter "Symbols and scopes" says more about labels, and about
+The chapter [Symbols and scopes](ca69-symbols.md) says more about labels, and about
 `.proc` and `.scope`, which give names their own scopes.
 
 ## Constants
@@ -89,7 +89,7 @@ A name starts with a letter or `_`, followed by letters, digits and
 `.case -`, or the option `-i`, makes them case-insensitive. The features
 `at_in_identifiers`, `dollar_in_identifiers` and
 `leading_dot_in_identifiers` allow `@`, `$` or a leading `.` in names
-(see "Running ca69").
+(see [Running ca69](ca69-usage.md)).
 
 Mnemonics, register names and directives are case-insensitive: `LDA`,
 `lda` and `Lda` are the same instruction, and `.BYTE` the same
@@ -126,7 +126,7 @@ A string is text in double quotes: `"Hello"`. Strings are used by
 directives (`.byte "Hello", 0`, `.include "defs.inc"`) and functions
 (`.strlen("Hello")`), but aren't numbers. A string can't contain its
 own quote, and has no escapes unless `.feature string_escapes` is on,
-which gives `\"`, `\\`, `\n` and the rest (see "Running ca69").
+which gives `\"`, `\\`, `\n` and the rest (see [Running ca69](ca69-usage.md)).
 
 ## Long lines
 

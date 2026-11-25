@@ -17,11 +17,11 @@ A value is a 32-bit signed integer, and arithmetic wraps around at 32
 bits, the same on every computer ca69 runs on: `$FFFFFFFF` is -1, and
 `$7FFFFFFF + 1` is `-$80000000`. Where a value goes into the code, its
 range is checked there: from -128 to 255 for a byte, and from -32768
-to 65535 for a word (see "Instructions and operands").
+to 65535 for a word (see [Instructions and operands](ca69-instructions.md)).
 
 The terms of an expression are:
 
-- numbers and character constants (see "The source");
+- numbers and character constants (see [The source](ca69-source.md));
 - names of labels and constants, with their scopes (`io::acia`), and
   `@local` and unnamed (`:+`, `:-`) labels;
 - `*`, the current address: the address of the statement, or in a list
@@ -64,7 +64,7 @@ The words (`.mod`, `.and`, `.shl`, ...) may be written in any case.
 
 `<` and `>` before a value are not operators: at the start of an
 operand they force its size, and elsewhere they are errors (see
-"Instructions and operands"). With `.feature lt_gt_bytes`, they give
+[Instructions and operands](ca69-instructions.md)). With `.feature lt_gt_bytes`, they give
 the low and high byte of the value.
 
 ## Functions
@@ -96,10 +96,10 @@ These functions give values. Their names may be written in any case.
 | `.time` | the time of assembly, in seconds since the start of 1970 |
 | `.version` | ca69's version, as major × $100 + minor: `$0001` for 0.1 |
 
-The chapters "Symbols and scopes", "Macros and .repeat", "Structures,
-unions and enums" and "Text and tokens" say more about the functions
+The chapters [Symbols and scopes](ca69-symbols.md), [Macros and .repeat](ca69-macros.md), [Structures,
+unions and enums](ca69-structures.md) and [Text and tokens](ca69-text.md) say more about the functions
 they cover. Other functions, such as `.concat` and `.sprintf`, make
-names and strings rather than values; they are in "Text and tokens".
+names and strings rather than values; they are in [Text and tokens](ca69-text.md).
 
 ## Values known when linking
 
