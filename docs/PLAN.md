@@ -3962,7 +3962,7 @@ need, `FCS` included, and only lacks `-Y`):
 | Task | Work | Estimate |
 |---|---|---|
 | 1 | The dialect's text: lines, names, numbers, expressions by a09's precedence, the directives, `-D` and conditionals, several files and `END`; what the dialects share moved to a file of its own; `tests/a09/` and `tools/a09ref.py`. | 700 |
-| 2 | Operands and sizes as a09 chooses them: forward references, the direct page and `SETDP`, `0,X`, `>`; values cut down; `ca69 --dialect a09` and its `-D`; `--help`, the man pages and the `tr69` chapter. | 350 |
+| 2 | Operands and sizes as a09 chooses them: forward references, the direct page and `SETDP`, `0,X`, `>`; values cut down; `ca69 --dialect a09` and its `-D`; `--help`, the man pages and the `tr69` chapter, with what the dialect leaves out of a09. | 350 |
 | 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. Milestone 11 done when the chapter is too. | 250 of Python |
 | 4 | Getting started: Extended BASIC on the CoCo, built with `tr69` and `ld69` and run under XRoar (`brew install xroar`, 1.13.1 checked), with its configuration under `docs/manual/examples/`. | 250 of Markdown |
 
@@ -3971,16 +3971,18 @@ through `tr69 --dialect a09` and ld69 to the original's SHA-1, and
 Extended Color BASIC with Color BASIC runs under XRoar as the
 getting-started chapter says.
 
-**Questions** (a proposal for each; for review):
+**Questions** (a proposal for each; all four settled by the user, as
+proposed, after #76 merged):
 
 1. **Versions: one translation per version, or one for all?**
-   Proposed: per version, from `-D`, as above. Exact by construction:
+   (Decided: one translation per version.) Proposed: per version, from `-D`, as above. Exact by construction:
    which names a line uses before they are defined, and so its sizes,
    can differ between versions. The alternative keeps `.if` in the
    translation and leaves the values to `ca69 -D`, one translation for
    every version, but then each line's sizes must be right for every
    version, which a09 never had to make them.
-2. **Symbols between ROMs.** Proposed: read the sources as one, with
+2. **Symbols between ROMs.** (Decided: as proposed.) Proposed: read
+   the sources as one, with
    `END` ending its own file (a09 ends the assembly there; the
    sources' `END`s are their last lines, so nothing is lost). The
    alternatives: a file of symbols as a09's `-Y` writes (from a link's
@@ -3988,7 +3990,8 @@ getting-started chapter says.
    modules that export and import (the sizes of operands using imported
    names are then decided without their values, so they may differ
    from a09's).
-3. **The reference a09.** Proposed: the stock a09 1.68 (Hermann
+3. **The reference a09.** (Decided: a09 1.68, installed.) Proposed:
+   the stock a09 1.68 (Hermann
    Seib's, GPL), installed on the main workstation as `a09-1_68` (with
    `a09` a link to it; 1.61 is `a09-1_61`), for `tests/a09/`. It builds all 14 images to their
    SHA-1s (checked 2026-11-25), given `coco_roms`' symbol files and the
@@ -3997,11 +4000,14 @@ getting-started chapter says.
    assumes. The alternative is `coco_roms`' own `a09.c`, built beside
    it (`cc -w -o a09 a09.c`), which has `-Y` and the Makefile's `-D`,
    but is code without a license.
-4. **Scope.** Proposed: what the CoCo sources use, plus a09's syntax
-   around it (all its operators, numbers and comments), with its
-   macros, `INCLUDE`, `DUP`, `IFC`/`IFD`, `PHASE`, relocating mode and
-   TSC and GNU options left out as errors. Each could come later if a
-   source needs it.
+4. **Scope.** (Decided: as proposed, with the gaps documented.)
+   Proposed: what the CoCo sources use, plus a09's syntax around it
+   (all its operators, numbers and comments), with its macros,
+   `INCLUDE`, `DUP`, `IFC`/`IFD`, `PHASE`, relocating mode and TSC and
+   GNU options left out as errors. Each could come later if a source
+   needs it. The user added: the manual's chapter on `tr69` lists what
+   the `a09` dialect leaves out of a09 (task 2), as it describes what
+   the `as9` dialect does.
 
 ## Architecture
 
@@ -4161,7 +4167,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-25 (milestone 10 done, its last task merged in #75; milestone 11 planned). Update this section whenever a PR merges.*
+*Updated 2026-11-25 (milestone 11 planned in #76, its questions settled). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -4478,14 +4484,22 @@ point to what the parts before it had said. Building it turned up a
 fix to make in `ld69` (`-D`, under "Fixes to make" below) and a
 chapter's example that had gone out of date (`tr69`'s `hello.cfg`).
 
-**Milestone 11 — planned, in review.** An `a09` dialect for `tr69`
-and `ca69 --dialect`, for the CoCo's ROM sources, with the CoCo's
-getting-started chapter: four tasks, with four questions for review
-(under "The a09 dialect (milestone 11)").
+**Milestone 11 — planned.** An `a09` dialect for `tr69` and `ca69
+--dialect`, for the CoCo's ROM sources, with the CoCo's
+getting-started chapter. Planned in #76 as these tasks (decisions and
+estimates under "The a09 dialect (milestone 11)"); its four questions
+were settled by the user, as proposed, after #76 merged.
 
-**Next:** settle milestone 11's questions and merge its plan, then
-task 1 (the dialect's text), on a branch such as `m11-text`; or the fix
-under "Fixes to make" first, if the user prefers.
+| Task | Work | Status |
+|---|---|---|
+| 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. | next |
+| 2 | Operands and sizes as a09 chooses them; `ca69 --dialect a09`; help, man pages and the `tr69` chapter, with the dialect's gaps. | |
+| 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | |
+| 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | |
+
+**Next:** milestone 11, task 1 (the dialect's text), on a branch such
+as `m11-text`; or the fix under "Fixes to make" first, if the user
+prefers.
 
 **CI until 2026-12-01.** The month's GitHub Actions budget is spent
 (since milestone 10, task 1, #68) and resets on 2026-12-01, so until
@@ -4507,10 +4521,9 @@ its own, when the user says):
 
 ## Open questions
 
-Milestone 11's four, under "The a09 dialect (milestone 11)": one
-translation per version or one for all; how symbols pass between
-ROMs; the reference a09 for the tests; and the dialect's scope. Each
-has a proposal. Settled before: milestone 10's five, in review of
+None at present. Settled before: milestone 11's four, after #76
+merged, under "The a09 dialect (milestone 11)" (each marked
+"decided"); milestone 10's five, in review of
 #67, under "Documentation (milestone 10)" (each marked "decided");
 milestone 9's four (the entry point, modification times and address
 sizes in the debug file, `.dbg`) in review of #61, under "Linker features and debug information
