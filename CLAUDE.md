@@ -113,6 +113,15 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
+The build defaults to Debug, for working on the tools; the user's
+manual tells users to build with `-DCMAKE_BUILD_TYPE=Release` and
+install with `cmake --install build [--prefix DIR]` (the tools in
+`bin`, `LICENSE` and `README.md` in `share/doc/ca69`). CI builds only
+Debug, so a change that might warn only when optimizing (GCC's
+`-Wmaybe-uninitialized`, say) is worth a Release build too. The
+`install` test installs into the build tree and runs the installed
+tools (`tests/install_check.cmake`).
+
 Golden encoding data (needs lwasm and Python 3; never needed by the build):
 
 ```
