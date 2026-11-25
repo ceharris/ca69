@@ -1,0 +1,12 @@
+member acia.o: 354 bytes, exports acia_init acia_puts
+
+board.lib(acia.o):
+segment CODE: absolute, align 1, 32 bytes
+  0000: 86 03 b7 a0 00 86 15 b7 a0 00 0f 00 39 a6 80 27
+  0010: 0e f6 a0 00 c5 02 27 f9 b7 a0 01 0c 00 20 ee 39
+  fixup 000B DIRECT = [DPVARS]  at acia.s:16:17
+  fixup 001C DIRECT = [DPVARS]  at acia.s:26:17
+segment DPVARS: direct, align 1, 1 bytes
+  0000-0000: uninitialized
+export acia_init: absolute label = [CODE]  at acia.s:11:1
+export acia_puts: absolute label = (+ [CODE] 13)  at acia.s:19:1

@@ -82,7 +82,7 @@ directly.
 - **ca69, the assembler** and **ld69, the linker** describe each tool
   in full: how to run it, what it reads, and what it writes. The
   chapter [Directives](ca69-directives.md) lists every directive ca69 knows.
-- **The other tools** describes `ar69`, `od69` and `tr69`.
+- **The other tools** describes [`ar69`](ar69.md), [`od69`](od69.md) and [`tr69`](tr69.md).
 - The **Appendices** give the formats of the object files and the
   libraries.
 

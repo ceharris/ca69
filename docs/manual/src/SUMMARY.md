@@ -39,11 +39,11 @@
 
 # The other tools
 
-- [ar69, the librarian]()
-- [od69, the object file dumper]()
+- [ar69, the librarian](ar69.md)
+- [od69, the object file dumper](od69.md)
 - [tr69, the translator](tr69.md)
 
 # Appendices
 
-- [The object file format]()
-- [The library format]()
+- [The object file format](appendix-object.md)
+- [The library format](appendix-library.md)

@@ -16,7 +16,7 @@ ca69 --cpu 6309 -l main.lst main.s
 
 The object file holds the source's code and data by segment, the
 symbols it exports and imports, and what the linker must fill in. It
-is linked with `ld69`, or put into a library with `ar69`.
+is linked with [`ld69`](ld69-usage.md), or put into a library with [`ar69`](ar69.md).
 
 ## Messages
 

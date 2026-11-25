@@ -7,7 +7,7 @@
 # An option is a word starting with '-' at the start of a line of the
 # help that starts with two spaces and '-', or after ", " in its first
 # column ("-i, --ignore-case"). The chapter must have it in code, as
-# `-o` or `-o FILE`.
+# `-o` or `-o FILE`, or in bold, as **-o** (a man page's style).
 
 execute_process(COMMAND "${TOOL}" --help
     RESULT_VARIABLE result OUTPUT_VARIABLE help ERROR_VARIABLE help)
@@ -40,6 +40,9 @@ foreach(option IN LISTS options)
     string(FIND "${text}" "`${option}`" at)
     if(at EQUAL -1)
         string(FIND "${text}" "`${option} " at)
+    endif()
+    if(at EQUAL -1)
+        string(FIND "${text}" "**${option}**" at)
     endif()
     if(at EQUAL -1)
         list(APPEND missing "${option}")

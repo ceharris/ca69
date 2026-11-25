@@ -3768,6 +3768,50 @@ tests); and the getting-started project builds as its chapter says.
   had said much of what the linker does), about 195 of examples and
   40 of tests.
 
+### The other tools, appendices and man pages as built (milestone 10, task 7)
+
+- **Chapters**: "ar69, the librarian" (`ar69.md`: the operations,
+  members' names, `v`, what is checked) and "od69, the object file
+  dumper" (`od69.md`: each part of a dump, with two dumps the chapter
+  includes). "tr69, the translator" (`tr69.md`) is extended for
+  readers: the pointer to `docs/PLAN.md` gives way to one to "Legacy
+  dialects", the options table has `-h` and `-V`, "How it is checked"
+  says what was checked rather than which files of the repository do
+  it, and its example is three files under `examples/tr69/`. Writing
+  them found the chapter's `hello.cfg` out of date (`tr69` now writes
+  three comment lines first), and that it said `ca69`'s listing shows
+  the original's lines (it shows the translation's).
+- **Appendices**: `appendix-object.md` and `appendix-library.md`
+  include `docs/OBJECT.md` and `docs/LIBRARY.md` whole. Their mentions
+  of `PLAN.md`, of each other and of milestones were reworded so that
+  they read in both places: the source files and `docs/PLAN.md` "in
+  ca69's source", and "the object file format" for `OBJECT.md`. They
+  had no links to fix.
+- **Man pages** (`docs/man/NAME.1.md`): name, synopsis, description,
+  options (in bold, as man pages have them; the options test takes
+  `**-o**` too), environment for ld69, exit status, examples for ar69
+  and tr69, and see also, with the manual. The `manual` target makes
+  them in `build/man/` with pandoc: `--from markdown-smart`, since
+  pandoc's smart typography turns `--` into an en dash; the version
+  in the footer; and the date CMake is configured on (it honors
+  `SOURCE_DATE_EPOCH`) as "November 25, 2026", without a leading zero,
+  since mandoc's lint doesn't parse ISO dates once pandoc escapes their
+  hyphens. `cmake --install` installs each in `share/man/man1` if it
+  was made (`install(FILES ... OPTIONAL)`). Checked: mandoc's lint is
+  clean on macOS; Ubuntu 22.04's pandoc 2.9 makes the same pages,
+  which groff renders without warnings; installed, `man -w ld69` finds
+  them.
+- **Tests**: `manual_ar69_options`, `manual_od69_options`,
+  `manual_tr69_options` (the chapters), `manual_NAME_man_options` (all
+  five man pages), `manual_od69_object` and `manual_od69_library` (the
+  dumps), and `manual_tr69_hello.s` and `.cfg` (the translation).
+- The installing chapter gains pandoc, and the man pages among what
+  is installed. The chapters before link to `ar69` and `od69`'s.
+- Size: about 145 lines of Markdown in chapters, 120 new and 25 in
+  `tr69.md` (estimate 400, which counted the appendices' text; they are
+  included as they were), about 415 of man pages (estimate 350), and
+  about 55 of tests and CMake.
+
 ### The a09 dialect (milestone 11)
 
 Outlined 2026-11-25, from question 5 of milestone 10 (review of #67);
@@ -4279,7 +4323,7 @@ were settled in review of #67.
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | merged (#71) |
 | 5 | ca69, part 3: the directive reference; the keywords test. | merged (#72) |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | merged (#73) |
-| 7 | ar69, od69 and tr69; the appendices; the man pages. | next |
+| 7 | ar69, od69 and tr69; the appendices; the man pages. | in review (#74) |
 | 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | |
 
 **Milestone 11 — outlined.** An `a09` dialect for `tr69`, for the

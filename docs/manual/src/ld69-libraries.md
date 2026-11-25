@@ -3,7 +3,7 @@
 ## Libraries
 
 A library is a collection of object files, its *members*, made with
-`ar69`. Given a library, `ld69` links only the members the program
+[`ar69`](ar69.md). Given a library, `ld69` links only the members the program
 needs, so a library of routines can be shared by programs that use
 different parts of it.
 

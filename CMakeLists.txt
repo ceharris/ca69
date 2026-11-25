@@ -68,6 +68,12 @@ install(TARGETS ca69 ld69 ar69 od69 tr69
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES LICENSE README.md
     DESTINATION ${CMAKE_INSTALL_DOCDIR})
+# The man pages, in share/man/man1, if the manual target made them.
+foreach(tool ca69 ld69 ar69 od69 tr69)
+    install(FILES ${PROJECT_BINARY_DIR}/man/${tool}.1
+        DESTINATION ${CMAKE_INSTALL_MANDIR}/man1
+        OPTIONAL)
+endforeach()
 
 if(CA69_LWASM_CHECK)
     find_program(LWASM_EXECUTABLE lwasm REQUIRED)
@@ -113,9 +119,11 @@ if(CA69_AS9_CHECK)
 endif()
 
 # The user's manual (docs/manual): the HTML in build/manual/html, the PDF
-# in build/manual/ca69-manual.pdf. Never needed by the build.
+# in build/manual/ca69-manual.pdf, and the man pages (docs/man) in
+# build/man. Never needed by the build.
 if(CA69_MANUAL)
     find_program(MDBOOK_EXECUTABLE mdbook REQUIRED)
+    find_program(PANDOC_EXECUTABLE pandoc REQUIRED)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     find_program(CHROME_EXECUTABLE
         NAMES google-chrome google-chrome-stable chromium chromium-browser
@@ -124,6 +132,21 @@ if(CA69_MANUAL)
               "/Applications/Chromium.app/Contents/MacOS"
         REQUIRED)
     set(_manual_out ${PROJECT_BINARY_DIR}/manual)
+    # The man pages' date, when CMake was configured (or SOURCE_DATE_EPOCH),
+    # as "November 5, 2026", a form man readers parse.
+    string(TIMESTAMP _man_month "%B")
+    string(TIMESTAMP _man_day "%d")
+    math(EXPR _man_day "${_man_day}")
+    string(TIMESTAMP _man_year "%Y")
+    set(_man_commands "")
+    foreach(tool ca69 ld69 ar69 od69 tr69)
+        list(APPEND _man_commands
+            COMMAND ${PANDOC_EXECUTABLE} --standalone --from markdown-smart --to man
+                    --metadata "footer=ca69 ${PROJECT_VERSION}"
+                    --metadata "date=${_man_month} ${_man_day}, ${_man_year}"
+                    ${PROJECT_SOURCE_DIR}/docs/man/${tool}.1.md
+                    --output ${PROJECT_BINARY_DIR}/man/${tool}.1)
+    endforeach()
     set(_manual_cmd ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/manual-pdf.py)
     add_custom_target(manual
         COMMAND ${CMAKE_COMMAND} -E env
@@ -136,7 +159,9 @@ if(CA69_MANUAL)
                 --chrome ${CHROME_EXECUTABLE}
                 --title "ca69 User's Manual" --version ${PROJECT_VERSION}
                 ${_manual_out}/html ${_manual_out}/ca69-manual.pdf
-        COMMENT "Building the user's manual"
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/man
+        ${_man_commands}
+        COMMENT "Building the user's manual and the man pages"
         VERBATIM
         USES_TERMINAL)
 endif()

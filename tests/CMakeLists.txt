@@ -82,6 +82,19 @@ add_test(NAME manual_ld69_options
     COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:ld69>
             -DCHAPTER=${MANUAL_DIR}/src/ld69-usage.md
             -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
+foreach(tool ar69 od69 tr69)
+    add_test(NAME manual_${tool}_options
+        COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:${tool}>
+                -DCHAPTER=${MANUAL_DIR}/src/${tool}.md
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
+endforeach()
+# Each option in each tool's --help is in its man page (docs/man) too.
+foreach(tool ca69 ld69 ar69 od69 tr69)
+    add_test(NAME manual_${tool}_man_options
+        COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:${tool}>
+                -DCHAPTER=${PROJECT_SOURCE_DIR}/docs/man/${tool}.1.md
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
+endforeach()
 add_test(NAME manual_ca69_keywords
     COMMAND ${CMAKE_COMMAND} -DSCANNER=${PROJECT_SOURCE_DIR}/src/ca69/scanner.c
             -DCHAPTER=${MANUAL_DIR}/src/ca69-directives.md
@@ -133,6 +146,36 @@ add_test(NAME manual_ld69_library
                  --entry reset main.o board.lib
             THEN ${CMAKE_COMMAND} -E cat rom.s19
     WORKING_DIRECTORY ${dir})
+# od69's dumps: an object from ca69's example, and a library of the ld69
+# example's acia.o.
+add_test(NAME manual_od69_object
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${MANUAL_DIR}/examples/ca69/example.od69
+            $<TARGET_FILE:ca69> -o ${CMAKE_CURRENT_BINARY_DIR}/manual-od69-example.o example.s
+            THEN $<TARGET_FILE:od69> ${CMAKE_CURRENT_BINARY_DIR}/manual-od69-example.o
+    WORKING_DIRECTORY ${MANUAL_DIR}/examples/ca69)
+set(dir ${CMAKE_CURRENT_BINARY_DIR}/manual-od69-library)
+file(MAKE_DIRECTORY ${dir})
+add_test(NAME manual_od69_library
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${MANUAL_DIR}/examples/ld69/board.od69
+            ${CMAKE_COMMAND} -E copy ${MANUAL_DIR}/examples/ld69/acia.s .
+            THEN ${CMAKE_COMMAND} -E rm -f board.lib
+            THEN $<TARGET_FILE:ca69> acia.s
+            THEN $<TARGET_FILE:ar69> r board.lib acia.o
+            THEN $<TARGET_FILE:od69> board.lib
+    WORKING_DIRECTORY ${dir})
+# tr69's example: the translation and the linker configuration it shows.
+foreach(ext s cfg)
+    set(out ${CMAKE_CURRENT_BINARY_DIR}/manual-tr69-${ext})
+    add_test(NAME manual_tr69_hello.${ext}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${MANUAL_DIR}/examples/tr69/hello.${ext}
+                $<TARGET_FILE:tr69> --dialect as9 -o ${out}.s --ld-config ${out}.cfg
+                    hello.asm
+                THEN ${CMAKE_COMMAND} -E cat ${out}.${ext}
+        WORKING_DIRECTORY ${MANUAL_DIR}/examples/tr69)
+endforeach()
 add_test(NAME manual_ca69_listing
     COMMAND ${CMAKE_COMMAND} -DCA69=$<TARGET_FILE:ca69> -DSOURCE=listing.s
             -DEXPECTED=listing.lst -DOUT=${CMAKE_CURRENT_BINARY_DIR}/manual-listing

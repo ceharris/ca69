@@ -1,8 +1,8 @@
 # ca69 object file format
 
-Version 1.0. Written by `ca69`, read by `ld69` and `od69`. The design
-decisions behind it are in `PLAN.md` ("Object file format"); this file is
-the specification. `src/common/objfile.c` implements it.
+Version 1.0. Written by `ca69`, read by `ld69` and `od69`. This is the
+specification; in ca69's source, `src/common/objfile.c` implements it,
+and `docs/PLAN.md` ("Object file format") gives the decisions behind it.
 
 An object file holds the code of one assembled source file: its segments
 (bytes, some of which may be uninitialized, plus fixups for the values
@@ -18,7 +18,7 @@ information: its symbols, lines, scopes and source files.
 - A *position* is a source position, 12 bytes: `file` (`u32`: 0 for none,
   otherwise 1 + an index into the file table), `line` (`u32`, 1-based, 0
   if unknown) and `col` (`u32`, 1-based, 0 if unknown).
-- An *address size* is a `u8`: 0 for absolute, 1 for direct (milestone 3).
+- An *address size* is a `u8`: 0 for absolute, 1 for direct.
 - A *count* is a `u32` giving the number of entries that follow.
 
 ## Layout
@@ -297,7 +297,7 @@ includes, and those read by `.incbin`):
 
 An expression is a tree, written in prefix order: a `u8` tag, then the
 tag's operands. Values are 32-bit integers with the arithmetic of ca69
-expressions (`PLAN.md`, "Expressions"): it wraps modulo 2^32, division
+expressions: it wraps modulo 2^32, division
 truncates toward zero, and comparisons and boolean operators give 1 or 0.
 Division or modulo by zero is a link error.
 
