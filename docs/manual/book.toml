@@ -1,0 +1,22 @@
+# The ca69 user's manual. Build it with the `manual` target
+# (cmake -DCA69_MANUAL=ON, then cmake --build build --target manual),
+# which puts the version in the title, checks the links and makes the
+# PDF; or, while writing, `mdbook serve docs/manual -d <dir>`, with the
+# directory outside the source tree.
+
+[book]
+title = "ca69 User's Manual"
+description = "The ca69 assembler, ld69 linker and their tools, for the Motorola 6809 and Hitachi 6309"
+authors = ["Carl Harris"]
+language = "en"
+src = "src"
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/ceharris/ca69"
+additional-css = ["theme/manual.css", "theme/manual-print.css"]
+additional-js = ["theme/highlight-ca69.js", "theme/manual.js"]
+
+[output.html.print]
+enable = true

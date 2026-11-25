@@ -2402,8 +2402,9 @@ review like the rest):
   ACIA's ring buffer with it, so input typed before its `OK` is lost:
   mk2emu got `-q cycles`, which types each line once the Mk2 has
   printed nothing for that long, as someone waits for a prompt.
-- The README for `tr69` is `docs/TR69.md`, beside `OBJECT.md` (there
-  is no top-level README yet).
+- The README for `tr69` was `docs/TR69.md`, beside `OBJECT.md` (there
+  was no top-level README yet); it is now the manual's chapter on
+  `tr69`, `docs/manual/src/tr69.md` (milestone 10, task 1).
 - Size: about 115 lines of non-test source (counting neither comments
   nor blank lines), and the tool, about 400 lines of Python.
 
@@ -3516,6 +3517,69 @@ tests); and the getting-started project builds as its chapter says.
    `github.com/tomctomc/coco_roms`, which is written for a09; see
    "The a09 dialect (milestone 11)".
 
+### The book and its tools as built (milestone 10, task 1)
+
+- **The book.** `docs/manual/book.toml`; `src/SUMMARY.md`, with the
+  introduction and the outline of the parts; `src/introduction.md`;
+  `src/tr69.md` (`docs/TR69.md`, moved as it is, but for its example's
+  code blocks, now marked `ca69` and `ld69-config`; its pointer to
+  `PLAN.md` goes when task 7 extends it). Every chapter still to be
+  written is a draft in `SUMMARY.md` (`- [Title]()`), which the
+  sidebar shows greyed out and `print.html` leaves out; each task
+  replaces its drafts with chapters. The parts are "Installing",
+  "Getting started" (with the CoCo's chapter as a draft, for milestone
+  11), "ca69, the assembler", "ld69, the linker", "The other tools"
+  and "Appendices". mdBook's chapter numbers (1 to 28, through the
+  parts) are kept.
+- **The version.** `book.toml`'s title is "ca69 User's Manual", for
+  `mdbook serve` while writing; the `manual` target sets
+  `MDBOOK_BOOK__TITLE` (mdBook's configuration from the environment,
+  checked with 0.5.4) to "ca69 0.1.0 User's Manual". The footer on
+  each page is that title, added by `theme/manual.js` from the menu
+  bar, so the theme needs no copy of mdBook's `index.hbs`, which would
+  have to follow mdBook's versions.
+- **Highlighting.** `theme/highlight-ca69.js` registers `ca69`
+  (mnemonics, registers, directives and the functions written like
+  them, labels, numbers, strings, comments) and `ld69-config`
+  (sections, attributes, values, `%O` and `%S`, the names being
+  described, numbers, strings, comments). mdBook's highlight.js
+  (10.1.1) highlights the code blocks before an `additional-js` file
+  loads, leaving a language it doesn't know as plain text (with a
+  console warning, not an error), so the file highlights those blocks
+  again after registering the languages. Its mnemonics and registers
+  are copied from `opcodes.c` and `insn.c`.
+- **The PDF** (`tools/manual-pdf.py pdf`): a title page (title,
+  version, the book's description) with no heading, so not in the
+  outline; each part's title on a page of its own; page numbers at
+  the foot of each page but the first, from `@page` margin boxes in
+  `theme/manual-print.css` (Chrome's own header and footer are off).
+  The script reads `SUMMARY.md` (parts, prefix and suffix chapters,
+  nesting by indentation, drafts skipped), checks that `print.html`
+  has as many chapters, writes `print-nested.html` beside `print.html`
+  so that its links to the theme work, prints it with a temporary
+  Chrome profile, and removes it. It prints in the light theme
+  whatever the system's preference, and takes out `print.html`'s call
+  to `window.print`. A part with no written chapters is left out of
+  the PDF, since its drafts aren't printed. Code blocks aren't split
+  across pages (mdBook's print stylesheet), which can leave space at
+  the foot of a page.
+- **The link check** (`manual-pdf.py check-links`): every `.html`
+  page of the built book, `print.html` included (where mdBook turns
+  links between chapters into fragments); `href` on `a` and `link`,
+  `src` on `img` and `script`; links with a scheme are skipped, and a
+  link out of the book is broken. Checked on a small book: it reports
+  a link to a missing page and one to a missing heading, which mdBook
+  builds without a word.
+- **CMake.** `-DCA69_MANUAL=ON` finds `mdbook`, Python 3 and Chrome
+  (`google-chrome`, `chromium` and the like on the `PATH`, or the
+  application on macOS); the `manual` target builds the HTML, checks
+  the links, then makes the PDF, every time it is run.
+- **CI.** `ci.yml`'s `paths` as planned, and the developer tools' job
+  (and `tools/linux-ci/check.sh`) compiles `manual-pdf.py` and runs
+  its `--help`, as it does `golden.py`'s.
+- Size: about 140 lines of Markdown (estimate 150), and about 530 of
+  theme, scripts and CMake (estimate 400).
+
 ### The a09 dialect (milestone 11)
 
 Outlined 2026-11-25, from question 5 of milestone 10 (review of #67);
@@ -3972,7 +4036,8 @@ notes); all merged (#52, #53, #54, #56):
 Estimates were about 650, 200, 250 and 150 lines of non-test source;
 built, about 1,450 (task 1 took in most of task 2's operand reading),
 65, 160 and 115, plus `tools/tr69check.py` (about 400 lines of
-Python). `docs/TR69.md` is `tr69`'s user's guide.
+Python). `tr69`'s user's guide, first `docs/TR69.md`, is now the
+manual's chapter on it (`docs/manual/src/tr69.md`).
 
 **Milestone 8 — done.** Libraries: `ar69`, the library format
 (`docs/LIBRARY.md`), libraries in `ld69`, `.forceimport`. Planned in
@@ -4020,7 +4085,7 @@ were settled in review of #67.
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | The book and its tools: `docs/manual/`, the theme, the `manual` target, `tools/manual-pdf.py`, `ci.yml`'s paths, `docs/TR69.md` moved in. | next |
+| 1 | The book and its tools: `docs/manual/`, the theme, the `manual` target, `tools/manual-pdf.py`, `ci.yml`'s paths, `docs/TR69.md` moved in. | in review (#68) |
 | 2 | Installing: CMake `install()` rules, a `README.md`, the chapter on installing. | |
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | |
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | |
