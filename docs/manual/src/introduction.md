@@ -14,7 +14,7 @@ memory.
 | `od69` | The object file dumper. It prints what an object file or library holds, for when you need to see what the assembler made. |
 | `tr69` | The translator. It turns a source written for a legacy 6809 assembler into a ca69 source that makes the same bytes. |
 
-## ca65 and ld65
+## ca69 and ld69
 
 ca69 and ld69 follow ca65 and ld65, the assembler and linker of the
 [cc65](https://cc65.github.io/) suite for the 6502, as they are in
