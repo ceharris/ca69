@@ -55,7 +55,9 @@ Claude's per-machine memory directory:
   ctest on Linux (GCC, Clang, Clang with ASan/UBSan; ARM64 runners, which
   cost less than x64) for every PR and push to `main`; it must pass before
   a PR is merged. A PR or push that changes only Markdown files (docs and
-  project notes) starts no run, so such a PR has no checks to wait for.
+  project notes) and the user's manual (`docs/manual/`, except its
+  examples, which ctest builds) starts no run, so such a PR has no
+  checks to wait for.
   CI minutes are budgeted:
   macOS runners cost about 10x Linux and Windows about 1.7x, and they used
   most of a month's budget in a few days. So macOS (Clang) and Windows
@@ -149,6 +151,15 @@ can't run (needs Docker running; builds the image the first time):
 tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebuild the image
 ```
 
+The user's manual (needs mdBook, Python 3 and Chrome or Chromium; never
+needed by the build): HTML in `build-manual/manual/html/`, the PDF in
+`build-manual/manual/ca69-manual.pdf`, after checking the links:
+
+```
+cmake -S . -B build-manual -DCA69_MANUAL=ON
+cmake --build build-manual --target manual
+```
+
 ## Layout
 
 - `src/common/` — shared library (`ca69common`): allocation helpers (`mem`),
@@ -193,7 +204,8 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   expressions, directives and instruction operands, read as as9 reads
   them; `internal.h` is what the two share). `tr69 --dump-lines`
   prints each line of a translation after the source line it came
-  from. `docs/TR69.md` is its user's guide.
+  from. Its user's guide is the manual's chapter on it
+  (`docs/manual/src/tr69.md`).
 - `tests/support/` — unit-test macros (`test.h`), the golden-file reader,
   `srec_compare` (compares two S-record files as memory) and
   `dbgfile_check` (checks a debug file's lines against a map).
@@ -252,6 +264,18 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
   checks. `ExBasROM.asm` against as9's bytes and where its comments
   start (as9's `w` option), `msbasic.s` against `msbasic.bin`, and the
   Mk2 ROM running that translation as its BASIC in mk2emu.
+- `docs/manual/` — the user's manual, an mdBook book: `book.toml`,
+  the chapters in `src/` (in the order of `src/SUMMARY.md`, where a
+  chapter not yet written is a draft, `[Title]()`), and `theme/`
+  (stylesheets for the screen and for print, `highlight-ca69.js` with
+  the highlighting of ` ```ca69 ` and ` ```ld69-config ` code blocks,
+  and `manual.js`, the footer). The book is written for the tools'
+  users: what the tools do, not how they were built. `docs/PLAN.md`,
+  "Documentation (milestone 10)", has its plan.
+- `tools/manual-pdf.py` — developer tool, run by the `manual` target:
+  `check-links` checks the links of the built book, and `pdf` prints
+  it with headless Chrome to a PDF whose bookmarks follow
+  `SUMMARY.md`'s parts and chapters.
 - `tools/linux-ci/` — developer tool: `check.sh` runs CI's Linux jobs
   (GCC, Clang, Clang with ASan/UBSan, and the developer tools' check) on
   a commit in a Docker container made from its `Dockerfile` (Ubuntu
