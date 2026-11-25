@@ -145,6 +145,14 @@ tools/as9ref.py update tests/as9         # write NAME.s19 for each NAME.asm
 tools/as9ref.py check tests/as9          # compare every NAME.s19 with as9
 ```
 
+S-records for the tests compared with a09 (needs a09 1.68 and Python 3;
+never needed by the build):
+
+```
+tools/a09ref.py update tests/a09         # write NAME.s19 for each NAME.asm
+tools/a09ref.py check tests/a09          # compare every NAME.s19 with a09
+```
+
 Milestone 7's acceptance checks on the two BASIC sources (needs as9,
 `reference/ExBasROM.asm`, `../mk2/rom/msbasic.s` with its
 `msbasic.bin`, mk2emu and Python 3; never needed by the build):
@@ -211,10 +219,12 @@ cmake --build build-manual --target manual
 - `src/tr69/` — the translator of legacy sources (`tr69 --dialect as9
   -o out.s --ld-config out.cfg file...`). Everything but `main.c` is in
   the `tr69lib` library, which `ca69` links too, for `--dialect`:
-  `tr69` (the translation's text, its line map, names, `ORG` blocks and
-  the linker configuration) and `as9` (the as9 dialect: lines,
-  expressions, directives and instruction operands, read as as9 reads
-  them; `internal.h` is what the two share). `tr69 --dump-lines`
+  `tr69` (the translation's text, its line map, names, `ORG` blocks,
+  the linker configuration, and the lines of each file), `as9` (the
+  as9 dialect: lines, expressions, directives and instruction operands,
+  read as as9 reads them) and `a09` (the a09 dialect, read as a09
+  reads it, one version at a time from `-D`; `internal.h` is what they
+  share). `tr69 --dump-lines`
   prints each line of a translation after the source line it came
   from. Its user's guide is the manual's chapter on it
   (`docs/manual/src/tr69.md`).
@@ -267,6 +277,11 @@ cmake --build build-manual --target manual
 - `tools/golden.py` — developer tool that generates/checks golden files.
 - `tools/ca65ref.py` — developer tool that writes/checks the images in
   `tests/ca65/` with ca65, ar65 and ld65.
+- `tests/a09/` — tests compared with a09, as `tests/as9/` are with as9
+  (its README; `a09_NAME` and `a09_dialect_NAME` in ctest), with
+  `-D`'s values in `; -D NAME=VALUE` lines.
+- `tools/a09ref.py` — developer tool that writes/checks the S-records in
+  `tests/a09/` with a09 1.68 (`a09-1_68`).
 - `tools/as9ref.py` — developer tool that writes/checks the S-records in
   `tests/as9/` with as9.
 - `tools/mk2emu/` — developer tool: the SB 6809 Mk2 in usim, and

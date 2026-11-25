@@ -4009,6 +4009,77 @@ proposed, after #76 merged):
    the `a09` dialect leaves out of a09 (task 2), as it describes what
    the `as9` dialect does.
 
+### The a09 dialect's text as built (milestone 11, task 1)
+
+- **`src/tr69/a09.c`**, beside `as9.c`. What the two read alike moved
+  to `tr69.c`: a source line (`TrLine`, `tr_at`) and walking each
+  file's lines (`tr_each_line`, which stops a file when the dialect says
+  so, for `END`). Their operand reading isn't shared: `as9.c`'s is full
+  of as9's quirks and messages, and a09's scanner differs (decided
+  while building).
+- **Two passes.** The first follows the conditionals (from `-D` and the
+  `EQU`s and `SET`s before each `if`), so it knows which lines this
+  version assembles, which names they define and how often (for
+  `SET`), and the column for tr69's own lines. The second translates
+  them: the lines a09 skips, and the `if`, `else` and `endif` lines,
+  become comments (with `;` in the first column where the line starts
+  with a blank, so the rest keeps its columns). An `if` whose value
+  tr69 can't work out is an error.
+- **Names** are written as in the source, with `.` after the first
+  character as `_` (the `as9` dialect's renaming), and the translation
+  starts with `.case -`, so ca69 folds case as a09 does. `-D`'s names
+  are defined first, `NAME = VALUE ; from -D`.
+- **Expressions** are read by a09's precedence and written with
+  parentheses where ca65 groups otherwise; `%` is `.mod`, `!=` is
+  `<>`, `==` is `=`, unary `!` is `(!x)`, octal is written in hex, and
+  a binary number keeps 16 bits, as a09's `short` does. a09 skips
+  blanks before an operator, so an operator after blanks continues an
+  expression; the CoCo sources write `;` before every comment.
+- **Directives**: `ORG`, `EQU`, `SET` (`=` when the name is set once in
+  this version, as `disk.asm`'s two `SET`s in an `if`/`else` are, and
+  `.set` when more), `RMB`, `RZB`, `FILL`, `FCB` (with strings), `FDB`
+  and `FCW`, `FCC`, `FCS` (the last byte's high bit set), `SETDP`,
+  `END` (a comment, after which the rest of its file is too), and the
+  listing's (`NAM`, `OPT`, ...) as comments. The others a09 has are
+  errors that name them (question 4), as are its local labels (`1B`).
+- **Addresses**: tr69 knows the address after an `ORG` as far as lines
+  that only reserve space (`RMB` and the like), so names given to
+  addresses that way (`cocodefs.asm`'s `DOSBAS`) have values an `ORG`
+  can use (`supbas.asm`'s `ORG DOSBAS`). Anything it doesn't size makes
+  the address unknown until the next `ORG`.
+- **Sizes**, which the plan had in task 2, came in here, since without
+  them no ROM matched: a name defined later gets `>` (a09 isn't
+  "certain" of it, the same rule as as9's); a known offset of 0 is
+  `<<0,R` (5 bits), or `[<0,R]` indirect (8 bits), where ca69 would
+  write no offset; and `SETDP` is a comment, with tr69 forcing `<` or
+  `>` where a09's page chooses otherwise than ca69's page 0. ca69's
+  `.setdp` wouldn't do: under it, ca69 rejects a forced direct address
+  outside the page, which a09 takes, keeping its low byte. Values a09
+  cuts down get `.lobyte()` or `.loword()`.
+- **Two a09 bugs**, found writing `tests/a09/`: a09 doesn't reset its
+  `SETDP` page between its passes, so a direct operand before a later
+  `SETDP` phases ("multiple definitions" of the labels after it); and a
+  forward `,PCR` phases too. The CoCo sources do neither; the tests
+  avoid them (`tests/a09/README.md`).
+- **The command line**: `tr69 -D NAME[=VALUE]` (and `--define`, which
+  tests need, since cmake takes `-D`), for the a09 dialect only; the
+  dialect lists in the messages and `--help` of both tools; a dialect's
+  features in messages (`tr69_features_note`: a09 has none).
+- **Tests**: `tests/a09/` (expressions, data, conditionals with `; -D`
+  lines, instructions, `SETDP`) against a09 1.68's S-records
+  (`tools/a09ref.py`, `-DCA69_A09_CHECK=ON` for its targets), both
+  ways; `tr69_a09_*` (a two-file translation with `END`, that it
+  assembles, the messages).
+- **The acceptance, early**: with a scratch script (not committed),
+  all 14 images build through `tr69 --dialect a09`, ca69 and ld69 to
+  their SHA-1s, Super Extended BASIC and the CoCo 3's included. Task 3
+  makes that script the developer tool.
+- The tr69 and ca69 chapters, man pages and `--help` name the `a09`
+  dialect and `tr69 -D`; task 2 adds its full description and gaps.
+- Size: about 1,300 lines of non-test source in `a09.c` (counting
+  neither comments nor blank lines) and 150 elsewhere (estimate 700,
+  which left the sizes to task 2), and 145 of Python.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -4492,8 +4563,8 @@ were settled by the user, as proposed, after #76 merged.
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. | next |
-| 2 | Operands and sizes as a09 chooses them; `ca69 --dialect a09`; help, man pages and the `tr69` chapter, with the dialect's gaps. | |
+| 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. With the sizes, which reach all 14 images. | in review |
+| 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | |
 | 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | |
 | 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | |
 
