@@ -3989,8 +3989,8 @@ getting-started chapter says.
    names are then decided without their values, so they may differ
    from a09's).
 3. **The reference a09.** Proposed: the stock a09 1.68 (Hermann
-   Seib's, GPL), installed on the main workstation as `a09` (1.61 is
-   `a09-1_61`), for `tests/a09/`. It builds all 14 images to their
+   Seib's, GPL), installed on the main workstation as `a09-1_68` (with
+   `a09` a link to it; 1.61 is `a09-1_61`), for `tests/a09/`. It builds all 14 images to their
    SHA-1s (checked 2026-11-25), given `coco_roms`' symbol files and the
    versions as `EQU`s; and reading `cocodefs.asm` instead of its symbol
    file gives Color BASIC 1.3's SHA-1 too, as question 2's proposal
