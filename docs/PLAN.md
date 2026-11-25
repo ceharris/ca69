@@ -3812,6 +3812,38 @@ tests); and the getting-started project builds as its chapter says.
   included as they were), about 415 of man pages (estimate 350), and
   about 55 of tests and CMake.
 
+### Getting started as built (milestone 10, task 8)
+
+- **"A small 6809 board"** (`start-board.md`), the first chapter of
+  "Getting started": the board (RAM at $0000, a 6850 ACIA at $A000,
+  ROM at $E000), a project of four files, and each step: the shared
+  include, the serial module, the program, the configuration,
+  assembling (with a mistake's message), the listing, linking to
+  S-records, the map, a library, a failed link (the library before
+  the object) and `od69` on the library to see why, a binary image for
+  an EPROM, and where to read next.
+- **The project** (`docs/manual/examples/start/`): `board.inc`,
+  `serial.s` (init, getc, putc, puts), `hello.s` (greets, then echoes
+  each line) and `board.cfg`. Simpler than the ld69 chapter's ROM for
+  the same board (no direct page, no `run`), which the chapter points
+  to as the next step. The sources are kept short enough that their
+  listing lines fit the PDF's code blocks (about 76 columns; longer
+  lines wrap there).
+- **Tests**: `manual_start_build` assembles the modules and makes the
+  library once (the fixture `manual_start`); `manual_start_hello.s19`,
+  `_hello.map`, `_library` (the same S-records from the library) and
+  `_od69` compare with the files the chapter includes;
+  `manual_start_wrong_order` matches the error it shows; and
+  `manual_start_listing` compares the listing. The chapter shows parts
+  of the listing and of the `od69` dump with mdBook's line ranges
+  (`{{#include file:4:36}}`, `file:1:1`; a single number would be "from
+  that line on").
+- The typo's message (`hello.s:8:18`) and the 8192-byte binary image
+  were checked by hand; they are in the text, not in files.
+- Size: about 250 lines of Markdown (estimate 500, which assumed the
+  chapter would explain more that the chapters after it now do), and
+  about 90 of project files and 70 of tests.
+
 ### The a09 dialect (milestone 11)
 
 Outlined 2026-11-25, from question 5 of milestone 10 (review of #67);
@@ -4324,7 +4356,7 @@ were settled in review of #67.
 | 5 | ca69, part 3: the directive reference; the keywords test. | merged (#72) |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | merged (#73) |
 | 7 | ar69, od69 and tr69; the appendices; the man pages. | merged (#74) |
-| 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | next |
+| 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | in review |
 
 **Milestone 11 — outlined.** An `a09` dialect for `tr69`, for the
 CoCo's ROM sources, with the CoCo's getting-started chapter (outline
