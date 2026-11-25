@@ -3715,7 +3715,11 @@ tests); and the getting-started project builds as its chapter says.
   in a heading, or in the first cell of a table's row. Each keyword
   must have an entry, and each entry must be a keyword, so an entry
   for a keyword taken out fails too. Checked to fail both ways.
-  `scanner.c`'s comment on the list says so.
+  `scanner.c`'s comment on the list says so. A script run with `cmake
+  -P` gets CMake's old policies unless it calls
+  `cmake_minimum_required`, so its `IN_LIST` failed with CI's CMake
+  3.28, while CMake 4 on the Mac, which has dropped those old
+  behaviors, passed it: the script sets the policies itself now.
 - **Tables' first column** (`theme/manual.css`): each code span in it
   stays on one line, but the cell may wrap between them. Keeping the
   whole cell on one line, as task 1 did, pushed the unsupported

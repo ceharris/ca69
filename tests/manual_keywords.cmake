@@ -8,6 +8,10 @@
 # An entry is a keyword in code (`.byte`) in a heading, or in the first
 # cell of a table's row.
 
+# For IN_LIST (policy CMP0057), which a script run with -P doesn't get
+# from the project's CMakeLists.txt.
+cmake_minimum_required(VERSION 3.20)
+
 file(READ "${SCANNER}" scanner)
 string(FIND "${scanner}" "keywords[] = {" start)
 if(start EQUAL -1)
