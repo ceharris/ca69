@@ -1,0 +1,11 @@
+member serial.o: 383 bytes, exports serial_init serial_getc serial_putc serial_puts
+
+board.lib(serial.o):
+segment CODE: absolute, align 1, 45 bytes
+  0000: 86 03 b7 a0 00 86 15 b7 a0 00 39 b6 a0 00 85 01
+  0010: 27 f9 b6 a0 01 39 34 04 f6 a0 00 c5 02 27 f9 b7
+  0020: a0 01 35 84 a6 80 27 04 8d ec 20 f8 39
+export serial_init: absolute label = [CODE]  at serial.s:13:1
+export serial_getc: absolute label = (+ [CODE] 11)  at serial.s:21:1
+export serial_putc: absolute label = (+ [CODE] 22)  at serial.s:29:1
+export serial_puts: absolute label = (+ [CODE] 36)  at serial.s:38:1

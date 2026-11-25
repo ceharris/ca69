@@ -176,6 +176,60 @@ foreach(ext s cfg)
                 THEN ${CMAKE_COMMAND} -E cat ${out}.${ext}
         WORKING_DIRECTORY ${MANUAL_DIR}/examples/tr69)
 endforeach()
+# The getting-started project (docs/manual/examples/start): built once
+# in the build tree (the fixture manual_start), then each output compared
+# with the one its chapter shows.
+set(start_src ${MANUAL_DIR}/examples/start)
+set(start_dir ${CMAKE_CURRENT_BINARY_DIR}/manual-start)
+file(MAKE_DIRECTORY ${start_dir})
+add_test(NAME manual_start_build
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+            ${CMAKE_COMMAND} -E copy ${start_src}/board.inc ${start_src}/serial.s
+                ${start_src}/hello.s ${start_src}/board.cfg .
+            THEN ${CMAKE_COMMAND} -E rm -f board.lib
+            THEN $<TARGET_FILE:ca69> serial.s
+            THEN $<TARGET_FILE:ca69> hello.s
+            THEN $<TARGET_FILE:ar69> r board.lib serial.o
+    WORKING_DIRECTORY ${start_dir})
+set_tests_properties(manual_start_build PROPERTIES FIXTURES_SETUP manual_start)
+add_test(NAME manual_start_hello.s19
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${start_src}/hello.s19
+            $<TARGET_FILE:ld69> --config board.cfg -o hello.s19 hello.o serial.o
+            THEN ${CMAKE_COMMAND} -E cat hello.s19
+    WORKING_DIRECTORY ${start_dir})
+add_test(NAME manual_start_hello.map
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${start_src}/hello.map
+            $<TARGET_FILE:ld69> --config board.cfg -o map.s19 --mapfile hello.map
+                hello.o serial.o
+            THEN ${CMAKE_COMMAND} -E cat hello.map
+    WORKING_DIRECTORY ${start_dir})
+add_test(NAME manual_start_library
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${start_src}/hello.s19
+            $<TARGET_FILE:ld69> --config board.cfg -o lib.s19 hello.o board.lib
+            THEN ${CMAKE_COMMAND} -E cat lib.s19
+    WORKING_DIRECTORY ${start_dir})
+add_test(NAME manual_start_od69
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${start_src}/board.od69 $<TARGET_FILE:od69> board.lib
+    WORKING_DIRECTORY ${start_dir})
+# The library before the object that needs it: the error the chapter shows.
+add_test(NAME manual_start_wrong_order
+    COMMAND ld69 --config board.cfg -o wrong.s19 board.lib hello.o
+    WORKING_DIRECTORY ${start_dir})
+set_tests_properties(manual_start_hello.s19 manual_start_hello.map
+    manual_start_library manual_start_od69 manual_start_wrong_order
+    PROPERTIES FIXTURES_REQUIRED manual_start)
+set_tests_properties(manual_start_wrong_order PROPERTIES
+    PASS_REGULAR_EXPRESSION "hello.s:3:17: error: 'serial_init' is imported, but nothing exports it")
+add_test(NAME manual_start_listing
+    COMMAND ${CMAKE_COMMAND} -DCA69=$<TARGET_FILE:ca69> -DSOURCE=serial.s
+            -DEXPECTED=serial.lst -DOUT=${CMAKE_CURRENT_BINARY_DIR}/manual-start-listing
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_listing.cmake
+    WORKING_DIRECTORY ${start_src})
 add_test(NAME manual_ca69_listing
     COMMAND ${CMAKE_COMMAND} -DCA69=$<TARGET_FILE:ca69> -DSOURCE=listing.s
             -DEXPECTED=listing.lst -DOUT=${CMAKE_CURRENT_BINARY_DIR}/manual-listing

@@ -1,0 +1,44 @@
+Modules list:
+-------------
+hello.o:
+    CODE              Offs=0000  Size=001E  Align=00001  Fill=0000
+    RODATA            Offs=0000  Size=0017  Align=00001  Fill=0000
+    VECTORS           Offs=0000  Size=0002  Align=00001  Fill=0000
+serial.o:
+    CODE              Offs=001E  Size=002D  Align=00001  Fill=0000
+
+
+Segment list:
+-------------
+Name                 Start   End  Size  Align
+---------------------------------------------
+CODE                  E000  E04A  004B  00001
+RODATA                E04B  E061  0017  00001
+VECTORS               FFFE  FFFF  0002  00001
+
+
+Exports list by name:
+---------------------
+serial_getc               E029 RLA    serial_init               E01E RLA
+serial_putc               E034 RLA    serial_puts               E042 RLA
+
+
+
+Exports list by value:
+----------------------
+serial_init               E01E RLA    serial_getc               E029 RLA
+serial_putc               E034 RLA    serial_puts               E042 RLA
+
+
+
+Imports list:
+-------------
+serial_getc (serial.o):
+    hello.o                   hello.s:3
+serial_init (serial.o):
+    hello.o                   hello.s:3
+serial_putc (serial.o):
+    hello.o                   hello.s:3
+serial_puts (serial.o):
+    hello.o                   hello.s:3
+
