@@ -3883,8 +3883,9 @@ built against Color BASIC 2.0's addresses), and Extended BASIC 2.0's
 for Disk and Super Extended BASIC. No two sources define the same name.
 
 **What a09 does** (from `coco_roms`' `a09.c`, which is a09 with
-changes for these sources, and checked with the stock a09 1.61 on the
-main workstation, which has all of them but `FCS` and `-Y`):
+changes for these sources, and checked with the stock a09 1.61 and
+1.68 on the main workstation: 1.68 has all of the changes the sources
+need, `FCS` included, and only lacks `-Y`):
 
 - Lines in Motorola's style: a label in column 1, no colon; `;`
   comments; `*` in column 1 for a comment line. Names may contain `.`
@@ -3902,14 +3903,20 @@ main workstation, which has all of them but `FCS` and `-Y`):
 - Directives the sources use: `ORG`, `EQU`, `SET` (twice, in
   `disk.asm`), `RMB`, `FCB` (values and `"strings"`), `FDB`, `FCC` (one
   string, any delimiter), `FCS` (as `FCC`, with the last character's
-  high bit set: coco_roms' addition, which a09 1.61 lacks; 157 uses),
+  high bit set: in a09 1.68, not 1.61; 157 uses),
   `SETDP`, `END`, and
   `if` ... `else` ... `endif` (85 blocks, all `if NAME<N` or `if
   NAME>N`). a09 has more (macros, `INCLUDE`, `DUP`, `IFC`, `IFD`,
   relocating mode, TSC and GNU syntax options) that the sources don't
   use.
-- `END` ends the assembly, wherever it is. In the sources it is each
-  file's last line, when it is there at all.
+- `END` ends the assembly, wherever it is: with `cocodefs.asm`,
+  `bas.asm` and `extbas.asm` read as one, a09 1.68 stops at `bas.asm`'s
+  `END` and makes Color BASIC alone. In the sources it is each file's
+  last line, when it is there at all.
+- Stock a09's `-D` (1.61 and 1.68) defines nothing a source can use
+  ("Undefined label" for `if FOO<4` with `-DFOO=3`; its help says it is
+  for TSC's parameters). `coco_roms`' copy reads it as the Makefile
+  needs; with stock a09, a file of `EQU`s read first does the same.
 - Values cut down: `FCB` keeps a value's low byte and `FDB` its low
   16 bits, without a word, as as9 does.
 - Sizes: an operand whose value isn't known in the first pass (a
@@ -3943,8 +3950,7 @@ main workstation, which has all of them but `FCS` and `-Y`):
   are errors that name the feature ("a09's MACRO isn't supported").
 - **Tests**: `tests/a09/`, small a09 sources with the S-records a09
   makes from them, compared as `tests/as9/` are (`tools/a09ref.py`,
-  like `as9ref.py`, with the reference a09 of question 3); `FCS`'s,
-  with no reference, written by hand.
+  like `as9ref.py`, with the reference a09 of question 3).
 - **Acceptance**: `tools/cocorom_check.py` builds the 14 images from
   `../coco_roms` with `tr69` (and the single-file ones with `ca69
   --dialect a09` too), assembles and links them with a configuration
@@ -3982,14 +3988,15 @@ getting-started chapter says.
    modules that export and import (the sizes of operands using imported
    names are then decided without their values, so they may differ
    from a09's).
-3. **The reference a09.** Proposed: the stock a09 1.61 (Hermann
-   Seib's, GPL), already on the main workstation, for `tests/a09/`. It
-   reads `.` in names and makes `0,X` as `coco_roms`' copy does; only
-   `FCS` it lacks, which is simple (the last character's high bit) and
-   which the acceptance check covers, through the ROMs. The
-   alternative is `coco_roms`' own `a09.c`, built beside it as a
-   developer tool, as as9 is (`cc -w -o a09 a09.c`, as above): it has
-   `FCS`, and it is the a09 the ROMs were checked with.
+3. **The reference a09.** Proposed: the stock a09 1.68 (Hermann
+   Seib's, GPL), installed on the main workstation as `a09` (1.61 is
+   `a09-1_61`), for `tests/a09/`. It builds all 14 images to their
+   SHA-1s (checked 2026-11-25), given `coco_roms`' symbol files and the
+   versions as `EQU`s; and reading `cocodefs.asm` instead of its symbol
+   file gives Color BASIC 1.3's SHA-1 too, as question 2's proposal
+   assumes. The alternative is `coco_roms`' own `a09.c`, built beside
+   it (`cc -w -o a09 a09.c`), which has `-Y` and the Makefile's `-D`,
+   but is code without a license.
 4. **Scope.** Proposed: what the CoCo sources use, plus a09's syntax
    around it (all its operators, numbers and comments), with its
    macros, `INCLUDE`, `DUP`, `IFC`/`IFD`, `PHASE`, relocating mode and
