@@ -4040,7 +4040,7 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 7 | Translating legacy sources: `tr69` and `ca69 --dialect`, the `as9` dialect first; the linker configuration the translation implies (`--ld-config`) | `ExBasROM.asm` translates to as9's bytes, and `msbasic.s` to `msbasic.bin`, which the Mk2 runs (**done**) |
 | 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects (**done**) |
 | 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it (**done**) |
-| 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") |
+| 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") (**done**) |
 | 11 | An `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources (`coco_roms`); the getting-started chapter on Extended BASIC under XRoar (outlined; planned after milestone 10) | Each CoCo ROM version builds to the original's SHA-1, and Extended BASIC runs under XRoar |
 
 Decisions for milestone 10 are under "Documentation (milestone 10)";
@@ -4052,7 +4052,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-25 (milestone 10, task 7 merged in #74). Update this section whenever a PR merges.*
+*Updated 2026-11-25 (milestone 10 done, its last task merged in #75). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -4342,10 +4342,10 @@ to about 1,300 ("Debug information in objects as built (milestone 9,
 task 4)"), task 5 to about 650 ("The debug file as built (milestone 9,
 task 5)").
 
-**Milestone 10 — in progress.** Documentation: the user's manual, in
-Markdown with mdBook. Planned in #67 as these tasks (decisions and
-estimates under "Documentation (milestone 10)"); its five questions
-were settled in review of #67.
+**Milestone 10 — done.** Documentation: the user's manual, in
+Markdown with mdBook, and man pages. Planned in #67 as these tasks
+(decisions and estimates under "Documentation (milestone 10)"); its
+five questions were settled in review of #67.
 
 | Task | Work | Status |
 |---|---|---|
@@ -4356,16 +4356,28 @@ were settled in review of #67.
 | 5 | ca69, part 3: the directive reference; the keywords test. | merged (#72) |
 | 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | merged (#73) |
 | 7 | ar69, od69 and tr69; the appendices; the man pages. | merged (#74) |
-| 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | in review (#75) |
+| 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | merged (#75) |
+
+The manual is 32 pages of HTML and a PDF of 139 pages, with 34
+tests that keep it true to the tools: every option of each tool in its
+chapter and man page, every keyword in the directive reference, and
+the output of every complete example. Each task's notes are under its
+"as built" heading after "Documentation (milestone 10)", with its size
+against the estimate; the chapters came to less Markdown than
+estimated (about 3,900 lines against 5,200), since each part could
+point to what the parts before it had said. Building it turned up a
+fix to make in `ld69` (`-D`, under "Fixes to make" below) and a
+chapter's example that had gone out of date (`tr69`'s `hello.cfg`).
 
 **Milestone 11 — outlined.** An `a09` dialect for `tr69`, for the
 CoCo's ROM sources, with the CoCo's getting-started chapter (outline
 under "The a09 dialect (milestone 11)"); planned in detail when
 milestone 10 is done.
 
-**Next:** milestone 10, task 8 (getting started on a small 6809
-board, with its project under `docs/manual/examples/` built by ctest;
-milestone 10 done), on a branch such as `m10-start`.
+**Next:** plan milestone 11 (the `a09` dialect, from the outline
+under "The a09 dialect (milestone 11)"), as a PR of its own like
+#67, with its tasks and questions for the user; or, first, the fix in
+"Fixes to make" below, if the user prefers.
 
 **CI until 2026-12-01.** The month's GitHub Actions budget is spent
 (since milestone 10, task 1, #68) and resets on 2026-12-01, so until
