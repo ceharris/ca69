@@ -26,7 +26,7 @@ cc65 2.19. If you know those, you know most of these:
   locals such as `@loop`, and unnamed labels, `:` with `:+` and `:-`),
   and the same scopes. Only the instructions are the 6809's and the
   6309's, written as in Motorola's and Hitachi's datasheets.
-- An `ld69` configuration file is written as ld65's is: memory areas
+- An `ld69` [configuration file](ld69-config.md) is written as ld65's is: memory areas
   in `MEMORY`, the segments placed in them in `SEGMENTS`, and
   `SYMBOLS`, `FEATURES` and `FILES`.
 - `ar69` makes libraries as `ar65` does, and `od69` does what `od65`

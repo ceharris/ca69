@@ -1,0 +1,67 @@
+Modules list:
+-------------
+main.o:
+    CODE              Offs=0000  Size=0035  Align=00001  Fill=0000
+    RODATA            Offs=0000  Size=000C  Align=00001  Fill=0000
+    DATA              Offs=0000  Size=0002  Align=00001  Fill=0000
+    BSS               Offs=0000  Size=0020  Align=00001  Fill=0000
+    VECTORS           Offs=0000  Size=0002  Align=00001  Fill=0000
+acia.o:
+    CODE              Offs=0035  Size=0020  Align=00001  Fill=0000
+    DPVARS            Offs=0000  Size=0001  Align=00001  Fill=0000
+
+
+Segment list:
+-------------
+Name                 Start   End  Size  Align
+---------------------------------------------
+DPVARS                0000  0000  0001  00001
+DATA                  0100  0101  0002  00001
+BSS                   0102  0121  0020  00001
+CODE                  E000  E054  0055  00001
+RODATA                E055  E060  000C  00001
+VECTORS               FFFE  FFFF  0002  00001
+
+
+Exports list by name:
+---------------------
+__BSS_RUN__               0102 RLA    __BSS_SIZE__              0020 REA
+__DATA_LOAD__             E061 RLA    __DATA_RUN__              0100 RLA
+__DATA_SIZE__             0002 REA    __DPVARS_RUN__            0000 RLA
+__STACK_TOP__             8000 REA    acia_init                 E035 RLA
+acia_puts                 E042 RLA    reset                     E000 RLA
+
+
+
+Exports list by value:
+----------------------
+__DPVARS_RUN__            0000 RLA    __DATA_SIZE__             0002 REA
+__BSS_SIZE__              0020 REA    __DATA_RUN__              0100 RLA
+__BSS_RUN__               0102 RLA    __STACK_TOP__             8000 REA
+reset                     E000 RLA    acia_init                 E035 RLA
+acia_puts                 E042 RLA    __DATA_LOAD__             E061 RLA
+
+
+
+Imports list:
+-------------
+__BSS_RUN__ ([linker generated]):
+    main.o                    main.s:7
+__BSS_SIZE__ ([linker generated]):
+    main.o                    main.s:7
+__DATA_LOAD__ ([linker generated]):
+    main.o                    main.s:6
+__DATA_RUN__ ([linker generated]):
+    main.o                    main.s:6
+__DATA_SIZE__ ([linker generated]):
+    main.o                    main.s:6
+__DPVARS_RUN__ ([linker generated]):
+    main.o                    main.s:5
+__STACK_TOP__ ([linker generated]):
+    main.o                    main.s:4
+acia_init (acia.o):
+    main.o                    main.s:3
+acia_puts (acia.o):
+    main.o                    main.s:3
+reset (main.o):
+

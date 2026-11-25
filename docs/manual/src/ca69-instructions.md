@@ -246,7 +246,8 @@ them with `.exportdp` or `.export`.
 
 The program must put the segment's page in DP before using them. The
 linker can define the segment's address for it (with `define = yes`
-in the configuration):
+in the configuration: see
+[The linker's symbols](ld69-config.md#the-linkers-symbols)):
 
 ```ca69
         .import __DPVARS_RUN__

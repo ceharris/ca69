@@ -3729,6 +3729,45 @@ tests); and the getting-started project builds as its chapter says.
   ca65's longer entries; the chapters before had already said most of
   it), and about 55 of tests.
 
+### ld69 as built (milestone 10, task 6)
+
+- **Six chapters**: "Running ld69" (`ld69-usage.md`: the command line,
+  the order of files, messages, every option by group), "The
+  configuration file" (`ld69-config.md`: the syntax, values and
+  expressions, `%O` and `%S`, each section and attribute, code that
+  runs elsewhere, the linker's symbols), "Output formats"
+  (`ld69-outputs.md`: what binary images, S-records and Intel HEX
+  hold, the entry point, and the example link), "Libraries and finding
+  files" (`ld69-libraries.md`), "Map, label and debug files"
+  (`ld69-maps.md`) and "Differences from ld65" (`ld69-differences.md`,
+  from this plan's recorded differences and ld65 2.19's options).
+- **The example** (`docs/manual/examples/ld69/`): an 8K ROM at $E000
+  for a board with RAM below $8000 and a 6850 ACIA at $A000, the
+  board milestone 10's getting-started chapter (task 8) is planned
+  for. `rom.cfg` uses a direct segment, `run` for `DATA`, `bss`,
+  `define`, `optional`, a vector segment at `start = $FFFE`, a weak
+  symbol and `FILES`; `main.s` sets the stack and DP, copies `DATA`,
+  clears `BSS` and calls `acia.s`. ctest links it and compares
+  `rom.s19`, `rom.map` and `rom.lbl` with the files the chapters
+  include (`manual_ld69_rom.*`, each in a directory of its own in the
+  build tree, with the sources copied there so that the map names them
+  as the chapter does), and links it again with `acia.o` in a library
+  found with `--lib-path` (`manual_ld69_library`: the same
+  `rom.s19`). Task 8 may build on it.
+- `.gitattributes` keeps `*.s19` as written, CR LF, as `*.srec`.
+- **The options test** for ld69 (`manual_ld69_options`), with the same
+  script as ca69's: 26 options.
+- **Links.** The ca69 chapters' and the introduction's mentions of the
+  configuration, the linker's symbols, and the label and debug files
+  link to these chapters now.
+- Found while writing: ld65 takes `-Dsym=value` and ld69 doesn't
+  (recorded under "Fixes to make", with the user's decision); `-e`
+  takes only a symbol an import could name, so the example exports
+  `reset`.
+- Size: about 610 lines of Markdown (estimate 900; the ca69 chapters
+  had said much of what the linker does), about 195 of examples and
+  40 of tests.
+
 ### The a09 dialect (milestone 11)
 
 Outlined 2026-11-25, from question 5 of milestone 10 (review of #67);
@@ -4239,7 +4278,7 @@ were settled in review of #67.
 | 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | merged (#70) |
 | 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | merged (#71) |
 | 5 | ca69, part 3: the directive reference; the keywords test. | merged (#72) |
-| 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | next |
+| 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | in review (#73) |
 | 7 | ar69, od69 and tr69; the appendices; the man pages. | |
 | 8 | Getting started on a small 6809 board, its project built by ctest. Milestone 10 done. | |
 
@@ -4251,6 +4290,24 @@ milestone 10 is done.
 **Next:** milestone 10, task 6 (ld69: usage and options, the
 configuration, outputs, libraries, map, label and debug files, what
 differs from ld65; its options test), on a branch such as `m10-ld69`.
+
+**CI until 2026-12-01.** The month's GitHub Actions budget is spent
+(since milestone 10, task 1, #68) and resets on 2026-12-01, so until
+then every PR's checks fail at once without running. Run
+`tools/linux-ci/check.sh <branch>` on each PR's head instead, and
+note its result on the PR (`CLAUDE.md`, "Workflow"). Take this note
+out once GitHub's CI runs again.
+
+**Fixes to make** (outside the milestone's tasks; each a small PR of
+its own, when the user says):
+
+- **`ld69 -D` as `ca69 -D`** (decided by the user, 2026-11-25). Take
+  the definition in the same word, `-DNAME=VALUE`, as ld65 2.19 does,
+  and a name alone, `-DNAME` or `-D NAME`, as the value 0, as `ca69`
+  does; ld65 rejects that ("Invalid definition: 'S'"), so it is ld69's
+  own. Today `ld69` takes only `-D NAME=VALUE`, with the definition in
+  the next word. The fix changes `src/ld69/main.c` (and its `--help`),
+  the manual's "Running ld69", and the tests of `-D`.
 
 ## Open questions
 

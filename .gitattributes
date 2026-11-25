@@ -2,6 +2,7 @@
 *.bin binary
 # Expected S-record and Intel HEX files end lines with CR LF on every platform.
 *.srec binary
+*.s19 binary
 *.hex binary
 # Files read by .incbin in tests.
 *.dat binary
