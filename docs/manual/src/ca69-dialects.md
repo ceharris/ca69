@@ -34,6 +34,10 @@ keeping only the low byte of a value too large for a byte, which the
 translation copies. The listing (`-l`) shows the lines as translated,
 which is how to see what ca69 made of a line.
 
+An `a09` source may assemble in versions, chosen by `if`s on values
+a09's `-D` gives: `-D NAME=VALUE` gives them here, to `tr69` and to
+`ca69 --dialect a09` alike, and the translation is of that version.
+
 `--dialect-feature parentheses` reads `as9` sources written with
 parentheses in expressions, which `as9` itself doesn't have.
 
