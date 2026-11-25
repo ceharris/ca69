@@ -3279,6 +3279,183 @@ record needs):
   line with bytes, in the same file). The unit tests check the main
   file's place in the file table (`test_objfile`, `test_objout`).
 
+### Documentation (milestone 10)
+
+Planned 2026-11-25. A user's manual for the suite, on the lines of
+cc65's documentation (`doc/` in the cc65 source: `ca65.sgml`,
+`ld65.sgml`, `ar65.sgml`, `od65.sgml`, `intro.sgml`): what each tool
+does, its options and its features, how to build and install the
+suite, and a project taken from start to finish. Read on the web
+first, as a PDF second (on a phone or tablet: Apple Books and the
+like), so one PDF of the whole manual is enough if it has a table of
+contents to navigate by.
+
+**Format: Markdown, built with mdBook** (decided, by the user, after
+comparing the two the user's other projects use):
+
+- emma65 (`ceharris/emma65`) uses mdBook: `doc/book.toml`, chapters
+  in `doc/src/*.md` ordered by `doc/src/SUMMARY.md`, and a workflow
+  (`pages.yml`) that runs `mdbook build doc` and deploys to GitHub
+  Pages. Its HTML has a sidebar, search, and light and dark themes,
+  but there is no PDF.
+- Tali Forth 2 (`SamCoVT/TaliForth2`) uses AsciiDoc: `docs/manual.adoc`
+  includes a file per chapter, built by hand with `asciidoctor` and
+  `asciidoctor-pdf`, and the HTML and PDF are committed. Its PDF is
+  the better of the two, but its HTML is one long page in Asciidoctor's
+  default style.
+- The web matters more than the PDF here, the project's notes are
+  Markdown already (`docs/TR69.md` moves into the manual as it is), and
+  mdBook is one program with no Ruby or TeX behind it.
+
+**The PDF** is mdBook's `print.html` (every chapter on one page)
+printed by headless Chrome:
+
+```
+chrome --headless --no-pdf-header-footer --generate-pdf-document-outline \
+    --print-to-pdf=ca69-manual.pdf book/print.html
+```
+
+`--generate-pdf-document-outline` turns the headings into the PDF's
+bookmarks, nested as the headings are; Apple Books shows them as its
+table of contents. Checked with Chrome 158 on macOS: a page with
+`h1` > `h2` > `h3` headings gave an outline of the same shape. A print
+stylesheet (the theme's) starts each chapter on a new page and leaves
+out the sidebar and the buttons. No `mdbook-pdf` backend: it does the
+same through Chrome, as one more thing to install.
+
+**Layout:**
+
+- `docs/manual/book.toml`, `docs/manual/src/` (the chapters,
+  `SUMMARY.md`), `docs/manual/theme/` (stylesheets and the syntax
+  highlighting), `docs/manual/examples/` (sources the chapters include,
+  which ctest assembles). The book is built into the build directory
+  (`mdbook build docs/manual -d <dir>`), never into the source tree.
+  `docs/` keeps the developer's notes (`PLAN.md`, `OBJECT.md`,
+  `LIBRARY.md`) beside it.
+- A CMake target, `manual`, when configured with `-DCA69_MANUAL=ON`
+  (off by default, so the build never needs mdBook or Chrome): the HTML
+  in `build/manual/html/`, the PDF in `build/manual/ca69-manual.pdf`.
+  The version in the manual's title and footer is the project's
+  (`PROJECT_VERSION`).
+- The manual's parts, after an introduction (what each tool is, and
+  ca69's relation to ca65 and ld65):
+  1. **Installing**: what the build needs and how to get it on macOS
+     (Xcode's command-line tools, CMake from Homebrew), Debian and
+     Ubuntu (`apt`), Fedora (`dnf`) and Windows (WSL2, as the project
+     supports it: see "Workflow" in `CLAUDE.md`); configuring,
+     building, testing, installing (`cmake --install`), and building
+     the manual.
+  2. **Getting started**: one small project taken through every step
+     (below).
+  3. **ca69**: usage and options; the source's syntax; instructions
+     and their operands, 6809 and 6309 (addressing modes, `<` and `>`,
+     sizes of forward references, the direct page, `.setdp` and direct
+     segments); expressions; symbols and scopes; segments; macros and
+     `.repeat`; conditional assembly; `.struct`, `.union`, `.enum`;
+     `.define`, token and string functions; listings and debug
+     information; legacy dialects (pointing at `tr69`); a reference
+     to every directive, as ca65's manual has; and what differs from
+     ca65.
+  4. **ld69**: usage and options; the configuration file (`MEMORY`,
+     `SEGMENTS`, `SYMBOLS`, `FEATURES`, expressions); output formats;
+     libraries and the search for files; map, label and debug files;
+     what differs from ld65.
+  5. **ar69**, **od69** and **tr69** (`docs/TR69.md`, moved and
+     extended).
+  6. Appendices: the object file and library formats, included from
+     `docs/OBJECT.md` and `docs/LIBRARY.md` where they are (mdBook's
+     `{{#include}}`; task 1 checks that it reads files outside
+     `src/`), so those files stay the specifications that `CLAUDE.md`
+     says change with the code.
+- Syntax highlighting: mdBook's is highlight.js, which has no grammar
+  for ca65's syntax or the 6809's mnemonics. The theme adds one for
+  ca69 sources (directives, mnemonics, registers, numbers, strings,
+  comments, labels) and one for ld69's configuration.
+- Text for its readers: what the tools do, not how they were built.
+  `ca69 --help` points at the manual where it now points at
+  `docs/PLAN.md` (`--feature`'s list of features).
+
+**Kept true by tests**, so the manual can't drift from the tools:
+
+- The getting-started project and every complete example are files
+  under `docs/manual/examples/`, which the chapters include (all of a
+  file, or the part between `; ANCHOR: name` and `; ANCHOR_END: name`
+  lines, mdBook's own markers, which it leaves out of the text). ctest
+  assembles and links them and compares their output with expected
+  files, as the tests under `tests/` do.
+- A test that each option in each tool's `--help` is in that tool's
+  chapter on options, and one that each keyword in ca69's scanner
+  (`keywords` in `src/ca69/scanner.c`: ca65 2.19's, then ca69's own) has
+  an entry in the directive reference, saying what ca69 does with it,
+  including the 6502 directives it rejects. CMake scripts (`cmake -P`),
+  without mdBook, so they run in CI as the other tests do.
+- The manual's build reports broken links between chapters, with
+  mdBook's own warnings if they are enough (task 1 checks), else a
+  small check in the `manual` target; the docs workflow runs it.
+
+**Publishing.** A workflow, `.github/workflows/manual.yml`, on pushes
+and PRs that change `docs/manual/` or the workflow: it builds the HTML
+and the PDF, and on `main` deploys them to GitHub Pages (the PDF linked
+from the introduction), as emma65's `pages.yml` does. It runs on
+an ARM64 runner if Chromium prints the PDF there as Chrome does
+(task 1 finds out), else on `ubuntu-24.04`, whose image has Chrome; it
+takes about a minute, and only when the manual changes. `ci.yml` ignores the manual's Markdown, stylesheets and
+scripts, but not its examples, which ctest builds: its `paths-ignore`
+becomes `paths` with exclusions (`'**'`, `'!**.md'`,
+`'!docs/manual/**'`, `'docs/manual/examples/**'`). GitHub Pages isn't
+offered for a private repository on the free plan (question 1).
+
+**Getting started**: one project, two modules and a library, through
+each tool: write the sources and a linker configuration, assemble,
+look at the listing, link to S-records and read the map, make a
+library of the common code and link against it, and look into an
+object with `od69` when something goes wrong. Which machine it targets
+is question 2.
+
+**Tasks** (estimates in lines of Markdown; each PR's text is the
+review, as code is in the other milestones):
+
+| Task | Work | Estimate |
+|---|---|---|
+| 1 | The book and its tools: `docs/manual/` with the introduction and the parts' outline, the theme (stylesheet, print stylesheet, the two highlight.js grammars), the `manual` target with the PDF and the link check, `manual.yml`, `ci.yml`'s paths, `docs/TR69.md` moved in. | 150, and 400 of theme and scripts |
+| 2 | Installing: CMake `install()` rules for the five tools (there are none yet), a `README.md` for the repository, the chapter on installing. | 250, and 30 of CMake |
+| 3 | ca69, part 1: usage and options, syntax, instructions and operands, expressions; the options test. | 900 |
+| 4 | ca69, part 2: symbols and scopes, segments, macros, conditionals, structures, text and tokens, listings and debug information, what differs from ca65. | 900 |
+| 5 | ca69, part 3: the directive reference; the keywords test. | 1,200 |
+| 6 | ld69: usage, options, the configuration, outputs, libraries, map, label and debug files, what differs from ld65. | 900 |
+| 7 | ar69, od69 and tr69; the appendices. | 400 |
+| 8 | Getting started, with its project under `docs/manual/examples/` built by ctest. Milestone 10 done. | 500 |
+
+Done when the manual builds as HTML and as a PDF with bookmarks, with
+no broken links; every option and keyword is in it (the tests); the
+getting-started project builds as the chapter says; and the manual is
+on GitHub Pages (or, while the repository is private, the workflow's
+artifact; question 1).
+
+**Questions** (a proposal for each):
+
+1. **GitHub Pages while the repository is private.** Proposed: the
+   workflow builds the HTML and PDF on every change and uploads them as
+   an artifact (downloadable from the run for 90 days), and the deploy
+   job is turned on when the repository is made public. The
+   alternatives: make it public first, or a paid plan, which offers
+   Pages for private repositories.
+2. **The machine for getting started.** Proposed: a small generic
+   6809 board (RAM at $0000, a 6850 ACIA, ROM at $E000) and a program
+   that prints to the ACIA, without running it, since there is no
+   emulator to point everyone at. The alternatives: the SB 6809 Mk2
+   (its ROM is already a test; it could run in `tools/mk2emu`, which
+   would then have to be published as a user's tool), or the Tandy
+   Color Computer under XRoar, which anyone can run but which loads
+   its own binary format that ld69 doesn't write.
+3. **Man pages.** Proposed: none in this milestone; `--help` and the
+   manual cover the options. pandoc could make them from a page per
+   tool later, if wanted.
+4. **The formats as appendices.** Proposed: `docs/OBJECT.md` and
+   `docs/LIBRARY.md` in the manual, as above, for writers of tools that
+   read the files. The alternative is to leave them out, as cc65's
+   manual leaves out its object format.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -3424,7 +3601,9 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 7 | Translating legacy sources: `tr69` and `ca69 --dialect`, the `as9` dialect first; the linker configuration the translation implies (`--ld-config`) | `ExBasROM.asm` translates to as9's bytes, and `msbasic.s` to `msbasic.bin`, which the Mk2 runs (**done**) |
 | 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects (**done**) |
 | 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it (**done**) |
+| 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML on GitHub Pages and one PDF | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") |
 
+Decisions for milestone 10 are under "Documentation (milestone 10)".
 Decisions for milestones 5, 6, 8 and 9 are under "Milestones 5, 6, 8
 and 9"; for milestone 7, under "Translating legacy sources (milestone
 7)"; for milestones 8 and 9, also under "Libraries (milestone 8)" and
@@ -3432,7 +3611,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-22 (milestone 9, task 5 merged: #66; milestone 9 done). Update this section whenever a PR merges.*
+*Updated 2026-11-25 (milestone 10 planned; milestone 9 done, its last task merged in #66). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -3721,12 +3900,22 @@ to about 1,300 ("Debug information in objects as built (milestone 9,
 task 4)"), task 5 to about 650 ("The debug file as built (milestone 9,
 task 5)").
 
-**Next:** no milestone is planned after 9; the next one is the user's
-to choose.
+**Milestone 10 — planned.** Documentation: the user's manual, in
+Markdown with mdBook. Planned in this PR as eight tasks (decisions,
+the tasks and their estimates under "Documentation (milestone 10)");
+its four questions are open below.
+
+**Next:** settle milestone 10's questions in review of the plan, then
+task 1 (the book and its tools).
 
 ## Open questions
 
-None at present. Settled before: milestone 9's four (the entry
+Milestone 10's four, each with a proposal, under "Documentation
+(milestone 10)": GitHub Pages while the repository is private, the
+machine for getting started, man pages, and the file formats as
+appendices.
+
+Settled before: milestone 9's four (the entry
 point, modification times and address sizes in the debug file, `.dbg`)
 in review of #61, under "Linker features and debug information
 (milestone 9)"; modification times in libraries in review of #57
