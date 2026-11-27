@@ -4900,7 +4900,7 @@ which keep their spelling.
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | in review |
+| 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | in review (#81) |
 | 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, conditionals, `&A`–`&C`, `END`'s transfer address. | |
 | 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics, `RPT`. | |
 | 4 | Macros, expanded by tr69. | |
