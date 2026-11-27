@@ -401,10 +401,28 @@ cmake --build build-manual --target manual
   may be checked out at `../flexemu`: milestone 12's sources
   (`src/tools/cputest.txt`, and the sources and `.CMD` binaries on
   `disks/source.dsk`) and its reference assembler (TSC's ASMB, as
-  `ASEMB.CMD` on `disks/system.dsk`), run in flexemu's terminal mode
-  (`-t`, a host directory as a drive with `-1 DIR`, and `-C
-  "...:exit"`). Nothing of it is copied into this repository: the
-  disks hold TSC's programs. a09's TSC mode (`-OTSC`) is not ASMB
+  `ASEMB.CMD` on `disks/system.dsk`). On the main workstation it is
+  built from that checkout (3.33.0-alpha) and installed in
+  `/usr/local` (`flexemu`, `dsktool`; disks and monitor in
+  `/usr/local/share/flexemu`, `flexemu.conf` in `/usr/local/etc`).
+  Homebrew has no bottles for Intel macOS any more, and `qt@6` needs
+  Xcode for QtWebEngine, so it was built against `qtbase` alone, with
+  Homebrew's fmt: `cmake -S . -B bld
+  -DCMAKE_PREFIX_PATH="/usr/local/opt/ncurses;/usr/local"
+  -DFLEXEMU_QT_MAJOR_VERSION=6 -DCMAKE_INSTALL_RPATH=/usr/local/lib
+  -DCMAKE_INSTALL_PREFIX=/usr/local
+  -DCMAKE_INSTALL_SYSCONFDIR=/usr/local/etc`, then `cmake --build bld
+  -j16` and `cmake --install bld`. To run ASMB headless: put the
+  source on a disk image (`dsktool -f work.dsk -S 80dsdd -y`,
+  `dsktool -i work.dsk -t -y x.txt`), run `script -q log.txt flexemu
+  -t -T scroll -F 0.0 -f neumon54.hex -p /usr/local/share/flexemu -0
+  system.dsk -1 work.dsk -C "ASEMB 1.X,1.X.CMD,+LSY:EXIT" </dev/null`
+  (terminal mode needs a terminal, which `script` gives it), and take
+  the binary out with `dsktool -x work.dsk -d DIR -y`. A host
+  directory as the drive (`-1 DIR`) works for `DIR` but not for
+  ASMB, which then stops with "ILLEGAL FILE CONTROL BLOCK SPECIFIED".
+  Nothing of flexemu is copied into this repository: the disks hold
+  TSC's programs. a09's TSC mode (`-OTSC`) is not ASMB
   (`docs/PLAN.md`, "The asmb dialect (milestone 12)"). Like lwtools,
   these are developer tools: the build and the regular tests must not
   depend on them.

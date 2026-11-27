@@ -4125,16 +4125,22 @@ validation, 1,782 lines), FLEX disk images in `disks/`:
   (`EULER.TXT`, `PI.TXT`, `SQROOT.TXT`) use macros, with parameters
   inside names (`STX &1ANF`) and `IFC`; most use `IF`/`ERR`, `SET`,
   `SETDP` and `OPT`. Which assembler built each `.CMD` isn't
-  recorded, so the reference builds them again (below).
+  recorded, so the reference builds them again (below). (Checked
+  2026-11-27, once flexemu was installed: ASMB in flexemu makes
+  `CPUTEST.CMD` from `cputest.txt` byte for byte, transfer address
+  $8100 included.)
 - `system.dsk` holds FLEX and `ASEMB.CMD`, which is TSC's assembler
   (its messages are the manual's, "ILLOGICAL FORCING IGNORED" and
   all). `doc/` has `asmb.pdf`, and the manuals of TSC's relocating
   (`relasmb.pdf`) and cross (`crasmb.pdf`) assemblers, later dialects
   this milestone leaves out.
 - flexemu runs without its window (`-t`, terminal only, on Unix-like
-  systems), with a host directory as a drive (`-1 DIR`) and a startup
-  command that ends with `exit` (`-C "..."`): the real ASMB can run
-  from a script, as `a09ref.py` runs a09.
+  systems, given a terminal: `script` gives it one), with a disk
+  image as drive 1 (`dsktool` makes one and copies files in and out;
+  a host directory as the drive fails in ASMB) and a startup command
+  that ends with `EXIT` (`-C "..."`): the real ASMB can run from a
+  script, as `a09ref.py` runs a09 (checked 2026-11-27; `CLAUDE.md`
+  has the commands).
 
 None of it is copied here: flexemu is GPL-2.0, and the disks hold
 TSC's programs. A developer tool reads a checkout beside this one
@@ -4246,8 +4252,8 @@ itself as task 1's tests are written):
   comments. Each an error that names it, as in the `a09` dialect.
 - **Tests**: `tests/asmb/`, small ASMB sources with the FLEX binaries
   ASMB makes from them (`tools/asmbref.py`, which runs
-  `../flexemu`'s ASMB in flexemu with the test directory as drive 1;
-  question 1), compared through `tr69` and through `ca69 --dialect`,
+  ASMB in the installed flexemu, with the test's source on a disk
+  image as drive 1; question 1), compared through `tr69` and through `ca69 --dialect`,
   as `tests/a09/` are.
 - **Acceptance**: `tools/flexcheck.py` translates `cputest.txt` and
   every corpus source on `source.dsk`, assembles and links each to a
@@ -4466,7 +4472,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-27 (milestone 11, task 2 merged in #78; milestone 12 planned). Update this section whenever a PR merges.*
+*Updated 2026-11-27 (milestone 11, task 2 merged in #78; milestone 12 planned in #80). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
