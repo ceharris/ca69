@@ -5,7 +5,7 @@ assembler, and `NAME.s19` the S-records as9 makes from it. ctest's
 `as9_NAME` (`tests/CMakeLists.txt`) translates the source with `tr69
 --dialect as9`, which writes the linker configuration too, assembles the
 translation with ca69, links it with ld69 to S-records, and compares the
-two S-record files as memory with `srec_compare` (`tests/support/`):
+two S-record files as memory with `image_compare` (`tests/support/`):
 the same bytes at the same addresses, however the records are split.
 `as9_dialect_NAME` does the same with the translation made as ca69
 reads the source (`ca69 --dialect as9 --ld-config ...`).

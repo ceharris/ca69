@@ -1349,9 +1349,9 @@ set_tests_properties(ca69_unknown_dialect_feature PROPERTIES PASS_REGULAR_EXPRES
 # translated by tr69 (which writes the linker configuration too),
 # assembled with ca69 and linked with ld69 to S-records, must hold the
 # bytes as9 made, NAME.s19 (written by tools/as9ref.py), at the same
-# addresses. srec_compare compares them as memory.
-add_executable(srec_compare support/srec_compare.c)
-target_link_libraries(srec_compare PRIVATE ca69_warnings)
+# addresses. image_compare compares them as memory.
+add_executable(image_compare support/image_compare.c)
+target_link_libraries(image_compare PRIVATE ca69_warnings)
 set(AS9_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/as9)
 file(MAKE_DIRECTORY ${AS9_TEST_DIR})
 file(GLOB AS9_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/as9/*.asm)
@@ -1364,7 +1364,7 @@ foreach(src ${AS9_TEST_SOURCES})
                 THEN $<TARGET_FILE:tr69> --dialect as9 -o ${name}.s --ld-config ${name}.cfg ${src}
                 THEN $<TARGET_FILE:ca69> -o ${name}.o ${name}.s
                 THEN $<TARGET_FILE:ld69> --config ${name}.cfg -o ${name}.s19 ${name}.o
-                THEN $<TARGET_FILE:srec_compare> ${name}.s19
+                THEN $<TARGET_FILE:image_compare> ${name}.s19
                      ${CMAKE_CURRENT_SOURCE_DIR}/as9/${name}.s19
         WORKING_DIRECTORY ${AS9_TEST_DIR})
     # The same, translated as ca69 reads it (--dialect).
@@ -1375,7 +1375,7 @@ foreach(src ${AS9_TEST_SOURCES})
                 THEN $<TARGET_FILE:ca69> --dialect as9 --ld-config ${name}-d.cfg
                      -o ${name}-d.o ${src}
                 THEN $<TARGET_FILE:ld69> --config ${name}-d.cfg -o ${name}-d.s19 ${name}-d.o
-                THEN $<TARGET_FILE:srec_compare> ${name}-d.s19
+                THEN $<TARGET_FILE:image_compare> ${name}-d.s19
                      ${CMAKE_CURRENT_SOURCE_DIR}/as9/${name}.s19
         WORKING_DIRECTORY ${AS9_TEST_DIR})
 endforeach()
@@ -1405,7 +1405,7 @@ foreach(src ${A09_TEST_SOURCES})
                      --ld-config ${name}.cfg ${src}
                 THEN $<TARGET_FILE:ca69> -o ${name}.o ${name}.s
                 THEN $<TARGET_FILE:ld69> --config ${name}.cfg -o ${name}.s19 ${name}.o
-                THEN $<TARGET_FILE:srec_compare> ${name}.s19
+                THEN $<TARGET_FILE:image_compare> ${name}.s19
                      ${CMAKE_CURRENT_SOURCE_DIR}/a09/${name}.s19
         WORKING_DIRECTORY ${A09_TEST_DIR})
     # The same, translated as ca69 reads it, with its -D: run directly,
@@ -1421,7 +1421,7 @@ foreach(src ${A09_TEST_SOURCES})
                 ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
                 ${CMAKE_COMMAND} -E rm -f ${name}-d.s19
                 THEN $<TARGET_FILE:ld69> --config ${name}-d.cfg -o ${name}-d.s19 ${name}-d.o
-                THEN $<TARGET_FILE:srec_compare> ${name}-d.s19
+                THEN $<TARGET_FILE:image_compare> ${name}-d.s19
                      ${CMAKE_CURRENT_SOURCE_DIR}/a09/${name}.s19
         WORKING_DIRECTORY ${A09_TEST_DIR})
     set_tests_properties(a09_dialect_${name} PROPERTIES FIXTURES_REQUIRED a09_dialect_${name})
