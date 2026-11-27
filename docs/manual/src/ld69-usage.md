@@ -45,7 +45,7 @@ value takes it as the next word (`-o rom.s19`).
 |---|---|
 | `-C FILE`, `--config FILE` | Read the linker configuration from `FILE`. Always needed. |
 | `-o FILE` | Name the output file: what the configuration calls `%O`. The default is `a.out`. |
-| `-e SYM`, `--entry SYM` | Give the program's entry point, an exported symbol or an address, for S-records' `S9` record and Intel HEX's start record (see [Output formats](ld69-outputs.md#the-entry-point)). |
+| `-e SYM`, `--entry SYM` | Give the program's entry point, an exported symbol or an address, for S-records' `S9` record, Intel HEX's start record and a FLEX binary's transfer address (see [Output formats](ld69-outputs.md#the-entry-point)). |
 
 ### Symbols
 

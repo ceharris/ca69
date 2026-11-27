@@ -607,8 +607,8 @@ set(LINK_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/link)
 foreach(f one.s one.cfg small.cfg two-main.s two-lib.s two.cfg data.s data.cfg reserve.s reserve.cfg
         org.s org.cfg direct-main.s direct-lib.s direct.cfg direct-checks.s direct-checks-abs.s
         direct-cross.cfg assert.s assert.cfg assert-moved.cfg setdp.s setdp.cfg setdp-moved.cfg
-        hex.s hex-srec.cfg hex-ihex.cfg map-a.s map-b.s map.cfg unused-export.s unused-zero.s
-        unused-export.cfg scopes.s scopes.cfg run.s run.cfg)
+        hex.s hex-srec.cfg hex-ihex.cfg hex-flex.cfg flex.s flex.cfg map-a.s map-b.s map.cfg
+        unused-export.s unused-zero.s unused-export.cfg scopes.s scopes.cfg run.s run.cfg)
     configure_file(link/${f} ${LINK_TEST_DIR}/${f} COPYONLY)
 endforeach()
 # (cmake takes "-C" as its own option even after -P, so the tests use
@@ -768,6 +768,28 @@ ld69_link_test(ld69_link_entry_ihex
          hex-entry-ihex.o
     THEN ${CMAKE_COMMAND} -E compare_files hex-entry.hex
          ${CMAKE_CURRENT_SOURCE_DIR}/link/hex-entry.hex)
+# A FLEX binary: records ($02) of up to 255 bytes for each run of
+# initialized bytes, and with -e, the transfer address ($16) last (checked
+# by hand, and with flexemu's flex2hex against hex.srec and hex-entry.srec).
+ld69_link_test(ld69_link_flex
+    ${CMAKE_COMMAND} -E rm -f hex-flex.o hex.cmd
+    THEN $<TARGET_FILE:ca69> -o hex-flex.o hex.s
+    THEN $<TARGET_FILE:ld69> --config hex-flex.cfg -o hex.cmd hex-flex.o
+    THEN ${CMAKE_COMMAND} -E compare_files hex.cmd ${CMAKE_CURRENT_SOURCE_DIR}/link/hex.cmd)
+ld69_link_test(ld69_link_entry_flex
+    ${CMAKE_COMMAND} -E rm -f hex-entry-flex.o hex-entry.cmd
+    THEN $<TARGET_FILE:ca69> -o hex-entry-flex.o hex.s
+    THEN $<TARGET_FILE:ld69> --config hex-flex.cfg -o hex-entry.cmd -e start hex-entry-flex.o
+    THEN ${CMAKE_COMMAND} -E compare_files hex-entry.cmd
+         ${CMAKE_CURRENT_SOURCE_DIR}/link/hex-entry.cmd)
+# ... and against ASMB's: flex.s is flex.asm in ca69's syntax, and
+# flex.cmd the binary ASMB made from flex.asm (tools/asmbref.py), with
+# records of other lengths, compared as memory and transfer address.
+ld69_link_test(ld69_link_flex_asmb
+    ${CMAKE_COMMAND} -E rm -f flex.o flex-out.cmd
+    THEN $<TARGET_FILE:ca69> flex.s
+    THEN $<TARGET_FILE:ld69> --config flex.cfg -o flex-out.cmd -e start flex.o
+    THEN $<TARGET_FILE:image_compare> flex-out.cmd ${CMAKE_CURRENT_SOURCE_DIR}/link/flex.cmd)
 add_test(NAME ld69_entry_invalid COMMAND ld69 --config x.cfg -e 0x10000 x.o)
 set_tests_properties(ld69_entry_invalid PROPERTIES
     PASS_REGULAR_EXPRESSION

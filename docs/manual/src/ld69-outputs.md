@@ -8,6 +8,7 @@ format, which the configuration's `FILES` section gives:
 | `bin` (or `binary`) | A raw image: the bytes, from the area's first address. The default. |
 | `srec` | Motorola S-records, as text. |
 | `ihex` | Intel HEX, as text. |
+| `flex` | A FLEX binary, the format of FLEX's `.CMD` and `.BIN` files. |
 
 One link can write several files, in different formats: a binary image
 for an EPROM programmer, and S-records of the same code to load
@@ -52,13 +53,30 @@ memory it uses.
 Lines end with a carriage return and line feed on every computer, as
 many monitors expect.
 
+## FLEX binaries
+
+A FLEX binary is the file FLEX loads with `GET`, or runs as a command
+(`NAME.CMD`): records of bytes, each with its address, and a transfer
+address that FLEX starts the program at. Like S-records, it holds only
+the bytes that have contents, at their addresses.
+
+Each record is `$02`, the address (high byte first), a count, and that
+many bytes, up to 255; a new record starts where bytes resume after a
+gap. With `-e`, the file ends with the transfer address: `$16` and the
+address. Without it, FLEX loads the file but doesn't know where to
+start it, which suits a file of data or one loaded by another program.
+
+FLEX's own assembler writes shorter records, and pads the file with
+zeros to the end of its last disk sector; FLEX reads either.
+
 ## The entry point
 
 `-e SYM` (or `--entry SYM`) gives the address a loader should start
 the program at: a symbol an import could name (an object's export, the
 configuration's, `-D`'s), or an address. It goes into the `S9` record
-of each S-record file, and into a type 05 record in each Intel HEX
-file. A binary image has nowhere to put it.
+of each S-record file, into a type 05 record in each Intel HEX file,
+and is each FLEX binary's transfer address. A binary image has nowhere
+to put it.
 
 ## An example
 

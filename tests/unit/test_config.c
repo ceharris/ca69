@@ -287,6 +287,8 @@ static void test_files(void)
     /* Without FILES, every file is a binary image. */
     CHECK(parse("MEMORY { M: start = 0, size = 1; }"));
     CHECK_INT_EQ(config_format(&cfg, 0), CFG_FORMAT_BIN);
+    CHECK(parse("MEMORY { M: start = 0, size = 1; }\nFILES { %O: format = FLEX; }"));
+    CHECK_INT_EQ(config_format(&cfg, 0), CFG_FORMAT_FLEX);
 
     /* Errors. */
     CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\n"
@@ -302,7 +304,7 @@ static void test_files(void)
     CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\nFILES { %O: fmt = bin; }"),
                  "2:13: unknown file attribute 'fmt'");
     CHECK_STR_EQ(errors("MEMORY { M: start = 0, size = 1; }\nFILES { %O: format = hex; }"),
-                 "2:22: expected bin, srec or ihex, found 'hex'");
+                 "2:22: expected bin, srec, ihex or flex, found 'hex'");
     CHECK_STR_EQ(errors("FILES { ROM: format = bin; }"),
                  "1:9: expected a file name, %O or '}', found 'ROM'");
 }

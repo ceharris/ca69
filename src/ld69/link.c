@@ -1072,9 +1072,16 @@ const char *link_area_file(const Linker *l, size_t m, const char *output)
     return NULL;
 }
 
-/* Append one record of a hex format: `n` bytes of `data` at `addr`. */
+/* Append one record of a record format: `n` bytes of `data` at `addr`. */
 static void put_record(StrBuf *out, CfgFormat format, uint32_t addr, const uint8_t *data, size_t n)
 {
+    if (format == CFG_FORMAT_FLEX) {
+        /* $02, the address (high byte first), the count, the bytes. */
+        char head[4] = { 0x02, (char)(addr >> 8), (char)(addr & 0xFF), (char)n };
+        sb_appendn(out, head, sizeof head);
+        sb_appendn(out, (const char *)data, n);
+        return;
+    }
     unsigned sum = (unsigned)n + (addr >> 8) + (addr & 0xFF);
     if (format == CFG_FORMAT_SREC) {
         sum += 3; /* the count includes the address and the checksum */
@@ -1097,6 +1104,7 @@ static void put_records(StrBuf *out, const Linker *l, size_t m, CfgFormat format
     const LinkArea *a = &l->areas[m];
     uint32_t start = l->cfg->mems[m].start;
     uint32_t size = l->cfg->mems[m].size;
+    uint32_t max = format == CFG_FORMAT_FLEX ? 255 : 16;
     uint32_t i = 0;
     while (i < size) {
         if (!a->init[i]) {
@@ -1104,7 +1112,7 @@ static void put_records(StrBuf *out, const Linker *l, size_t m, CfgFormat format
             continue;
         }
         uint32_t n = 0;
-        while (n < 16 && i + n < size && a->init[i + n])
+        while (n < max && i + n < size && a->init[i + n])
             n++;
         put_record(out, format, start + i, a->data + i, n);
         i += n;
@@ -1112,9 +1120,10 @@ static void put_records(StrBuf *out, const Linker *l, size_t m, CfgFormat format
 }
 
 /*
- * Append a hex format's end: S-records' S9 record, with the entry point's
- * address (0 without one); Intel HEX's end record, after a type 05 record
- * with the entry point if there is one.
+ * Append a record format's end: S-records' S9 record, with the entry
+ * point's address (0 without one); Intel HEX's end record, after a type
+ * 05 record with the entry point if there is one; a FLEX binary's
+ * transfer address ($16 and the address), if there is an entry point.
  */
 static void put_end(StrBuf *out, CfgFormat format, bool has_entry, uint32_t entry)
 {
@@ -1126,6 +1135,9 @@ static void put_end(StrBuf *out, CfgFormat format, bool has_entry, uint32_t entr
             sb_printf(out, ":04000005%08X%02X\r\n", (unsigned)entry,
                       (0x100 - ((4 + 5 + sum) & 0xFF)) & 0xFF);
         sb_append(out, ":00000001FF\r\n");
+    } else if (format == CFG_FORMAT_FLEX && has_entry) {
+        char rec[3] = { 0x16, (char)(entry >> 8), (char)(entry & 0xFF) };
+        sb_appendn(out, rec, sizeof rec);
     }
 }
 
