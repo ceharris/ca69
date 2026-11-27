@@ -362,7 +362,8 @@ cmake --build build-manual --target manual
   sources (milestone 7, `tr69`): `ExBasROM.asm` (6809 Extended BASIC
   for as9, which the Mk2's `msbasic.s` was hand-ported from; CRLF
   lines, Windows-1252 characters in comments) and `TSC-Flex9.pdf`
-  (TSC's FLEX assembler, a later dialect).
+  (TSC's FLEX assembler, milestone 12's `asmb` dialect; also there as
+  `flex_assembler.pdf`, the same file).
 - as9, the Motorola 6809 freeware assembler (Albert van der Horst's
   Linux port, from `home.hccnet.nl/a.w.m.van.der.horst/m6809.html`;
   the zip is kept in the directory), may be present at `../as9`. It is
@@ -396,6 +397,17 @@ cmake --build build-manual --target manual
   values with a file of `EQU`s read first. XRoar (`brew install
   xroar`) runs the CoCo's ROMs. Like lwtools, these are developer tools: the build and the
   regular tests must not depend on them.
+- flexemu (github.com/aladur/flexemu, GPL-2.0), the FLEX emulator,
+  may be checked out at `../flexemu`: milestone 12's sources
+  (`src/tools/cputest.txt`, and the sources and `.CMD` binaries on
+  `disks/source.dsk`) and its reference assembler (TSC's ASMB, as
+  `ASEMB.CMD` on `disks/system.dsk`), run in flexemu's terminal mode
+  (`-t`, a host directory as a drive with `-1 DIR`, and `-C
+  "...:exit"`). Nothing of it is copied into this repository: the
+  disks hold TSC's programs. a09's TSC mode (`-OTSC`) is not ASMB
+  (`docs/PLAN.md`, "The asmb dialect (milestone 12)"). Like lwtools,
+  these are developer tools: the build and the regular tests must not
+  depend on them.
 - usim (github.com/raybellis/usim, a 6809 emulator library) may be
   checked out at `../usim`. It runs the SB 6809 Mk2 machine in
   `tools/mk2emu/` (`make -C tools/mk2emu`, then

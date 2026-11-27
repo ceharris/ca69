@@ -4104,6 +4104,209 @@ proposed, after #76 merged):
 - Size: about 20 lines of non-test source, 110 of Markdown, and 30 of
   tests.
 
+### The asmb dialect (milestone 12)
+
+Planned 2026-11-27, at the user's request: a third dialect for `tr69`
+and `ca69 --dialect`, for sources written for TSC's 6809 assembler
+under FLEX (`ASMB`), the "later candidate" milestone 7 named. The
+manual is `reference/flex_assembler.pdf` (the same file as
+`reference/TSC-Flex9.pdf`: TSC's "FLEX Assembler", 1979, scanned in
+1997). The user offered flexemu's `src/tools/cputest.txt` as a test
+case.
+
+**The sources.** flexemu (`github.com/aladur/flexemu`, GPL-2.0, read
+2026-11-27) has, besides `cputest.txt` (W. Schwotzer's 6809 CPU
+validation, 1,782 lines), FLEX disk images in `disks/`:
+
+- `source.dsk` holds 35 sources (`.TXT` and `.ASM`), 28 of them with
+  the `.CMD` binary built from them, `CPUTEST.TXT` (identical to
+  `cputest.txt`) and `CPUTEST.CMD` among them: a corpus with images
+  to compare, as `ExBasROM.asm` and `coco_roms` were. Three
+  (`EULER.TXT`, `PI.TXT`, `SQROOT.TXT`) use macros, with parameters
+  inside names (`STX &1ANF`) and `IFC`; most use `IF`/`ERR`, `SET`,
+  `SETDP` and `OPT`. Which assembler built each `.CMD` isn't
+  recorded, so the reference builds them again (below).
+- `system.dsk` holds FLEX and `ASEMB.CMD`, which is TSC's assembler
+  (its messages are the manual's, "ILLOGICAL FORCING IGNORED" and
+  all). `doc/` has `asmb.pdf`, and the manuals of TSC's relocating
+  (`relasmb.pdf`) and cross (`crasmb.pdf`) assemblers, later dialects
+  this milestone leaves out.
+- flexemu runs without its window (`-t`, terminal only, on Unix-like
+  systems), with a host directory as a drive (`-1 DIR`) and a startup
+  command that ends with `exit` (`-C "..."`): the real ASMB can run
+  from a script, as `a09ref.py` runs a09.
+
+None of it is copied here: flexemu is GPL-2.0, and the disks hold
+TSC's programs. A developer tool reads a checkout beside this one
+(`../flexemu`), as `tools/tr69check.py` and `coco_roms` are read.
+
+**Why not a09 as the reference.** a09 1.68 has a TSC mode (`-OTSC`),
+but it isn't ASMB: checked 2026-11-27, it keeps C's precedence
+(`2+3<<1` is 10, where the manual's order gives 8), makes 1 of a
+relation (the manual: all ones), keeps names past 6 characters, and of
+the 28 corpus images it builds 13 as their `.CMD`s; 8 sources don't
+assemble. In `cputest.txt`, `LDD EXTREG-$8000,X` (an offset of 0) is
+`EC 84` (`,X`) in `CPUTEST.CMD` and `EC 00` in a09; `LEAY
+[EXTREG-$8000,X]` is `31 94` against a09's `31 98 00`, the byte by
+which a09's image is longer.
+
+**What ASMB does** (from the manual; each point to be checked with ASMB
+itself as task 1's tests are written):
+
+- Lines: a label in column 1 (else a blank there), no colon; a line
+  starting with `*`, or empty, is a comment. Fields are separated by
+  blanks, and the operand has none (but in strings), so the comment is
+  whatever follows the operand: no `;` is needed (`cputest.txt`
+  writes one anyway, which is then comment).
+- Names: letters, digits and `_`, starting with a letter;
+  **case-sensitive**, and **only the first 6 characters count**
+  (`LONGLABEL` and `LONGLA` are one name). Mnemonics, directives and
+  registers are case-insensitive.
+- Numbers `$` hex, `%` binary, `@` octal, decimal; `'c`; `*`. All
+  arithmetic is 16-bit.
+- Expressions, from the highest precedence: parentheses; unary `+ -`;
+  `<< >>`; `* /`; binary `+ -`; the relations `= <> < > <= >=`, true
+  being $FFFF; `!` (NOT, of all 16 bits); `&` and `|`, together, left
+  to right. ca65's order differs at almost every level, so the
+  translation adds parentheses where it groups differently, as the
+  other dialects do, writes a relation so that true is $FFFF
+  (`((a<b)*$FFFF)`), and `!` as `~` kept to 16 bits.
+- Directives: `ORG`, `END [address]` (the transfer address), `RMB`,
+  `FCB`, `FDB`, `FCC` (with ASMB's extension: strings and values
+  mixed, `FCC 'TEXT',$D,$A`, a value starting with a letter, digit or
+  `$`, anything else being a string's delimiter), `EQU`, `SET`, `REG`
+  (a register list's postbyte, for `PSHS #NAME`), `SETDP [page]`
+  (without a page, no direct addressing at all), `ERR`, `RPT n` (the
+  next line, n times), `LIB` (an included file, whose `END` is
+  ignored), and the listing's `PAG`, `SPC`, `NAM`/`TTL`, `STTL`,
+  `OPT`.
+- Conditionals: `IF`, `IFN`, `IFC`/`IFNC` (two strings, delimited by
+  `'` or `"` or not), `ELSE`, `ENDIF`; in a macro only, the "IF-skip"
+  forms (`IF expr,n`, skipping n lines forwards or backwards, which
+  makes loops with `SET`).
+- Macros: `MACRO` (the name in the label field) ... `ENDM`; parameters
+  are text, `&1` to `&9` anywhere in a line (in names, strings,
+  comments, even the mnemonic), `&0` the call's label, `\&` a literal
+  `&`; `EXITM`; `DUP n` ... `ENDD` in a macro; definitions inside
+  macros; a macro may replace a mnemonic. Command-line parameters `&A`,
+  `&B`, `&C` are substituted the same way into every line read.
+- Instructions: the 6809's, plus 6800 forms (`LDA A`, `LDAA`, `ORAB`,
+  `PSH A`, `CPX`), 6800 instructions it simulates (`ABA`, `CBA`, `CLC`,
+  `INX`, `TAB`, `TSX`, `WAI`, ...), 6801 ones (`ASLD`, `LSRD`,
+  `PSHX`, `PULX`, `LDAD`, `STAD`) and conveniences (`BEC`, `BES`,
+  `CLF`, `CLZ`, `SEF`, `SEZ`). What each simulation assembles to is
+  to be read from ASMB.
+- Sizes: two passes, so presumably a forward reference is extended
+  (or a 16-bit offset), as in as9 and a09; `<` and `>` force direct or
+  extended, and 8- or 16-bit `,PCR` offsets (`LDA <REG81,PCR` in
+  `cputest.txt`); `0,X+` and `0,-U` are accepted as `,X+` and `,-U`;
+  an offset of 0 is `,R` (the evidence above). To be checked.
+- Output: a FLEX binary (`.CMD`/`.BIN`: records of `$02`, address,
+  length and bytes, and `$16` with the transfer address), or
+  S-records.
+
+**The plan.**
+
+- A new dialect, `asmb` (question 5), in `src/tr69/asmb.c`, sharing
+  `tr69.c` as `a09.c` does, and reading names, numbers and operands
+  in its own way, as `a09.c` does.
+- **Names** (question 3): case kept (no `.case -`), and each written
+  in full, as in the source. Where two spellings share their first 6
+  characters (`BUFFER1` and `BUFFER2`, or `LONGLABEL` and `LONGLA`),
+  which ASMB takes as one name, tr69 reports an error naming both,
+  rather than translate a source whose meaning differs in ca69.
+- **Macros are expanded by tr69** (question 2): the translation has
+  each expansion's lines, with the definition and the call as
+  comments, so `&1` inside names, IF-skip loops and `DUP` give exactly
+  ASMB's lines. tr69 then needs the values of what macros test (`SET`
+  counters, `IFC` strings), as the `a09` dialect works out its `if`s;
+  one it can't work out is an error.
+- **Conditionals outside macros**: as in the `a09` dialect, tr69
+  follows those it can work out, leaving the other branch as comments;
+  one that depends on an address it doesn't know (`cputest.txt`'s `IF
+  *>$BFFF` around `ERR PROGRAM TOO LONG`) becomes ca69's `.if` with
+  `.error`, when its lines define nothing tr69 needs.
+- **Command-line parameters**: `tr69 -D A=TEXT` (and `ca69 --dialect
+  asmb -D`) give `&A`, `&B` and `&C`, as a09's `-D` advises for TSC
+  compatibility.
+- **The simulated instructions** become the 6809 instructions ASMB
+  assembles them to, with the original as a comment.
+- **`END address`** names the transfer address: the translation keeps
+  it as a symbol, and `--ld-config`'s comment says to link with `-e`
+  (ld69's entry point, milestone 9).
+- **ld69 writes FLEX binaries** (question 4): `format = flex` in
+  `FILES`, records of up to 255 bytes for each run of initialized
+  bytes, and the `-e` entry point as the transfer address. Images
+  are compared as memory and transfer address (a new
+  `tests/support/flex_compare`, as `srec_compare` compares
+  S-records), not record by record: `CPUTEST.CMD`'s records are 196
+  bytes long, which ld69 needn't copy. `od69` is not affected.
+- **Out of scope**: RELASMB's and CRASMB's additions (relocation,
+  `GLOBAL`/`EXTERN`, sections), and the listing's options, which are
+  comments. Each an error that names it, as in the `a09` dialect.
+- **Tests**: `tests/asmb/`, small ASMB sources with the FLEX binaries
+  ASMB makes from them (`tools/asmbref.py`, which runs
+  `../flexemu`'s ASMB in flexemu with the test directory as drive 1;
+  question 1), compared through `tr69` and through `ca69 --dialect`,
+  as `tests/a09/` are.
+- **Acceptance**: `tools/flexcheck.py` translates `cputest.txt` and
+  every corpus source on `source.dsk`, assembles and links each to a
+  FLEX binary, and compares it with what ASMB makes from the same
+  source (and reports where that differs from the disk's `.CMD`).
+  And ld69's `CPUTEST.CMD` runs in flexemu and prints "All Tests
+  succeded".
+
+**Tasks** (estimates in lines of non-test source):
+
+| Task | Work | Estimate |
+|---|---|---|
+| 1 | ld69's FLEX binary output (`format = flex`, the entry point as transfer address), its comparison in tests, the manual; `tools/asmbref.py` and the first `tests/asmb/` sources, written to settle the "to be checked" points above against ASMB. | 300, and 200 of Python |
+| 2 | The dialect's text: lines, names (an error where two share their first 6 characters), numbers, expressions by ASMB's precedence in 16 bits, the directives, `LIB`, conditionals (`IF`, `IFN`, `IFC`, `IFNC`), `&A`–`&C` from `-D`, `END`'s transfer address. | 900 |
+| 3 | Instructions and sizes as ASMB makes them: forward references, `SETDP` (and none), `<` and `>`, offsets of 0, the 6800, 6801 and convenience mnemonics, values cut down, `RPT`. | 500 |
+| 4 | Macros, expanded by tr69: `MACRO`/`ENDM`, `&0`–`&9` and `\&`, `EXITM`, `DUP`/`ENDD`, IF-skip, definitions inside macros, macros replacing mnemonics. | 500 |
+| 5 | `ca69 --dialect asmb` and its `-D`; the `tr69` chapter's description of the dialect, with what it leaves out of ASMB, and the man pages; `tools/flexcheck.py`, the acceptance. Milestone 12 done. | 100, 150 of Markdown and 250 of Python |
+
+**Done when** `cputest.txt` and each source on flexemu's `source.dsk`
+translate, assemble and link to the FLEX binary ASMB makes from them,
+and ld69's `CPUTEST.CMD` passes its own tests in flexemu.
+
+**Questions** (a proposal for each; settled by the user 2026-11-27,
+before the plan's PR: all as proposed but question 3, where the user
+chose the alternative):
+
+1. **The reference assembler.** (Decided: as proposed.) Proposed: TSC's ASMB itself
+   (`ASEMB.CMD` on flexemu's `system.dsk`), run in flexemu in terminal
+   mode, which means building flexemu on the main workstation (CMake
+   and Qt from Homebrew; its CI builds on macOS) and checking it out
+   at `../flexemu`. A developer tool, like as9 and a09: the build and
+   the regular tests never need it. The alternatives: a small FLEX of
+   our own on usim (the FLEX calls ASMB makes, served from the host,
+   as mk2emu does for the Mk2), which avoids Qt but is a program of
+   its own to get right; or a09's TSC mode, which is shown above not
+   to be ASMB.
+2. **Macros: expanded by tr69, or translated to ca65's `.macro`?**
+   (Decided: expanded.) Proposed: expanded, as above. Exact by construction, and the only
+   way to give IF-skip loops and `&1` inside names their meaning. The
+   alternative keeps them as `.macro` where they fit (parameters used
+   only as whole operands), which reads better, and expands only the
+   rest; two ways to check instead of one.
+3. **Names past 6 characters.** (Decided: the alternative, each
+   spelling kept, with an error where two would be one name in ASMB;
+   see "Names" above.) Proposed: one symbol per first 6
+   characters, written as tr69 first reads it, as above (exact: in
+   ASMB, `BUFFER1` and `BUFFER2` are one name, and defining both is
+   "multiply defined"). The alternative keeps each spelling, and
+   errors where two spellings would be one name in ASMB.
+4. **FLEX binaries from ld69.** (Decided: as proposed.) Proposed: `format = flex`, ld69's own
+   (ld65 has nothing like it), so the acceptance compares binaries
+   and the output loads under FLEX. The alternative is to compare
+   images from S-records, as for as9 and a09, and convert with
+   flexemu's `bin2s19`-style tools when a `.CMD` is wanted.
+5. **The dialect's name.** (Decided: `asmb`.) Proposed: `asmb`, the assembler's command,
+   as `as9` and `a09` are named; `relasmb` would be the relocating
+   one, if it ever comes. The alternative is `tsc` (a09's name for
+   the mode) or `flex`.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -4251,10 +4454,11 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it (**done**) |
 | 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") (**done**) |
 | 11 | The `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources; getting started on the CoCo | Each of `coco_roms`' 14 ROM images builds to its original's SHA-1, and Extended Color BASIC runs under XRoar as the chapter says |
-| 11 | An `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources (`coco_roms`); the getting-started chapter on Extended BASIC under XRoar (outlined; planned after milestone 10) | Each CoCo ROM version builds to the original's SHA-1, and Extended BASIC runs under XRoar |
+| 12 | The `asmb` dialect for `tr69` and `ca69 --dialect`, for sources written for TSC's FLEX assembler, with its macros; FLEX binaries from `ld69` | `cputest.txt` and flexemu's `source.dsk` sources build to the FLEX binaries ASMB makes from them (planned) |
 
 Decisions for milestone 10 are under "Documentation (milestone 10)";
-milestone 11's outline under "The a09 dialect (milestone 11)".
+milestone 11's under "The a09 dialect (milestone 11)"; milestone
+12's under "The asmb dialect (milestone 12)".
 Decisions for milestones 5, 6, 8 and 9 are under "Milestones 5, 6, 8
 and 9"; for milestone 7, under "Translating legacy sources (milestone
 7)"; for milestones 8 and 9, also under "Libraries (milestone 8)" and
@@ -4262,7 +4466,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-25 (milestone 11, task 1 merged in #77). Update this section whenever a PR merges.*
+*Updated 2026-11-27 (milestone 11, task 2 merged in #78; milestone 12 planned). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -4588,14 +4792,20 @@ were settled by the user, as proposed, after #76 merged.
 | Task | Work | Status |
 |---|---|---|
 | 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. With the sizes, which reach all 14 images. | merged (#77) |
-| 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | in review (#78) |
+| 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | merged (#78) |
 | 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | |
 | 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | |
 
-**Next:** milestone 11, task 2 (`ca69 --dialect a09` with `-D`, and the
-manual's description of the dialect with what it leaves out of a09),
-on a branch such as `m11-dialect`; or the fix under "Fixes to make"
-first, if the user prefers.
+**Milestone 12 — planned.** The `asmb` dialect, for TSC's FLEX
+assembler, and FLEX binaries from `ld69`: five tasks, under "The asmb
+dialect (milestone 12)"; its five questions were settled by the
+user, all as proposed but long names, which keep their spelling.
+Not started.
+
+**Next:** milestone 11, task 3 (`tools/cocorom_check.py`, the
+acceptance), on a branch such as `m11-acceptance`; or milestone 12,
+task 1, if the user prefers it first;
+or the fix under "Fixes to make".
 
 **CI until 2026-12-01.** The month's GitHub Actions budget is spent
 (since milestone 10, task 1, #68) and resets on 2026-12-01, so until
@@ -4617,7 +4827,9 @@ its own, when the user says):
 
 ## Open questions
 
-None at present. Settled before: milestone 11's four, after #76
+None at present. Settled before: milestone 12's five, before its
+plan's PR, under "The asmb dialect (milestone 12)" (each marked
+"decided"); milestone 11's four, after #76
 merged, under "The a09 dialect (milestone 11)" (each marked
 "decided"); milestone 10's five, in review of
 #67, under "Documentation (milestone 10)" (each marked "decided");
