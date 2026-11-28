@@ -4165,7 +4165,8 @@ checked (milestone 12, task 1)", correct and add to these):
   blanks, and the operand has none (but in strings), so the comment is
   whatever follows the operand: no `;` is needed (`cputest.txt`
   writes one anyway, which is then comment).
-- Names: letters, digits and `_`, starting with a letter;
+- Names: letters, digits and `_`, starting with a letter (or `_`,
+  which ASMB takes, task 2 found);
   **case-sensitive**, and **only the first 6 characters count**
   (`LONGLABEL` and `LONGLA` are one name). Mnemonics, directives and
   registers are case-insensitive.
@@ -4222,6 +4223,8 @@ checked (milestone 12, task 1)", correct and add to these):
   characters (`BUFFER1` and `BUFFER2`, or `LONGLABEL` and `LONGLA`),
   which ASMB takes as one name, tr69 reports an error naming both,
   rather than translate a source whose meaning differs in ca69.
+  (Revised in task 2, below: a use spelled otherwise than its
+  definition is written as the definition is, with a warning.)
 - **Macros are expanded by tr69** (question 2): the translation has
   each expansion's lines, with the definition and the call as
   comments, so `&1` inside names, IF-skip loops and `DUP` give exactly
@@ -4268,8 +4271,8 @@ checked (milestone 12, task 1)", correct and add to these):
 | Task | Work | Estimate |
 |---|---|---|
 | 1 | ld69's FLEX binary output (`format = flex`, the entry point as transfer address), its comparison in tests, the manual; `tools/asmbref.py` and the first `tests/asmb/` sources, written to settle the "to be checked" points above against ASMB. | 300, and 200 of Python |
-| 2 | The dialect's text: lines, names (an error where two share their first 6 characters), numbers, expressions by ASMB's precedence in 16 bits, the directives, `LIB`, conditionals (`IF`, `IFN`, `IFC`, `IFNC`), `&A`–`&C` from `-D`, `END`'s transfer address. | 900 |
-| 3 | Instructions and sizes as ASMB makes them: forward references, `SETDP` (and none), `<` and `>`, offsets of 0, the 6800, 6801 and convenience mnemonics, values cut down, `RPT`. | 500 |
+| 2 | The dialect's text: lines, names (an error where two share their first 6 characters), numbers, expressions by ASMB's precedence in 16 bits, the directives, `LIB`, conditionals (`IF`, `IFN`, `IFC`, `IFNC`), `&A`–`&C` from `-D`, `END`'s transfer address. (With `RPT`, and the 6809's instructions in their plain forms; see "as built".) | 900 |
+| 3 | Instructions and sizes as ASMB makes them: forward references, `SETDP` (and none), `<` and `>`, offsets of 0, the 6800, 6801 and convenience mnemonics, values cut down. | 500 |
 | 4 | Macros, expanded by tr69: `MACRO`/`ENDM`, `&0`–`&9` and `\&`, `EXITM`, `DUP`/`ENDD`, IF-skip, definitions inside macros, macros replacing mnemonics. | 500 |
 | 5 | `ca69 --dialect asmb` and its `-D`; the `tr69` chapter's description of the dialect, with what it leaves out of ASMB, and the man pages; `tools/flexcheck.py`, the acceptance. Milestone 12 done. | 100, 150 of Markdown and 250 of Python |
 
@@ -4299,7 +4302,11 @@ chose the alternative):
    rest; two ways to check instead of one.
 3. **Names past 6 characters.** (Decided: the alternative, each
    spelling kept, with an error where two would be one name in ASMB;
-   see "Names" above.) Proposed: one symbol per first 6
+   see "Names" above. Revised by the user in task 2, 2026-11-28, since
+   flexemu's `rcvfile.txt` defines `TPARIT` and uses it as `TPARITY`,
+   and ASMB builds its `.CMD` from that: a use is written as its
+   definition is spelled, with a warning, and two definitions are the
+   error.) Proposed: one symbol per first 6
    characters, written as tr69 first reads it, as above (exact: in
    ASMB, `BUFFER1` and `BUFFER2` are one name, and defining both is
    "multiply defined"). The alternative keeps each spelling, and
@@ -4402,6 +4409,108 @@ above marked as the manual's):
   234 lines to `srec_compare`'s 149, 190 of Python, and 25 of Markdown
   in the manual (estimate 300, and 200 of Python): smaller than
   planned, since ld69's record writer already had the shape.
+
+### The asmb dialect's text as built (milestone 12, task 2)
+
+- **`src/tr69/asmb.c`**, beside `a09.c`, built the same way (two
+  passes: the first finds which lines are assembled, what they define
+  and how often, and the values `IF`s use; the second translates), with
+  its own line reading: `&A`-`&C` substituted into each line, `RPT`'s
+  repetitions and `LIB`'s files (`tr_each_line` doesn't do these). The
+  configuration tr69 writes is a FLEX binary (`format = flex`).
+- **Lines** as ASMB reads them: a label is everything from column 1 to
+  a blank, and must be a letter or `_` (which the manual leaves out,
+  but ASMB takes, checked), then letters, digits and `_`; no `:`. An
+  operand has no blanks, not even in parentheses (ASMB rejects
+  `(MAIN / $100)`, checked, so `form68.txt` and `test68.txt` on
+  `source.dsk` were made by another assembler), so the comment is what
+  follows it; an instruction without an operand takes the rest of the
+  line as comment. Errors where ASMB has them: a label on `ORG` or
+  `END`, a character right after an operand.
+- **Names** (question 3, revised by the user): each symbol is found by
+  its first 6 characters and written in its definition's spelling. A
+  use spelled otherwise (`TPARITY` for `TPARIT`) is written as the
+  definition is, with a warning naming both; a second definition with
+  another spelling (`LONGLAB2` after `LONGLABEL`) is an error, as in
+  ASMB ("multiply defined").
+- **Expressions** are ASMB's, in 16 bits, unsigned. The text keeps
+  ca69's value equal to ASMB's in its low 16 bits, and cuts it down
+  with `.loword()` where the high bits matter. Before `/`, `>>` and the
+  relations, that is wherever the value may be outside $0000-$FFFF, from
+  the range each value is known to be in, an address's being
+  $0000-$FFFF (so `(LOW-HIGH)/2` is `.loword(LOW-HIGH)/2`). Where a value
+  is used, it is where an operator may take it outside 16 bits (`*`,
+  `<<`, `~` and negation of an unknown value): an address plus or minus
+  a constant is taken to stay in 16 bits, and if it doesn't
+  (`HIGH+$7000` for `HIGH` at $9000), ca69 reports the value out of
+  range rather than making other bytes. A relation is `(a<b)*$FFFF`, `!`
+  is `~`, which takes as its operand all that binds at least as tightly
+  as the relations (`1+!0+1` is `1+~(0+1)`, checked), and `x/0` is
+  `$FFFF`. A number past 16 bits is written as its low 16, and octal in
+  hex; `$` and `@` alone are 0 (checked).
+- **Directives**: `ORG`, `EQU`, `SET` (`.set` when set more than once,
+  whose value may use `*` but no name defined later), `REG` (`=
+  $DDxx`, with the list as a comment), `RMB`, `FCB`, `FDB`, `FCC`
+  (strings and values mixed), `RPT` (the next line written again; not
+  a conditional, `LIB`, `RPT` or `END`, as ASMB ignores `RPT` before
+  those), `ERR` (`.error`), `END` and the listing's directives
+  (comments). `END address` is `__TRANSFER = address` and `.export
+  __TRANSFER`; the configuration's comment says to link with `-e
+  __TRANSFER`. `END` in a file `LIB` reads is ignored (checked), and
+  lines after `END` in a file on the command line are comments.
+- **`LIB`** reads its file where it is named, in both passes, and up to
+  12 deep: the FLEX file spec without its drive, with `.TXT` if it has
+  no extension, beside the file that names it, in lower case, as
+  written or in upper case (lower case first, so that a file system
+  that ignores case finds the name one that doesn't would). Its lines
+  keep their own file and line numbers in the line map.
+- **`&A`, `&B` and `&C`** are replaced by `tr69 -D A=TEXT` (and `B`,
+  `C`), or by nothing if not given; `\&` before one of them is `&`, and
+  `\&` before anything else stays as it is, as do `&a` and `&X`
+  (checked). Messages give columns in the line so made. `ca69 --dialect
+  asmb` reads the dialect already (the dialect table is shared), but
+  its `-D` still defines constants, and its messages and `--help`
+  still name two dialects, until task 5.
+- **Conditionals**: those tr69 can tell are comments, as in the `a09`
+  dialect; `IFC` and `IFNC` compare two strings (quoted, or up to a
+  blank or comma). An `IF` or `IFN` on a value tr69 can't tell (`*`,
+  after code) is emitted for ca69 to test, and its branches may define
+  no names. ca69 can't take `*` in a `.if` where instruction sizes are
+  still open (`cputest.txt`'s `IF *>$BFFF`), so an emitted `IF` whose
+  branches hold only `ERR`s (found in the first pass) makes each `ERR`
+  `.assert !(test), error, "..."`, which ca69 checks once addresses are
+  settled; any other is `.if`, which works where ca69 knows the
+  address there. An `IF` with a count of lines is an error outside a
+  macro, as in ASMB.
+- **Instructions**, which the tests need, are the 6809's in their plain
+  forms here, with operands translated as expressions (immediates and
+  data cut down with `.lobyte()` and `.loword()`); sizes, `SETDP`, the
+  6800's forms and the simulated instructions are task 3's, and
+  `SETDP` and macros are errors until tasks 3 and 4. The check that
+  rejects `[address]` for indexed-only instructions (`LEAY [REG161]`,
+  in `cputest.txt`) comes after the indirect case here; `a09.c`'s
+  order rejects it, a fix for another time.
+- **`tr69 -D`** gives `&A`-`&C` with `--dialect asmb` (`Tr69Define.text`),
+  and a09's values with `--dialect a09`; the as9 dialect still has none.
+  `tools/asmbref.py` reads `* -D NAME=TEXT` lines for ASMB's command
+  line, and copies the `.txt` files beside a source onto the disk, for
+  `LIB`.
+- **Tests**: `tests/asmb/` (`asmb_NAME`): `expr` (with `LONGLA` for
+  `LONGLABEL` again, and a name starting with `_`), `data`, `cond`
+  (emitted `IF`s, as `.assert` and as `.if`), `lib` (with `libdefs.txt`
+  and `libnest.txt`), `params` and `values` (unknown values in 16
+  bits), against ASMB's binaries; `tr69_asmb_*` (the line map through
+  `LIB`, the configuration, and the messages).
+- **The corpus**, as it stands: `cputest.txt` translates, assembles and
+  links, and differs from `CPUTEST.CMD` only by instruction sizes (task
+  3). Of `source.dsk`'s other sources, the errors left are task 3's
+  (`SETDP`, `CLR A` and the like, `CLZ`), task 4's (macros), and the
+  two that ASMB doesn't assemble (blanks in parentheses); `intpag.asm`
+  isn't a source (binary bytes).
+- Size: about 1,800 lines of non-test source in `asmb.c` (counting
+  neither comments nor blank lines) and 70 elsewhere (estimate 900: the
+  ranges of values, the `.assert`s and the instructions' operands, which
+  the tests needed, came in), and 30 of Python.
 
 ## Architecture
 
@@ -4896,18 +5005,19 @@ were settled by the user, as proposed, after #76 merged.
 assembler, and FLEX binaries from `ld69`. Planned in #80 as these
 tasks (decisions under "The asmb dialect (milestone 12)"); its five
 questions were settled by the user, all as proposed but long names,
-which keep their spelling.
+which keep their spelling (revised in task 2: a use is written as its
+definition is spelled, with a warning).
 
 | Task | Work | Status |
 |---|---|---|
 | 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | merged (#81) |
-| 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, conditionals, `&A`–`&C`, `END`'s transfer address. | |
-| 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics, `RPT`. | |
+| 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, `RPT`, conditionals, `&A`–`&C`, `END`'s transfer address. | in review |
+| 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics. | |
 | 4 | Macros, expanded by tr69. | |
 | 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
 
-**Next:** milestone 12, task 2 (the dialect's text), on a branch
-such as `m12-text`. Milestone 11's tasks
+**Next:** milestone 12, task 2 (the dialect's text), on branch
+`m12-text`, in review; then task 3 (instructions and sizes). Milestone 11's tasks
 3 and 4 (`tools/cocorom_check.py`, and getting started on the CoCo)
 wait, as does the fix under "Fixes to make", until the user picks
 them.
