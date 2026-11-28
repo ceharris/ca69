@@ -36,7 +36,10 @@ typedef struct TrSym {
                      numbers, characters and such EQUs) */
     bool taken;   /* the result of renaming another name */
     bool variable; /* a09: defined with SET more than once */
-    unsigned defs; /* a09: how many lines define it (in the lines assembled) */
+    unsigned defs; /* a09, asmb: how many lines define it (in the lines assembled) */
+    bool ranged;  /* asmb: lo and hi hold the range of ca69's value, when not known */
+    int32_t lo;
+    int32_t hi;
     int32_t value;
     StrId out;    /* the name written for it; 0 until worked out */
 } TrSym;
@@ -51,6 +54,8 @@ typedef struct TrBlock {
 typedef struct Tr {
     const Tr69Options *opt;
     bool fold_case; /* names are case-insensitive: the translation starts with .case - */
+    bool flex;      /* the linker configuration writes a FLEX binary, not S-records */
+    bool transfer;  /* the translation exports TR_TRANSFER, the transfer address */
     void *dialect;  /* the dialect's own state, while it translates */
     StrPool pool;
     TrSym *syms; /* indexed by StrId */
@@ -123,8 +128,12 @@ void tr_org(Tr *t, uint32_t addr);
 /* Write the definition of the name `name` (as tr_define does). */
 void tr_define_name(Tr *t, const char *name, bool equ);
 
+/* The symbol for the transfer address (asmb's END), for ld69's -e. */
+#define TR_TRANSFER "__TRANSFER"
+
 /* Dialects. */
 void as9_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs);
 void a09_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs);
+void asmb_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs);
 
 #endif

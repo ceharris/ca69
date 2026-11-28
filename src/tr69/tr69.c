@@ -21,12 +21,24 @@ bool tr69_find_dialect(const char *name, Tr69Dialect *dialect)
         *dialect = TR69_DIALECT_A09;
         return true;
     }
+    if (strcmp(name, "asmb") == 0) {
+        *dialect = TR69_DIALECT_ASMB;
+        return true;
+    }
     return false;
 }
 
 const char *tr69_dialect_name(Tr69Dialect dialect)
 {
-    return dialect == TR69_DIALECT_A09 ? "a09" : "as9";
+    switch (dialect) {
+    case TR69_DIALECT_A09:
+        return "a09";
+    case TR69_DIALECT_ASMB:
+        return "asmb";
+    case TR69_DIALECT_AS9:
+        break;
+    }
+    return "as9";
 }
 
 const char *tr69_features_note(Tr69Dialect dialect)
@@ -36,7 +48,7 @@ const char *tr69_features_note(Tr69Dialect dialect)
 
 bool tr69_set_feature(Tr69Options *opt, const char *name)
 {
-    /* a09 has parentheses of its own, and no features. */
+    /* a09 and ASMB have parentheses of their own, and no features. */
     if (opt->dialect == TR69_DIALECT_AS9 && strcmp(name, "parentheses") == 0) {
         opt->parentheses = true;
         return true;
@@ -315,8 +327,11 @@ static void write_config(Tr *t, const Tr69Source *srcs, size_t nsrcs, StrBuf *ou
     sb_append(out, "# Linker configuration for the translation of");
     for (size_t i = 0; i < nsrcs; i++)
         sb_printf(out, "%s %s", i ? "," : "", srcs[i].name);
-    sb_append(out, ",\n# written by tr69: each ORG block in a memory area of its own, from its\n"
-                   "# address to $FFFF, and the output as S-records.\n");
+    sb_printf(out, ",\n# written by tr69: each ORG block in a memory area of its own, from its\n"
+                   "# address to $FFFF, and the output as %s.\n",
+              t->flex ? "a FLEX binary" : "S-records");
+    if (t->transfer)
+        sb_append(out, "# Link with -e " TR_TRANSFER " for END's transfer address.\n");
     int width = 0;
     for (size_t i = 0; i < t->nblocks; i++) {
         int len = (int)strlen(t->blocks[i].name) + 1;
@@ -341,7 +356,7 @@ static void write_config(Tr *t, const Tr69Source *srcs, size_t nsrcs, StrBuf *ou
         sb_printf(out, "    %-*s load = %s, type = %s;\n", width, sb_cstr(&name), b->name,
                   b->bytes ? "rw" : "bss");
     }
-    sb_append(out, "}\nFILES {\n    %O: format = srec;\n}\n");
+    sb_printf(out, "}\nFILES {\n    %%O: format = %s;\n}\n", t->flex ? "flex" : "srec");
     sb_free(&name);
 }
 
@@ -362,6 +377,9 @@ bool tr69_translate(const Tr69Options *opt, const Tr69Source *srcs, size_t nsrcs
         break;
     case TR69_DIALECT_A09:
         a09_translate(&t, srcs, nsrcs);
+        break;
+    case TR69_DIALECT_ASMB:
+        asmb_translate(&t, srcs, nsrcs);
         break;
     }
 

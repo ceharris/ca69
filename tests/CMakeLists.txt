@@ -1222,7 +1222,7 @@ endforeach()
 # on where the tree is.
 set(TR69_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/tr69)
 foreach(f sample.asm error.asm far.asm tokens.asm parens.asm a09-first.asm a09-second.asm
-          a09-errors.asm)
+          a09-errors.asm asmb-main.asm asmb-lib.txt asmb-errors.asm)
     configure_file(data/tr69/${f} ${TR69_TEST_DIR}/${f} COPYONLY)
 endforeach()
 function(tr69_output_test name expected)
@@ -1286,8 +1286,44 @@ tr69_message_test(tr69_a09_local_label
     "a09-errors.asm:6:17: error: a09's local labels \\('1B'\\) aren't supported"
     --dialect a09 -o none.s a09-errors.asm)
 tr69_message_test(tr69_define_not_a09
-    "-D defines a name for the a09 dialect: the as9 dialect has none"
+    "-D gives values for the a09 and asmb dialects: the as9 dialect has none"
     --dialect as9 --define X=1 sample.asm)
+# The asmb dialect: LIB's lines, from their own file, and &A from --define.
+tr69_output_test(tr69_asmb_lines tr69/asmb.lines
+    $<TARGET_FILE:tr69> --dialect asmb --define A=7 --dump-lines asmb-main.asm)
+# Its linker configuration: a FLEX binary, with -e for END's transfer address.
+tr69_output_test(tr69_asmb_ld_config tr69/asmb.cfg
+    ${CMAKE_COMMAND} -E rm -f asmb-main.s asmb.cfg
+    THEN $<TARGET_FILE:tr69> --dialect asmb --define A=7 -o asmb-main.s
+         --ld-config asmb.cfg asmb-main.asm
+    THEN ${CMAKE_COMMAND} -E cat asmb.cfg)
+tr69_message_test(tr69_asmb_parameter
+    "invalid parameter 'X=1' \\(use A=TEXT, B=TEXT or C=TEXT, for &A, &B or &C\\)"
+    --dialect asmb --define X=1 asmb-main.asm)
+tr69_message_test(tr69_asmb_long_name
+    "asmb-errors.asm:2:17: warning: 'LONGLA' is 'LONGLABEL' to ASMB, which reads only a name's first 6 characters: written as 'LONGLABEL'"
+    --dialect asmb -o none.s asmb-errors.asm)
+tr69_message_test(tr69_asmb_long_name_twice
+    "asmb-errors.asm:13:1: error: 'LONGLAB2' is defined twice: ASMB reads only a name's first 6 characters, and takes it as 'LONGLABEL'"
+    --dialect asmb -o none.s asmb-errors.asm)
+tr69_message_test(tr69_asmb_no_lib
+    "asmb-errors.asm:3: error: LIB's file 'NOFILE' isn't there \\(as NOFILE.TXT, in lower or upper case\\)"
+    --dialect asmb -o none.s asmb-errors.asm)
+tr69_message_test(tr69_asmb_emitted_if
+    "asmb-errors.asm:5:1: error: tr69 needs to know the condition of the IF around 'INSIDE'"
+    --dialect asmb -o none.s asmb-errors.asm)
+tr69_message_test(tr69_asmb_if_skip
+    "asmb-errors.asm:7:18: error: a count of lines to skip is ASMB's only in a macro"
+    --dialect asmb -o none.s asmb-errors.asm)
+tr69_message_test(tr69_asmb_unsupported
+    "asmb-errors.asm:8:9: error: ASMB's MACRO isn't supported by tr69's asmb dialect"
+    --dialect asmb -o none.s asmb-errors.asm)
+tr69_message_test(tr69_asmb_condition
+    "asmb-errors.asm:9:17: error: tr69 needs to know IF's condition"
+    --dialect asmb -o none.s asmb-errors.asm)
+tr69_message_test(tr69_asmb_label
+    "asmb-errors.asm:12:1: error: ASMB can't read the label 'BAD:'"
+    --dialect asmb -o none.s asmb-errors.asm)
 tr69_message_test(tr69_a09_no_features
     "the a09 dialect has no feature 'parentheses' \\(it has none\\)"
     --dialect a09 --dialect-feature parentheses a09-first.asm)
@@ -1425,6 +1461,41 @@ foreach(src ${A09_TEST_SOURCES})
                      ${CMAKE_CURRENT_SOURCE_DIR}/a09/${name}.s19
         WORKING_DIRECTORY ${A09_TEST_DIR})
     set_tests_properties(a09_dialect_${name} PROPERTIES FIXTURES_REQUIRED a09_dialect_${name})
+endforeach()
+
+# Tests compared with ASMB (tests/asmb/README.md): each NAME.asm,
+# translated by tr69 with the parameters of its "* -D NAME=TEXT" lines,
+# assembled and linked to a FLEX binary (with -e for END's transfer
+# address, if it gives one), must hold the memory and transfer address of
+# the binary ASMB made, NAME.cmd (written by tools/asmbref.py). insn and
+# m6800 wait for milestone 12, task 3 (instructions and sizes).
+set(ASMB_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/asmb)
+file(MAKE_DIRECTORY ${ASMB_TEST_DIR})
+foreach(name cond data expr lib params values)
+    set(src ${CMAKE_CURRENT_SOURCE_DIR}/asmb/${name}.asm)
+    file(STRINGS ${src} define_lines REGEX "^\\* -D [ABC]=")
+    set(defines "")
+    foreach(line ${define_lines})
+        string(REGEX REPLACE "^\\* -D ([^ ]+).*" "\\1" def "${line}")
+        list(APPEND defines --define ${def})
+    endforeach()
+    file(STRINGS ${src} transfer REGEX "^[ \t]+[Ee][Nn][Dd][ \t]+[^ \t]")
+    set(entry "")
+    if(transfer)
+        set(entry -e __TRANSFER)
+    endif()
+    add_test(NAME asmb_${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                ${CMAKE_COMMAND} -E rm -f ${name}.s ${name}.cfg ${name}.o ${name}.cmd
+                THEN $<TARGET_FILE:tr69> --dialect asmb ${defines} -o ${name}.s
+                     --ld-config ${name}.cfg ${src}
+                THEN $<TARGET_FILE:ca69> -o ${name}.o ${name}.s
+                THEN $<TARGET_FILE:ld69> --config ${name}.cfg ${entry} -o ${name}.cmd
+                     ${name}.o
+                THEN $<TARGET_FILE:image_compare> ${name}.cmd
+                     ${CMAKE_CURRENT_SOURCE_DIR}/asmb/${name}.cmd
+        WORKING_DIRECTORY ${ASMB_TEST_DIR})
 endforeach()
 
 add_test(NAME od69_version COMMAND od69 --version)

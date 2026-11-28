@@ -1,0 +1,5 @@
+* Read by libdefs.txt and by lib.asm.
+        IFC     &A,
+NEST    SET     *
+        ENDIF
+        FCB     $CC

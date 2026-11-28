@@ -23,10 +23,13 @@ static void usage(FILE *out)
           "\n"
           "Options:\n"
           "  --dialect NAME   The legacy assembler: as9 (the Motorola freeware 6809\n"
-          "                   assembler) or a09 (L. C. Benschop's and Hermann Seib's)\n"
+          "                   assembler), a09 (L. C. Benschop's and Hermann Seib's)\n"
+          "                   or asmb (TSC's 6809 assembler under FLEX)\n"
           "  -D, --define NAME[=VALUE]\n"
           "                   (a09) Define NAME before the first line, as a09's -D\n"
           "                   does; VALUE is decimal, $hex or 0xhex, 0 if not given\n"
+          "                   (asmb) Give ASMB's command-line parameter &A, &B or &C\n"
+          "                   (NAME A, B or C) the text VALUE, empty if not given\n"
           "  -o FILE          Write the translation to FILE (default: the first\n"
           "                   file's name, with its extension replaced by .s)\n"
           "  --dialect-feature NAME\n"
@@ -116,6 +119,23 @@ static bool parse_define(const char *arg, Tr69Define *d, char **name)
     return true;
 }
 
+/*
+ * Parse -D's argument for the asmb dialect, NAME[=TEXT], NAME being A, B
+ * or C (a command-line parameter of ASMB's), into `d`, its name and text
+ * pointing into `arg`'s copy in `*name` (which the caller frees).
+ */
+static bool parse_parameter(const char *arg, Tr69Define *d, char **name)
+{
+    if (arg[0] < 'A' || arg[0] > 'C' || (arg[1] != '\0' && arg[1] != '='))
+        return false;
+    *name = xstrdup(arg);
+    (*name)[1] = '\0';
+    d->name = *name;
+    d->value = 0;
+    d->text = arg[1] ? *name + 2 : "";
+    return true;
+}
+
 /* `path` with its extension (if the file name has one) replaced by ".s". */
 static char *output_name(const char *path)
 {
@@ -144,6 +164,8 @@ int main(int argc, char **argv)
     size_t ninputs = 0;
     const char **features = xcalloc((size_t)argc, sizeof *features);
     size_t nfeatures = 0;
+    const char **define_args = xcalloc((size_t)argc, sizeof *define_args);
+    size_t ndefine_args = 0;
     Tr69Define *defines = xcalloc((size_t)argc, sizeof *defines);
     char **names = xcalloc((size_t)argc, sizeof *names);
     size_t ndefines = 0;
@@ -152,6 +174,7 @@ int main(int argc, char **argv)
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             usage(stdout);
             free(inputs);
+            free(define_args);
             free(features);
             free(names);
             free(defines);
@@ -159,6 +182,7 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("tr69 %s\n", CA69_VERSION_STRING);
             free(inputs);
+            free(define_args);
             free(features);
             free(names);
             free(defines);
@@ -177,17 +201,15 @@ int main(int argc, char **argv)
             if (i + 1 < argc)
                 dialect = argv[++i];
             else
-                diag_error(NULL, "--dialect needs a dialect's name (a09 or as9)");
+                diag_error(NULL, "--dialect needs a dialect's name (a09, as9 or asmb)");
         } else if (strcmp(arg, "--dump-lines") == 0) {
             want_lines = true;
         } else if (strncmp(arg, "-D", 2) == 0 || strcmp(arg, "--define") == 0) {
             const char *def = arg[1] == 'D' && arg[2] ? arg + 2 : i + 1 < argc ? argv[++i] : NULL;
             if (!def)
                 diag_error(NULL, "-D needs a definition (NAME or NAME=VALUE)");
-            else if (!parse_define(def, &defines[ndefines], &names[ndefines]))
-                diag_error(NULL, "invalid definition '%s' (use NAME or NAME=VALUE)", def);
             else
-                ndefines++;
+                define_args[ndefine_args++] = def;
         } else if (strcmp(arg, "--dialect-feature") == 0) {
             if (i + 1 < argc)
                 features[nfeatures++] = argv[++i];
@@ -202,22 +224,36 @@ int main(int argc, char **argv)
 
     Tr69Options opt;
     memset(&opt, 0, sizeof opt);
-    opt.defines = defines;
-    opt.ndefines = ndefines;
     if (diag_error_count() == 0) {
         if (!dialect)
             diag_error(NULL, "no dialect given: name the legacy assembler with --dialect "
                              "(as9)");
         else if (!tr69_find_dialect(dialect, &opt.dialect))
-            diag_error(NULL, "tr69 has no dialect '%s' (it has a09 and as9)", dialect);
+            diag_error(NULL, "tr69 has no dialect '%s' (it has a09, as9 and asmb)", dialect);
         for (size_t i = 0; diag_error_count() == 0 && i < nfeatures; i++) {
             if (!tr69_set_feature(&opt, features[i]))
                 diag_error(NULL, "the %s dialect has no feature '%s' (%s)", dialect,
                            features[i], tr69_features_note(opt.dialect));
         }
-        if (diag_error_count() == 0 && ndefines && opt.dialect != TR69_DIALECT_A09)
-            diag_error(NULL, "-D defines a name for the a09 dialect: the %s dialect has none "
-                             "(%s has no -D)", dialect, dialect);
+        if (diag_error_count() == 0 && ndefine_args && opt.dialect == TR69_DIALECT_AS9)
+            diag_error(NULL, "-D gives values for the a09 and asmb dialects: the %s dialect "
+                             "has none (%s has no -D)", dialect, dialect);
+        for (size_t i = 0; diag_error_count() == 0 && i < ndefine_args; i++) {
+            const char *def = define_args[i];
+            if (opt.dialect == TR69_DIALECT_ASMB) {
+                if (parse_parameter(def, &defines[ndefines], &names[ndefines]))
+                    ndefines++;
+                else
+                    diag_error(NULL, "invalid parameter '%s' (use A=TEXT, B=TEXT or C=TEXT, "
+                                     "for &A, &B or &C)", def);
+            } else if (parse_define(def, &defines[ndefines], &names[ndefines])) {
+                ndefines++;
+            } else {
+                diag_error(NULL, "invalid definition '%s' (use NAME or NAME=VALUE)", def);
+            }
+        }
+        opt.defines = defines;
+        opt.ndefines = ndefines;
         if (diag_error_count() == 0 && !ninputs)
             diag_error(NULL, "no input file (try 'tr69 --help')");
     }
@@ -259,6 +295,7 @@ int main(int argc, char **argv)
     }
     free(default_name);
     free(inputs);
+    free(define_args);
     free(features);
     for (size_t i = 0; i < ndefines; i++)
         free(names[i]);

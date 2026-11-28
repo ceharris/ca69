@@ -1,0 +1,2 @@
+* Read by asmb-main.asm.
+FROMLIB FCB     &A
