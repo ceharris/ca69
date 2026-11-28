@@ -5069,12 +5069,12 @@ definition is spelled, with a warning).
 |---|---|---|
 | 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | merged (#81) |
 | 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, `RPT`, conditionals, `&A`–`&C`, `END`'s transfer address. | merged (#82) |
-| 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics. | in review |
+| 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics. | in review (#83) |
 | 4 | Macros, expanded by tr69. | |
 | 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
 
-**Next:** milestone 12, task 3 (instructions and sizes), on branch
-`m12-insn`, in review; then task 4 (macros). Milestone 11's tasks
+**Next:** milestone 12, task 3 (instructions and sizes), in review as
+#83; then task 4 (macros). Milestone 11's tasks
 3 and 4 (`tools/cocorom_check.py`, and getting started on the CoCo)
 wait, as does the fix under "Fixes to make", until the user picks
 them.
