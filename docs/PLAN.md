@@ -4512,6 +4512,63 @@ above marked as the manual's):
   ranges of values, the `.assert`s and the instructions' operands, which
   the tests needed, came in), and 30 of Python.
 
+### The asmb dialect's instructions as built (milestone 12, task 3)
+
+- **Sizes.** tr69 writes a prefix only where ca69 would choose
+  otherwise than ASMB: `>` before a name defined later (an address
+  extended, an offset or a `,PCR` 16 bits, as ASMB's first pass sizes
+  them, even for a value of 0), and before every address after `SETDP`
+  without a page (`<` included, which ASMB ignores there). Otherwise
+  ca69's choice from the value is ASMB's: a known offset of 0 is none
+  (`0,X` and `[0,X]`), then 5, 8 or 16 bits; `<` and `>` as written.
+  Offsets are 16 bits, signed, in ASMB (`$FFFF,X` is `-1,X`, 5 bits,
+  checked): a known offset of $8000 or more is written less $10000. An
+  `EQU` of a name defined later (`LATE EQU FWD`) is sized in ASMB in a
+  way of its own (direct, and an 8-bit offset for a value of $10,
+  checked); tr69 leaves that to ca69, which no source on `source.dsk`
+  needs.
+- **`SETDP page`** is ca69's `.setdp page`, under which ca69 makes an
+  address it knows to be in the page direct, as ASMB does, including
+  addresses after code, which tr69 can't work out (`keytest.asm`'s
+  `CLR WASESC`, under `SETDP $C1`). The a09 dialect's way, forcing `<`
+  or `>` from tr69's own values, would need every address. A `<`
+  before a known address outside the page, which ca69 would reject and
+  ASMB takes with a warning, keeping its low byte, is written in the
+  page (`<.lobyte($1234)+$C100`), with a warning. `SETDP` without a
+  page is a comment, and every address gets `>`.
+- **The 6800's forms**: an index register alone is `,R` (`STA X`,
+  `LDA [X]`, checked); the accumulator apart (`LDA A #1`, `ADC B $10`,
+  `CLR A`, in any case) joins the mnemonic (`LDA B` is `LDB`), and what
+  follows it is the operand, or the comment; `PSH A` and `PUL B` are
+  `PSHS A` and `PULS B`. The 6800's and 6801's names (`LDAA`, `ORAB`,
+  `CPX`, `LDAD`, `STAD`) and `BEC`, `BES`, `LBEC` and `LBES` are written
+  as the 6809's. ASMB has no `CLRD`, `CPY` or `CPU` (checked), so they
+  are errors, as there.
+- **The simulated instructions** are the 6809 instructions task 1 found
+  ASMB makes (`ABA` is `PSHS B` then `ADDA ,S+`), one line each, the
+  first with the label and the original as a comment.
+- **`PSHS #value`** (`#RL` for a `REG`) keeps the value's low byte.
+- **The linker configuration**: an `ORG` block that holds neither bytes
+  nor reserved space (labels alone: several sources have `PAGE` in
+  column 1, a label, before their first `ORG`) is `optional = yes`, as
+  ca69 writes no segment for it. Only the asmb dialect marks blocks so;
+  the others' output is unchanged.
+- **Tests**: `tests/asmb/` all run in ctest now (by glob), `insn` and
+  `m6800` included, with `forms` (the 6800's forms, offsets in 16 bits,
+  `,PC`) and `setdp` (addresses after code in the page, `<` outside it,
+  no page).
+- **The corpus**, checked with a scratch script (task 5 makes it
+  `tools/flexcheck.py`): of the 33 sources on `source.dsk` (less
+  `intpag.asm`, which isn't one), ASMB assembles 30, and the other
+  three report errors in ASMB too (`checkrnd.asm`'s `CLRD`, and
+  `form68.txt`'s and `test68.txt`'s blanks in parentheses). Of the 30,
+  `cputest.txt` and the 26 others without macros translate, assemble
+  and link to ASMB's binaries exactly, memory and transfer address;
+  `euler.txt`, `pi.txt` and `sqroot.txt` wait for macros (task 4).
+- Size: about 230 lines of non-test source (estimate 500): the
+  sizes came out simpler with ca69's `.setdp` than with tr69's own
+  addresses.
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -5012,13 +5069,12 @@ definition is spelled, with a warning).
 |---|---|---|
 | 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | merged (#81) |
 | 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, `RPT`, conditionals, `&A`–`&C`, `END`'s transfer address. | merged (#82) |
-| 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics. | |
+| 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics. | in review |
 | 4 | Macros, expanded by tr69. | |
 | 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
 
-**Next:** milestone 12, task 3 (instructions and sizes as ASMB makes
-them, `SETDP`, the 6800/6801 and convenience mnemonics; `insn` and
-`m6800` in `tests/asmb/` join ctest), on a branch such as `m12-insn`. Milestone 11's tasks
+**Next:** milestone 12, task 3 (instructions and sizes), on branch
+`m12-insn`, in review; then task 4 (macros). Milestone 11's tasks
 3 and 4 (`tools/cocorom_check.py`, and getting started on the CoCo)
 wait, as does the fix under "Fixes to make", until the user picks
 them.
