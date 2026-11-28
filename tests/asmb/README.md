@@ -8,9 +8,7 @@ with `tr69 --dialect asmb`, assembles the translation with ca69, links
 it with ld69 to a FLEX binary (`format = flex`, with `-e __TRANSFER`
 when the source's `END` gives a transfer address), and compares the two
 binaries as memory and transfer address with `image_compare`
-(`tests/support/`). The sources it runs are listed in
-`tests/CMakeLists.txt`: `insn` and `m6800` wait for milestone 12, task
-3 (instructions and sizes).
+(`tests/support/`).
 
 A source's lines `* -D NAME=TEXT` (`NAME` being `A`, `B` or `C`) give
 ASMB's command-line parameters `&A`, `&B` and `&C`, which ctest gives
