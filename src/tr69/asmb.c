@@ -1665,8 +1665,7 @@ static void assemble_insn(Ctx *c)
             return;
         tr_block(t)->bytes = true;
         char reg[2] = { (char)(t->upper ? acc - 'a' + 'A' : acc), 0 };
-        char op[8];
-        snprintf(op, sizeof op, "%ss", name);
+        const char *op = name[1] == 's' ? "pshs" : "puls";
         statement(c, tr_directive(t, op), reg, i + 1);
         return;
     }
