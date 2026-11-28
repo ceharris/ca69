@@ -5011,13 +5011,13 @@ definition is spelled, with a warning).
 | Task | Work | Status |
 |---|---|---|
 | 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | merged (#81) |
-| 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, `RPT`, conditionals, `&A`–`&C`, `END`'s transfer address. | in review |
+| 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, `RPT`, conditionals, `&A`–`&C`, `END`'s transfer address. | in review (#82) |
 | 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics. | |
 | 4 | Macros, expanded by tr69. | |
 | 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
 
-**Next:** milestone 12, task 2 (the dialect's text), on branch
-`m12-text`, in review; then task 3 (instructions and sizes). Milestone 11's tasks
+**Next:** milestone 12, task 2 (the dialect's text), in review as
+#82; then task 3 (instructions and sizes). Milestone 11's tasks
 3 and 4 (`tools/cocorom_check.py`, and getting started on the CoCo)
 wait, as does the fix under "Fixes to make", until the user picks
 them.
