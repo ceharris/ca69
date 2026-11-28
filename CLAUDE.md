@@ -231,9 +231,10 @@ cmake --build build-manual --target manual
   `tr69` (the translation's text, its line map, names, `ORG` blocks,
   the linker configuration, and the lines of each file), `as9` (the
   as9 dialect: lines, expressions, directives and instruction operands,
-  read as as9 reads them) and `a09` (the a09 dialect, read as a09
-  reads it, one version at a time from `-D`; `internal.h` is what they
-  share). `tr69 --dump-lines`
+  read as as9 reads them), `a09` (the a09 dialect, read as a09
+  reads it, one version at a time from `-D`) and `asmb` (TSC's ASMB,
+  in 16 bits, with `LIB`'s files read in, and `&A`-`&C` from `-D`;
+  `internal.h` is what they share). `tr69 --dump-lines`
   prints each line of a translation after the source line it came
   from. Its user's guide is the manual's chapter on it
   (`docs/manual/src/tr69.md`).
@@ -296,7 +297,8 @@ cmake --build build-manual --target manual
   `tests/as9/` with as9.
 - `tests/asmb/` — tests compared with ASMB, TSC's FLEX assembler: its
   sources and the FLEX binaries ASMB makes from them (its README),
-  for the `asmb` dialect (milestone 12; ctest runs them from task 2).
+  for the `asmb` dialect (`asmb_NAME` in ctest), with `-D`'s values
+  in `* -D NAME=TEXT` lines and `LIB`'s files as `NAME.txt`.
 - `tools/asmbref.py` — developer tool that writes/checks the FLEX
   binaries in `tests/asmb/` (and `tests/link/flex.cmd`) with ASMB,
   run in flexemu; `list` prints ASMB's listing of a source.

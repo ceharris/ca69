@@ -1,0 +1,6 @@
+* Read by lib.asm.
+DEF1    EQU     $1234
+DEF2    FCB     $AA
+        LIB     LIBNEST
+        END
+        FCB     $BB

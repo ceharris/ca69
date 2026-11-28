@@ -1,0 +1,12 @@
+-	; Translated by tr69 from asmb-main.asm (asmb dialect).
+-	        .setcpu "6809"
+asmb-main.asm:1	; The main file.
+asmb-main.asm:2	        .SEGMENT "ORG_0100"
+asmb-main.asm:2	        .ORG    $100
+asmb-main.asm:3	FIRST:  .BYTE   1
+asmb-main.asm:4	      ; LIB     ASMB-LIB
+asmb-lib.txt:1	; Read by asmb-main.asm.
+asmb-lib.txt:2	FROMLIB: .BYTE  7
+asmb-main.asm:5	        .WORD   FROMLIB
+asmb-main.asm:6	__TRANSFER =    FIRST ; END: the transfer address
+asmb-main.asm:6	        .EXPORT __TRANSFER

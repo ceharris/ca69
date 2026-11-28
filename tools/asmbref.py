@@ -19,6 +19,11 @@ disk. flexemu's terminal mode needs a terminal, which `script` gives it.
 FILE CONTROL BLOCK SPECIFIED".) The binary is kept as ASMB wrote it, with
 the zeros that fill its last sector.
 
+A source's lines "* -D NAME=TEXT", for NAME A, B or C, give ASMB's
+command-line parameters &A, &B and &C (tr69's -D NAME=TEXT), with no blank
+or comma in TEXT. The files NAME.txt beside the sources (FLEX's default
+extension for LIB) are copied onto the disk with each source, for LIB.
+
 A source ASMB reports errors in fails; what ASMB prints (its error lines,
 warnings and counts) is shown with --verbose. "list" prints ASMB's whole
 listing of a source, with its symbol table, and writes nothing.
@@ -40,6 +45,7 @@ import tempfile
 from typing import List, Optional, Tuple
 
 ERRORS = re.compile(r"(\d+) ERROR\(S\) DETECTED")
+DEFINE = re.compile(r"^\* -D ([ABC])=([^\s,]*)\s*$")
 FLEX_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,7}$")
 TIMEOUT = 120  # seconds for one assembly
 
@@ -53,6 +59,20 @@ def collect_sources(paths: List[str]) -> List[str]:
         else:
             sources.append(path)
     return sources
+
+
+def parameters(source: str) -> str:
+    """ASMB's command-line parameters from the "* -D NAME=TEXT" lines: "+A,B,C", or ""."""
+    values = {}
+    with open(source, encoding="latin-1") as f:
+        for line in f:
+            m = DEFINE.match(line.rstrip("\r\n"))
+            if m:
+                values[m.group(1)] = m.group(2)
+    if not values:
+        return ""
+    last = max("ABC".index(name) for name in values)
+    return ",+" + ",".join(values.get(name, "") for name in "ABC"[:last + 1])
 
 
 def default_data(flexemu: Optional[str]) -> Optional[str]:
@@ -92,13 +112,19 @@ def assemble(tools: dict, source: str, workdir: str,
         else:
             os.remove(path)
     shutil.copy(source, os.path.join(workdir, name.lower() + ".txt"))
+    texts = [name.lower() + ".txt"]
+    srcdir = os.path.dirname(source)
+    for entry in sorted(os.listdir(srcdir)):
+        if entry.endswith(".txt") and FLEX_NAME.match(entry[:-4]) and entry.lower() not in texts:
+            shutil.copy(os.path.join(srcdir, entry), os.path.join(workdir, entry.lower()))
+            texts.append(entry.lower())
     disk = os.path.join(workdir, "work.dsk")
     for args in ([tools["dsktool"], "-f", disk, "-S", "80dsdd", "-y"],
-                 [tools["dsktool"], "-i", disk, "-t", "-y", name.lower() + ".txt"]):
+                 [tools["dsktool"], "-i", disk, "-t", "-y"] + texts):
         proc = run(args, workdir)
         if proc.returncode != 0:
             return None, "", f"{' '.join(args[:2])} failed\n{proc.stdout}{proc.stderr}"
-    command = f"ASEMB 1.{name},1.{name}.CMD,+{options}:EXIT"
+    command = f"ASEMB 1.{name},1.{name}.CMD,+{options}{parameters(source)}:EXIT"
     flexemu = [tools["flexemu"], "-t", "-T", "scroll", "-F", "0.0", "-f", "neumon54.hex",
                "-p", tools["data"], "-0", "system.dsk", "-1", disk, "-C", command]
     log = os.path.join(workdir, "console.log")

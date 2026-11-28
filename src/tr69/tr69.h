@@ -24,10 +24,11 @@
 /* The legacy assemblers whose sources can be translated. */
 typedef enum Tr69Dialect {
     TR69_DIALECT_AS9, /* the Motorola freeware 6809 assembler */
-    TR69_DIALECT_A09  /* a09, L. C. Benschop's and Hermann Seib's assembler */
+    TR69_DIALECT_A09, /* a09, L. C. Benschop's and Hermann Seib's assembler */
+    TR69_DIALECT_ASMB /* ASMB, TSC's 6809 assembler under FLEX */
 } Tr69Dialect;
 
-/* The dialect called `name` ("as9", "a09"), or false if there is none. */
+/* The dialect called `name` ("as9", "a09", "asmb"), or false if there is none. */
 bool tr69_find_dialect(const char *name, Tr69Dialect *dialect);
 
 /* The dialect's name. */
@@ -36,16 +37,20 @@ const char *tr69_dialect_name(Tr69Dialect dialect);
 /* What features the dialect has, for messages: "it has parentheses". */
 const char *tr69_features_note(Tr69Dialect dialect);
 
-/* A symbol defined before the first line (a09's -D). */
+/*
+ * A value given before the first line: a symbol (a09's -D), or the text
+ * of a command-line parameter, &A, &B or &C (asmb's).
+ */
 typedef struct Tr69Define {
     const char *name;
-    int32_t value;
+    int32_t value;    /* a09's */
+    const char *text; /* asmb's; NULL is "" */
 } Tr69Define;
 
 typedef struct Tr69Options {
     Tr69Dialect dialect;
     bool parentheses; /* the parentheses feature: '(' and ')' group terms */
-    const Tr69Define *defines; /* a09's: -D NAME=VALUE */
+    const Tr69Define *defines; /* a09's: -D NAME=VALUE; asmb's: -D A=TEXT */
     size_t ndefines;
 } Tr69Options;
 

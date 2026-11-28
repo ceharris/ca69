@@ -1,7 +1,8 @@
 * Expressions: ASMB's precedence (unary + -; << >>; * /; binary + -;
 * relations; !; & and |), 16-bit unsigned arithmetic, relations true as
-* $FFFF, numbers and characters, * in a list, and names, of which only
-* the first 6 characters count and whose case does.
+* $FFFF, numbers and characters, * in a list, and names, whose case
+* counts, which may start with _, and of which only the first 6
+* characters count.
         ORG     $1000
         FDB     2+3<<1
         FDB     2*3<<1
@@ -30,4 +31,6 @@ ABC     FCB     3
         FDB     abc,ABC
 X_1     FCB     4
         FDB     X_1
+_X      FCB     5
+        FDB     _X
         END

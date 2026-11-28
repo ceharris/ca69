@@ -2,6 +2,7 @@
 add_library(tr69lib STATIC
     a09.c
     as9.c
+    asmb.c
     tr69.c)
 target_link_libraries(tr69lib PUBLIC ca69common PRIVATE ca69_warnings)
 
