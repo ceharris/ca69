@@ -4562,7 +4562,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-27 (milestone 11, task 2 merged in #78; milestone 12 planned in #80). Update this section whenever a PR merges.*
+*Updated 2026-11-28 (milestone 12, task 1 merged in #81). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -4900,14 +4900,14 @@ which keep their spelling.
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | in review (#81) |
+| 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | merged (#81) |
 | 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, conditionals, `&A`–`&C`, `END`'s transfer address. | |
 | 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics, `RPT`. | |
 | 4 | Macros, expanded by tr69. | |
 | 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
 
-**Next:** milestone 12, task 1 is in review; then task 2 (the
-dialect's text), on a branch such as `m12-text`. Milestone 11's tasks
+**Next:** milestone 12, task 2 (the dialect's text), on a branch
+such as `m12-text`. Milestone 11's tasks
 3 and 4 (`tools/cocorom_check.py`, and getting started on the CoCo)
 wait, as does the fix under "Fixes to make", until the user picks
 them.
