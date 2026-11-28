@@ -901,8 +901,10 @@ static bool parse_file(Parser *p)
                 format = CFG_FORMAT_SREC;
             else if (tok_is(&p->tok, "ihex"))
                 format = CFG_FORMAT_IHEX;
+            else if (tok_is(&p->tok, "flex"))
+                format = CFG_FORMAT_FLEX;
             else
-                return expected(p, "bin, srec or ihex");
+                return expected(p, "bin, srec, ihex or flex");
             next(p);
             CfgFileFormat *e = &cfg->files[index];
             if (e->has_format) {

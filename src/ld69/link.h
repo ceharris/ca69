@@ -36,14 +36,16 @@
  * Each memory area is then written to its file, in the file's format
  * (FILES). As a raw binary image (bin), it starts at the area's start
  * address and ends at its last initialized byte (or at its end, with
- * `fill = yes`). As S-records (srec) or Intel HEX (ihex), only its
- * initialized bytes are written, at their addresses: not the gaps
- * between segments, uninitialized bytes or `fill = yes` padding. Records
- * hold at most 16 bytes, and a new one starts where initialized bytes
- * resume after a gap; lines end with CR LF on every platform. Each file
- * ends with its end record, an S9 or the Intel HEX type 01 record. The
- * entry point (-e), if one is given, is the S9 record's address (else
- * 0), and is written in a type 05 record before the Intel HEX end
+ * `fill = yes`). As S-records (srec), Intel HEX (ihex) or a FLEX binary
+ * (flex), only its initialized bytes are written, at their addresses:
+ * not the gaps between segments, uninitialized bytes or `fill = yes`
+ * padding. Records hold at most 16 bytes (255 in a FLEX binary), and a
+ * new one starts where initialized bytes resume after a gap; lines end
+ * with CR LF on every platform. Each hex file ends with its end record,
+ * an S9 or the Intel HEX type 01 record. The entry point (-e), if one is
+ * given, is a FLEX binary's transfer address (its last record, $16, which
+ * is left out without one), the S9 record's address (else 0), and is
+ * written in a type 05 record before the Intel HEX end
  * record (else there is none); every such file has it.
  *
  * Symbols: those defined with -D and SYMBOLS's exports; for each memory

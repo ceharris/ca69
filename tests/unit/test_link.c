@@ -1264,6 +1264,65 @@ static void test_entry(void)
     remove("test_link_out.tmp");
 }
 
+/*
+ * A FLEX binary: a record ($02, address, count, bytes) for each run of
+ * initialized bytes, of up to 255 bytes; nothing for gaps, uninitialized
+ * bytes or fill = yes padding; and the transfer address ($16, address)
+ * last, with an entry point only.
+ */
+static void test_flex(void)
+{
+    static const char config[] =
+        "MEMORY { RAM: start = $0100, size = $200, file = %O, fill = yes;\n"
+        "         ROM: start = $8000, size = $100, file = %O; }\n"
+        "FILES { %O: format = flex; }\n"
+        "SEGMENTS { DATA: load = RAM; BSS: load = RAM, type = bss; CODE: load = ROM; }";
+    uint8_t big[300];
+    for (size_t i = 0; i < sizeof big; i++)
+        big[i] = (uint8_t)i;
+    setup(config);
+    ObjFile *p = object();
+    obj_add_segment(p, "DATA", OBJ_ADDR_ABSOLUTE, 1, big, sizeof big);
+    reserved(p, "BSS", 4, 0, "");
+    reserved(p, "CODE", 5, 3, "1234");
+    link_init(&lk, &cfg);
+    link_set_entry_address(&lk, 0x8003);
+    link_add_object(&lk, p, "p.o");
+    diag_set_sink(capture_sink, NULL);
+    bool ok = link_run(&lk);
+    diag_set_sink(NULL, NULL);
+    CHECK(ok);
+    CHECK(link_write(&lk, "test_link_out.tmp"));
+    StrBuf want = STRBUF_INIT;
+    sb_append(&want, "020100ff");
+    for (size_t i = 0; i < 255; i++)
+        sb_printf(&want, "%02x", (unsigned)big[i]);
+    sb_append(&want, "0201ff2d");
+    for (size_t i = 255; i < sizeof big; i++)
+        sb_printf(&want, "%02x", (unsigned)big[i]);
+    sb_append(&want, "0280030212341680" "03");
+    CHECK_STR_EQ(file_hex("test_link_out.tmp"), sb_cstr(&want));
+    teardown();
+
+    /* Without an entry point, no transfer address. */
+    setup("MEMORY { ROM: start = $8000, size = $100, file = %O; }\n"
+          "FILES { %O: format = flex; }\n"
+          "SEGMENTS { CODE: load = ROM; }");
+    p = object();
+    segment(p, "CODE", 1, "aabb");
+    link_init(&lk, &cfg);
+    link_add_object(&lk, p, "p.o");
+    diag_set_sink(capture_sink, NULL);
+    ok = link_run(&lk);
+    diag_set_sink(NULL, NULL);
+    CHECK(ok);
+    CHECK(link_write(&lk, "test_link_out.tmp"));
+    CHECK_STR_EQ(file_hex("test_link_out.tmp"), "02800002aabb");
+    teardown();
+    sb_free(&want);
+    remove("test_link_out.tmp");
+}
+
 /* An entry point that nothing defines, or that isn't an address. */
 static void test_entry_errors(void)
 {
@@ -1318,6 +1377,7 @@ int main(void)
     RUN_TEST(test_load_and_run_errors);
     RUN_TEST(test_entry);
     RUN_TEST(test_entry_errors);
+    RUN_TEST(test_flex);
     sb_free(&messages);
     sb_free(&image_text);
     return test_finish();

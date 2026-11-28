@@ -20,6 +20,7 @@ option(CA69_LWASM_CHECK "Add golden-check/golden-update targets (requires lwasm 
 option(CA69_CA65_CHECK "Add ca65ref-check/ca65ref-update targets (requires cc65 and Python 3)" OFF)
 option(CA69_AS9_CHECK "Add as9ref-check/as9ref-update targets (requires as9 and Python 3)" OFF)
 option(CA69_A09_CHECK "Add a09ref-check/a09ref-update targets (requires a09 and Python 3)" OFF)
+option(CA69_ASMB_CHECK "Add asmbref-check/asmbref-update targets (requires flexemu and Python 3)" OFF)
 option(CA69_MANUAL "Add the manual target: the user's manual as HTML and a PDF (requires mdBook, Python 3 and Chrome or Chromium)" OFF)
 
 # Warning flags, applied to our own targets only.
@@ -130,6 +131,21 @@ if(CA69_A09_CHECK)
     add_custom_target(a09ref-update
         COMMAND ${_a09ref_cmd} update --a09 ${A09_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/a09
         COMMENT "Updating the tests compared with a09 from a09"
+        USES_TERMINAL)
+endif()
+
+if(CA69_ASMB_CHECK)
+    find_program(FLEXEMU_EXECUTABLE flexemu REQUIRED)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(_asmbref_cmd ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/asmbref.py)
+    set(_asmbref_sources ${PROJECT_SOURCE_DIR}/tests/asmb ${PROJECT_SOURCE_DIR}/tests/link/flex.asm)
+    add_custom_target(asmbref-check
+        COMMAND ${_asmbref_cmd} check --flexemu ${FLEXEMU_EXECUTABLE} ${_asmbref_sources}
+        COMMENT "Checking the tests compared with ASMB against ASMB"
+        USES_TERMINAL)
+    add_custom_target(asmbref-update
+        COMMAND ${_asmbref_cmd} update --flexemu ${FLEXEMU_EXECUTABLE} ${_asmbref_sources}
+        COMMENT "Updating the tests compared with ASMB from ASMB"
         USES_TERMINAL)
 endif()
 

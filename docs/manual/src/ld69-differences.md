@@ -9,11 +9,11 @@ ld65's behavior was judged a trap.
 
 - Object files and libraries are ca69's own: ld69 can't read ld65's,
   nor ld65 ld69's.
-- The output formats are `bin`, `srec` (S-records) and `ihex` (Intel
-  HEX). ld65 has `bin`, `o65` and `atari`, and no hex formats. There
-  is no `FORMATS` section.
-- `-e` (`--entry`) gives an entry point for S-records and Intel HEX;
-  ld65 has none.
+- The output formats are `bin`, `srec` (S-records), `ihex` (Intel
+  HEX) and `flex` (FLEX binaries). ld65 has `bin`, `o65` and `atari`,
+  and none of the others. There is no `FORMATS` section.
+- `-e` (`--entry`) gives an entry point for S-records, Intel HEX and
+  FLEX binaries; ld65 has none.
 - `-Ln` writes ld69's generic label file (`NAME=0xVALUE`), with
   scoped labels by their full names; `--label-format vice` gives
   ld65's format, VICE's. ld69's file lists an exported label once,

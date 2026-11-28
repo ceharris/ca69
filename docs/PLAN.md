@@ -4156,8 +4156,9 @@ assemble. In `cputest.txt`, `LDD EXTREG-$8000,X` (an offset of 0) is
 [EXTREG-$8000,X]` is `31 94` against a09's `31 98 00`, the byte by
 which a09's image is longer.
 
-**What ASMB does** (from the manual; each point to be checked with ASMB
-itself as task 1's tests are written):
+**What ASMB does** (from the manual; each point checked with ASMB
+itself in task 1, whose findings, under "ld69's FLEX binaries and ASMB
+checked (milestone 12, task 1)", correct and add to these):
 
 - Lines: a label in column 1 (else a blank there), no colon; a line
   starting with `*`, or empty, is a comment. Fields are separated by
@@ -4312,6 +4313,95 @@ chose the alternative):
    as `as9` and `a09` are named; `relasmb` would be the relocating
    one, if it ever comes. The alternative is `tsc` (a09's name for
    the mode) or `flex`.
+
+### ld69's FLEX binaries and ASMB checked (milestone 12, task 1)
+
+- **`format = flex`** in ld69's `FILES`: for each run of initialized
+  bytes, records of `$02`, the address, a count and up to 255 bytes
+  (flexemu's own writer's length; ASMB writes 196), nothing for gaps,
+  uninitialized bytes or `fill = yes` padding, and with `-e` the
+  transfer address, `$16` and the address, last. No padding to a
+  sector. `--help`, the man page and the manual's chapters on outputs,
+  the configuration, options and the differences from ld65 say so.
+- **`image_compare`** (`tests/support/`) is `srec_compare` renamed
+  and taught FLEX binaries: either file may be S-records or a FLEX
+  binary (by its first byte), compared as memory, and when both are
+  FLEX binaries, their transfer addresses too. A FLEX binary's zeros
+  (the end of its last sector) are skipped, as FLEX's loader does.
+- **Tests**: `test_link` (records split at 255, gaps, the transfer
+  address and none), `test_config`; `ld69_link_flex` and
+  `ld69_link_entry_flex` (`hex.s` as `hex.cmd`, checked by hand and
+  with flexemu's `flex2hex` against `hex.srec`), and
+  `ld69_link_flex_asmb`: `tests/link/flex.s` is `flex.asm` in ca69's
+  syntax, and its binary must hold the memory and transfer address of
+  `flex.cmd`, which ASMB made from `flex.asm`.
+- **`tools/asmbref.py`** runs ASMB in flexemu (`CLAUDE.md` has the
+  commands it uses): `update` and `check` for `NAME.asm` and
+  `NAME.cmd`, as `a09ref.py`, and `list`, which prints ASMB's listing
+  of a source; `-DCA69_ASMB_CHECK=ON` gives `asmbref-check` and
+  `asmbref-update` targets. A run takes about a second. It makes
+  flexemu's shipped `CPUTEST.CMD` from `cputest.txt` byte for byte.
+- **`tests/asmb/`**: the first four sources and their binaries
+  (`expr`, `insn`, `m6800`, `data`), written from the probes below;
+  ctest runs them once the dialect exists (task 2).
+
+**ASMB, as checked** (with `asmbref.py list`; these settle the points
+above marked as the manual's):
+
+- **Precedence** is the manual's: `2+3<<1` is 8, `2*3<<1` and `1<<2*3`
+  are 12, `10>5+6` is 0; `&` and `|` are one level, left to right
+  (`1|2&4` is 0). `!` is below the relations and the arithmetic:
+  `!1+1` is `!(2)`, `!1=1` is `!(1=1)`.
+- **16 bits, unsigned**: `/` and `>>` are unsigned (`-7/2` is $7FFC,
+  `-1>>1` $7FFF), and so are the relations (`-1<1` is false, `1<-1`
+  true); results wrap (`$FFFF+2` is 1, `300*300` $5F90); `x/0` is
+  $FFFF. A relation is $FFFF or 0; `!` complements all 16 bits (`!5`
+  is $FFFA).
+- **Unary operators**: one `+` or `-` before a term, and `!` before
+  one of them; `--1` and `-!0` are errors, `!-1` is 0.
+- **Terms**: `'c` is the character, `''` is `'`, a `'` that ends the
+  operand is $0D (the end of the line), and `'AB` an error; `%`
+  alone is 0; hex digits in either case.
+- **`*` in a data list** is the statement's address for every value
+  (`FDB *,*` at $200A is `200A 200A`), where ca69's is each value's
+  own: the translation names the statement's address instead. In an
+  `RPT` each repetition is a statement of its own.
+- **Names**: only the first 6 characters count (`LONGLA` is
+  `LONGLABEL`), and case does (`abc` and `ABC`), as the manual says.
+- **Values cut down**: `FCB` and `FDB` keep the low 8 or 16 bits
+  without a word; an immediate operand cut down, and `<` before an
+  address outside the page (keeping its low byte), give warnings.
+- **Sizes**: a name defined later makes an address extended, an offset
+  16 bits and a `,PCR` 16 bits, even when its value is 0
+  (`ZERO,X` is `89 0000`); a known offset is none for 0 (`0,X` and
+  `[0,X]` are `,X` and `[,X]`, as `CPUTEST.CMD` showed), else 5, 8 or
+  16 bits; a known `,PCR` that fits is 8 bits; `<` and `>` force 8 or
+  16 bits (`<0,X` is `88 00`); `0,X+`, `0,X++` and `0,-X` are `,X+`,
+  `,X++` and `,-X`; `5,PC` is an 8-bit offset. `SETDP $30` makes
+  $30xx direct; `SETDP` without a page makes every address extended,
+  `<` included (no warning).
+- **The simulated instructions**: `ABA`, `CBA`, `SBA` are `PSHS B`
+  then `ADDA`, `CMPA` or `SUBA ,S+`; `CLC`, `CLI`, `CLV`, `CLF`, `CLZ`
+  `ANDCC #$FE`, `#$EF`, `#$FD`, `#$BF`, `#$FB`; `SEC`, `SEI`, `SEV`,
+  `SEF`, `SEZ` `ORCC #$01`, `#$10`, `#$02`, `#$40`, `#$04`; `DES`,
+  `INS`, `DEX`, `INX` `LEAS -1,S`, `LEAS 1,S`, `LEAX -1,X`, `LEAX
+  1,X`; `TAB` and `TBA` `TFR A,B` or `TFR B,A` then `TSTA`; `TAP`,
+  `TPA`, `TSX`, `TXS` `TFR A,CC`, `CC,A`, `S,X`, `X,S`; `WAI` `CWAI
+  #$FF`; `ASLD` `ASLB` then `ROLA`; `LSRD` `LSRA` then `RORB`; `PSHX`
+  and `PULX` `PSHS X` and `PULS X`; `LDAD` and `STAD` `LDD` and `STD`;
+  `BEC`, `BES` (and long) `BCC`, `BCS`; `PSHA` and the like, `PSH A`,
+  `LDAA`, `LDA A`, `ORAB`, `CPX` and the like, the 6809's own.
+- **`REG`** gives $DD in the high byte and the postbyte in the low
+  (`A,B,Y,U,DP` is $DD6E), so the translation equates that value.
+- **Data and conditionals**: `FCC`'s strings and values mix as the
+  manual says (a value may name a later symbol); a doubled delimiter
+  doesn't stand for itself (`'it''s'` is an error); `IFC` compares
+  strings, delimited or not, and two empty ones are equal; lines after
+  `END` aren't read.
+- Size: about 35 lines of non-test source in ld69, `image_compare`
+  234 lines to `srec_compare`'s 149, 190 of Python, and 25 of Markdown
+  in the manual (estimate 300, and 200 of Python): smaller than
+  planned, since ld69's record writer already had the shape.
 
 ## Architecture
 
@@ -4802,16 +4892,25 @@ were settled by the user, as proposed, after #76 merged.
 | 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | |
 | 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | |
 
-**Milestone 12 — planned.** The `asmb` dialect, for TSC's FLEX
-assembler, and FLEX binaries from `ld69`: five tasks, under "The asmb
-dialect (milestone 12)"; its five questions were settled by the
-user, all as proposed but long names, which keep their spelling.
-Not started.
+**Milestone 12 — in progress.** The `asmb` dialect, for TSC's FLEX
+assembler, and FLEX binaries from `ld69`. Planned in #80 as these
+tasks (decisions under "The asmb dialect (milestone 12)"); its five
+questions were settled by the user, all as proposed but long names,
+which keep their spelling.
 
-**Next:** milestone 11, task 3 (`tools/cocorom_check.py`, the
-acceptance), on a branch such as `m11-acceptance`; or milestone 12,
-task 1, if the user prefers it first;
-or the fix under "Fixes to make".
+| Task | Work | Status |
+|---|---|---|
+| 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | in review (#81) |
+| 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, conditionals, `&A`–`&C`, `END`'s transfer address. | |
+| 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics, `RPT`. | |
+| 4 | Macros, expanded by tr69. | |
+| 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
+
+**Next:** milestone 12, task 1 is in review; then task 2 (the
+dialect's text), on a branch such as `m12-text`. Milestone 11's tasks
+3 and 4 (`tools/cocorom_check.py`, and getting started on the CoCo)
+wait, as does the fix under "Fixes to make", until the user picks
+them.
 
 **CI until 2026-12-01.** The month's GitHub Actions budget is spent
 (since milestone 10, task 1, #68) and resets on 2026-12-01, so until

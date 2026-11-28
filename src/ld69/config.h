@@ -26,7 +26,7 @@
  * load area's.
  *
  * FILES gives the format of a file that MEMORY writes: bin (or binary,
- * the default), srec or ihex. Each file's format may be given once.
+ * the default), srec, ihex or flex. Each file's format may be given once.
  * Section, attribute and keyword names (yes, ro, ...) are matched
  * ignoring case; memory area and segment names are not. Commas between
  * attributes are optional, and `#` starts a comment. A section may appear
@@ -74,7 +74,8 @@ typedef enum CfgFile {
 typedef enum CfgFormat {
     CFG_FORMAT_BIN,  /* a raw binary image */
     CFG_FORMAT_SREC, /* Motorola S-records (S1, S9) */
-    CFG_FORMAT_IHEX  /* Intel HEX (types 00 and 01) */
+    CFG_FORMAT_IHEX, /* Intel HEX (types 00 and 01) */
+    CFG_FORMAT_FLEX  /* a FLEX binary (records $02 and $16) */
 } CfgFormat;
 
 /* A file's entry in FILES. */

@@ -6,7 +6,7 @@ from it. ctest's `a09_NAME` (`tests/CMakeLists.txt`) translates the
 source with `tr69 --dialect a09`, which writes the linker configuration
 too, assembles the translation with ca69, links it with ld69 to
 S-records, and compares the two S-record files as memory with
-`srec_compare` (`tests/support/`), as the tests compared with as9 do.
+`image_compare` (`tests/support/`), as the tests compared with as9 do.
 `a09_dialect_NAME` does the same with the translation made as ca69 reads
 the source (`ca69 --dialect a09 -D ... --ld-config ...`), run directly
 by `a09_dialect_NAME_assemble`, since cmake would take `-D` as its own

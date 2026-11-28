@@ -172,6 +172,7 @@ FILES {
 }
 ```
 
-The formats are `bin` (or `binary`, the default), `srec` and `ihex`.
+The formats are `bin` (or `binary`, the default), `srec`, `ihex` and
+`flex`.
 Each file named must be one that a memory area writes to.
 [Output formats](ld69-outputs.md) describes them.

@@ -153,6 +153,15 @@ tools/a09ref.py update tests/a09         # write NAME.s19 for each NAME.asm
 tools/a09ref.py check tests/a09          # compare every NAME.s19 with a09
 ```
 
+FLEX binaries for the tests compared with ASMB, TSC's FLEX assembler
+(needs flexemu installed and Python 3; never needed by the build):
+
+```
+tools/asmbref.py update tests/asmb tests/link/flex.asm   # write NAME.cmd for each NAME.asm
+tools/asmbref.py check tests/asmb tests/link/flex.asm    # compare every NAME.cmd with ASMB
+tools/asmbref.py list FILE.asm                           # print ASMB's listing of a source
+```
+
 Milestone 7's acceptance checks on the two BASIC sources (needs as9,
 `reference/ExBasROM.asm`, `../mk2/rom/msbasic.s` with its
 `msbasic.bin`, mk2emu and Python 3; never needed by the build):
@@ -229,7 +238,8 @@ cmake --build build-manual --target manual
   from. Its user's guide is the manual's chapter on it
   (`docs/manual/src/tr69.md`).
 - `tests/support/` — unit-test macros (`test.h`), the golden-file reader,
-  `srec_compare` (compares two S-record files as memory) and
+  `image_compare` (compares two S-record files or FLEX binaries as
+  memory, and FLEX binaries' transfer addresses) and
   `dbgfile_check` (checks a debug file's lines against a map).
 - `tests/unit/` — one executable per `test_*.c`, registered in
   `tests/CMakeLists.txt` with `ca69_unit_test(name [LIBS ...] [ARGS ...])`.
@@ -284,6 +294,12 @@ cmake --build build-manual --target manual
   `tests/a09/` with a09 1.68 (`a09-1_68`).
 - `tools/as9ref.py` — developer tool that writes/checks the S-records in
   `tests/as9/` with as9.
+- `tests/asmb/` — tests compared with ASMB, TSC's FLEX assembler: its
+  sources and the FLEX binaries ASMB makes from them (its README),
+  for the `asmb` dialect (milestone 12; ctest runs them from task 2).
+- `tools/asmbref.py` — developer tool that writes/checks the FLEX
+  binaries in `tests/asmb/` (and `tests/link/flex.cmd`) with ASMB,
+  run in flexemu; `list` prints ASMB's listing of a source.
 - `tools/mk2emu/` — developer tool: the SB 6809 Mk2 in usim, and
   `check.py`, which runs `ld69`'s Mk2 ROM and a program on it (its
   README says how to build it).
@@ -412,7 +428,8 @@ cmake --build build-manual --target manual
   -DFLEXEMU_QT_MAJOR_VERSION=6 -DCMAKE_INSTALL_RPATH=/usr/local/lib
   -DCMAKE_INSTALL_PREFIX=/usr/local
   -DCMAKE_INSTALL_SYSCONFDIR=/usr/local/etc`, then `cmake --build bld
-  -j16` and `cmake --install bld`. To run ASMB headless: put the
+  -j16` and `cmake --install bld`. To run ASMB headless (as
+  `tools/asmbref.py` does): put the
   source on a disk image (`dsktool -f work.dsk -S 80dsdd -y`,
   `dsktool -i work.dsk -t -y x.txt`), run `script -q log.txt flexemu
   -t -T scroll -F 0.0 -f neumon54.hex -p /usr/local/share/flexemu -0
