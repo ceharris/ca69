@@ -298,6 +298,8 @@ void tr_org(Tr *t, uint32_t addr)
     TrBlock *b = &t->blocks[t->nblocks++];
     b->addr = addr;
     b->bytes = false;
+    b->space = false;
+    b->optional = false;
     if (n == 1)
         snprintf(b->name, sizeof b->name, "ORG_%04X", (unsigned)addr);
     else
@@ -353,8 +355,8 @@ static void write_config(Tr *t, const Tr69Source *srcs, size_t nsrcs, StrBuf *ou
         const TrBlock *b = &t->blocks[i];
         sb_clear(&name);
         sb_printf(&name, "%s:", b->name);
-        sb_printf(out, "    %-*s load = %s, type = %s;\n", width, sb_cstr(&name), b->name,
-                  b->bytes ? "rw" : "bss");
+        sb_printf(out, "    %-*s load = %s, type = %s%s;\n", width, sb_cstr(&name), b->name,
+                  b->bytes ? "rw" : "bss", b->optional ? ", optional = yes" : "");
     }
     sb_printf(out, "}\nFILES {\n    %%O: format = %s;\n}\n", t->flex ? "flex" : "srec");
     sb_free(&name);

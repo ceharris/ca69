@@ -164,6 +164,7 @@ typedef struct Asmb {
     size_t lib_end;
     bool transfer;    /* END has given the transfer address */
     unsigned depth;   /* how deep in LIB's files the line is (0: a file on the command line) */
+    int dp;           /* the page SETDP gave (0 to start), or -1 for none */
     const char *params[3]; /* &A, &B and &C, from -D; NULL if not given */
 } Asmb;
 
@@ -1097,6 +1098,7 @@ static void rmb(Ctx *c)
     if (known_value(c, &n, "RMB")) {
         fit16(c->t, &n);
         i = check_end(c, i);
+        tr_block(c->t)->space = true;
         statement(c, tr_directive(c->t, ".res"), sb_cstr(&n.text), i);
     }
     sb_free(&n.text);
@@ -1141,6 +1143,46 @@ static void end(Ctx *c)
         tr_field(t, t->indent, sb_cstr(&sb));
         tr_end_line(t);
         sb_free(&sb);
+    }
+    sb_free(&e.text);
+}
+
+/*
+ * SETDP [page]: ASMB's direct page, ca69's .setdp, under which ca69
+ * chooses direct addressing as ASMB does. Without a page, ASMB has no
+ * direct addressing: a comment, and tr69 forces extended addressing
+ * (memory_prefix).
+ */
+static void setdp(Ctx *c)
+{
+    Tr *t = c->t;
+    size_t i = c->f->operand;
+    if (i >= c->l->n) {
+        state(t)->dp = -1;
+        as_comment(c);
+        return;
+    }
+    Ex e;
+    i = expr(c, i, &e, 0);
+    check_end(c, i);
+    if (known_value(c, &e, "SETDP")) {
+        /* ASMB takes the page's low byte. */
+        int dp = (int)(e.value & 0xFF);
+        state(t)->dp = dp;
+        if (c->f->label_end && !define(c, false)) {
+            sb_free(&e.text);
+            return;
+        }
+        put_label(c);
+        char page[16];
+        snprintf(page, sizeof page, "$%02X", (unsigned)dp);
+        StrBuf text = STRBUF_INIT;
+        sb_printf(&text, "%s %s", tr_directive(t, ".setdp"),
+                  e.value == dp ? sb_cstr(&e.text) : page);
+        tr_field(t, col(c, c->f->op), sb_cstr(&text));
+        put_comment(c, i);
+        tr_end_line(t);
+        sb_free(&text);
     }
     sb_free(&e.text);
 }
@@ -1208,6 +1250,48 @@ static bool index_reg(int r)
 }
 
 /*
+ * The prefix for a direct or extended address that makes ca69 choose
+ * what ASMB does, where ca69's page is ASMB's (SETDP's .setdp): '>' for
+ * a name defined later (extended, as ASMB's first pass sizes it), and
+ * wherever SETDP has turned direct addressing off, '<' included.
+ * Otherwise ca69 chooses as ASMB does. `prefix` is the source's, '<',
+ * '>' or 0.
+ */
+static char memory_prefix(int dp, char prefix, const Ex *e, const Opcode *op)
+{
+    if (prefix == '>' || (prefix == '<' && dp >= 0) || op->mem[MEM_EXT] == OPCODE_NONE)
+        return prefix;
+    return dp < 0 || e->forward ? '>' : 0;
+}
+
+/*
+ * An indexed offset, which ASMB takes as 16 bits, signed: $FFFF,X is
+ * -1,X (5 bits). ca69's value is made the same.
+ */
+static void put_offset(Ctx *c, StrBuf *out, Ex *e)
+{
+    if (e->known) {
+        int32_t v = e->value & 0xFFFF;
+        int32_t sv = v >= 0x8000 ? v - 0x10000 : v;
+        if (sv != e->value) {
+            if (e->value != v)
+                wrap_in(c->t, e, ".loword");
+            if (sv < 0) {
+                StrBuf text = STRBUF_INIT;
+                paren(&text, e, e->prec > 2);
+                sb_append(&text, "-$10000");
+                sb_free(&e->text);
+                e->text = text;
+                e->prec = 2;
+            }
+            e->value = sv;
+            set_range(e, sv, sv);
+        }
+    }
+    put_word(c, out, e);
+}
+
+/*
  * ",R+", ",--R" and the like, from the register at `i`; appends them to
  * `out` and returns where they end.
  */
@@ -1255,7 +1339,13 @@ static size_t memory(Ctx *c, const Opcode *op, size_t i, StrBuf *out)
     }
     size_t len;
     int r = regnum(l, i, &len);
-    if ((r == R_A || r == R_B || r == R_D) && at(l, i + len) == ',') {
+    int after = at(l, i + len);
+    if (index_reg(r) && (!after || is_blank(after) || (indirect && after == ']'))) {
+        /* An index register alone, "X", is ",X" (as in the 6800's sources). */
+        sb_appendc(out, ',');
+        sb_appendn(out, l->s + i, len);
+        i += len;
+    } else if ((r == R_A || r == R_B || r == R_D) && at(l, i + len) == ',') {
         /* An accumulator offset. */
         size_t reg = i + len + 1;
         size_t rlen;
@@ -1297,12 +1387,15 @@ static size_t memory(Ctx *c, const Opcode *op, size_t i, StrBuf *out)
                 /* "0,X+" and the like are ",X+". */
                 i = auto_step(c, reg, indirect, out);
             } else if (index_reg(base) || base == R_PC || base == R_PCR) {
+                /* A name defined later makes a 16-bit offset, as in ASMB's first pass. */
+                if (!prefix && e.forward)
+                    prefix = '>';
                 if (prefix)
                     sb_appendc(out, prefix);
                 if (base == R_PCR)
                     put_address(c, out, &e);
                 else
-                    put_word(c, out, &e);
+                    put_offset(c, out, &e);
                 sb_appendc(out, ',');
                 sb_appendn(out, l->s + reg, len);
                 i = reg + len;
@@ -1317,8 +1410,26 @@ static size_t memory(Ctx *c, const Opcode *op, size_t i, StrBuf *out)
             tr_error(t, col(c, pre), "'%s' needs an indexed operand", op->name);
             sb_free(&e.text);
             return l->n;
+        } else if (indirect) {
+            /* Extended indirect: always 16 bits. */
+            put_address(c, out, &e);
         } else {
-            if (prefix && !indirect)
+            int dp = state(t)->dp;
+            prefix = memory_prefix(dp, prefix, &e, op);
+            if (prefix == '<' && dp > 0 && e.known && ((e.value >> 8) & 0xFF) != dp) {
+                /* ASMB keeps the low byte of an address outside its page,
+                   which ca69's .setdp rejects: the address in the page. */
+                tr_warning(t, col(c, pre), "ASMB keeps the low byte of $%04X, outside its "
+                           "direct page", (unsigned)(e.value & 0xFFFF));
+                wrap_in(t, &e, ".lobyte");
+                StrBuf text = STRBUF_INIT;
+                sb_printf(&text, "%s+$%02X00", sb_cstr(&e.text), (unsigned)dp);
+                sb_free(&e.text);
+                e.text = text;
+                e.prec = 2;
+                e.value = dp * 256 + (e.value & 0xFF);
+            }
+            if (prefix)
                 sb_appendc(out, prefix);
             put_address(c, out, &e);
         }
@@ -1364,6 +1475,15 @@ static size_t reg_list(Ctx *c, const Opcode *op, size_t i, StrBuf *out)
 {
     const Line *l = c->l;
     int own = op->name[3] == 's' ? R_S : R_U;
+    if (at(l, i) == '#') {
+        /* A postbyte: REG's value, say, of which ASMB keeps the low byte. */
+        Ex e;
+        i = expr(c, i + 1, &e, 0);
+        sb_appendc(out, '#');
+        put_byte(c, out, &e);
+        sb_free(&e.text);
+        return i;
+    }
     for (;;) {
         size_t len;
         int r = regnum(l, i, &len);
@@ -1383,17 +1503,21 @@ static size_t reg_list(Ctx *c, const Opcode *op, size_t i, StrBuf *out)
     }
 }
 
-static void instruction(Ctx *c, const Opcode *op)
+/*
+ * An instruction `op`, written `name`, whose operand starts at `i` (for
+ * an instruction without one, its comment does).
+ */
+static void instruction(Ctx *c, const Opcode *op, const char *name, size_t i)
 {
     Tr *t = c->t;
     if (c->f->label_end && !define(c, false))
         return;
-    size_t i = c->f->operand;
     StrBuf operand = STRBUF_INIT;
+    Fields f = *c->f;
+    f.operand = i;
     switch (op->kind) {
     case OPND_NONE:
         /* All after the mnemonic is comment. */
-        i = c->f->op_end;
         break;
     case OPND_REL8:
     case OPND_REL16: {
@@ -1416,17 +1540,174 @@ static void instruction(Ctx *c, const Opcode *op)
     if (op->kind != OPND_NONE)
         i = check_end(c, i);
     tr_block(t)->bytes = true;
-    StrBuf name = STRBUF_INIT;
-    sb_appendn(&name, c->l->s + c->f->op, c->f->op_end - c->f->op);
-    statement(c, sb_cstr(&name), sb_cstr(&operand), i);
+    Ctx c2 = *c;
+    c2.f = &f;
+    statement(&c2, name, sb_cstr(&operand), i);
     sb_free(&operand);
-    sb_free(&name);
+}
+
+/*
+ * The 6800's and 6801's instructions that ASMB assembles as 6809
+ * instructions (one or two), and its conveniences.
+ */
+static const struct {
+    const char *name;
+    const char *insn[2][2]; /* the mnemonic and operand of each */
+} simulated[] = {
+    { "aba", { { "pshs", "b" }, { "adda", ",s+" } } },
+    { "asld", { { "aslb", "" }, { "rola", "" } } },
+    { "cba", { { "pshs", "b" }, { "cmpa", ",s+" } } },
+    { "clc", { { "andcc", "#$FE" } } },
+    { "clf", { { "andcc", "#$BF" } } },
+    { "cli", { { "andcc", "#$EF" } } },
+    { "clv", { { "andcc", "#$FD" } } },
+    { "clz", { { "andcc", "#$FB" } } },
+    { "des", { { "leas", "-1,s" } } },
+    { "dex", { { "leax", "-1,x" } } },
+    { "ins", { { "leas", "1,s" } } },
+    { "inx", { { "leax", "1,x" } } },
+    { "lsrd", { { "lsra", "" }, { "rorb", "" } } },
+    { "psha", { { "pshs", "a" } } },
+    { "pshb", { { "pshs", "b" } } },
+    { "pshx", { { "pshs", "x" } } },
+    { "pula", { { "puls", "a" } } },
+    { "pulb", { { "puls", "b" } } },
+    { "pulx", { { "puls", "x" } } },
+    { "sba", { { "pshs", "b" }, { "suba", ",s+" } } },
+    { "sec", { { "orcc", "#$01" } } },
+    { "sef", { { "orcc", "#$40" } } },
+    { "sei", { { "orcc", "#$10" } } },
+    { "sev", { { "orcc", "#$02" } } },
+    { "sez", { { "orcc", "#$04" } } },
+    { "tab", { { "tfr", "a,b" }, { "tsta", "" } } },
+    { "tap", { { "tfr", "a,cc" } } },
+    { "tba", { { "tfr", "b,a" }, { "tsta", "" } } },
+    { "tpa", { { "tfr", "cc,a" } } },
+    { "tsx", { { "tfr", "s,x" } } },
+    { "txs", { { "tfr", "x,s" } } },
+    { "wai", { { "cwai", "#$FF" } } },
+};
+
+/* The 6800's and 6801's names for 6809 instructions, and ASMB's own. */
+static const struct {
+    const char *name;
+    const char *m6809;
+} aliases[] = {
+    { "bec", "bcc" },   { "bes", "bcs" },   { "cpx", "cmpx" },  { "lbec", "lbcc" },
+    { "lbes", "lbcs" }, { "ldaa", "lda" },  { "ldab", "ldb" },  { "ldad", "ldd" },
+    { "oraa", "ora" },  { "orab", "orb" },  { "staa", "sta" },  { "stab", "stb" },
+    { "stad", "std" },
+};
+
+/* A simulated instruction: its 6809 instructions, with the original as a comment. */
+static void simulate(Ctx *c, size_t k)
+{
+    Tr *t = c->t;
+    const Line *l = c->l;
+    if (c->f->label_end && !define(c, false))
+        return;
+    tr_block(t)->bytes = true;
+    Fields f = *c->f;
+    Ctx c2 = *c;
+    c2.f = &f;
+    size_t opcol = col(c, f.op), argcol = col(c, f.operand);
+    if (argcol <= opcol + 5)
+        argcol = opcol + 8;
+    for (int n = 0; n < 2 && simulated[k].insn[n][0]; n++) {
+        put_label(&c2);
+        tr_field(t, opcol, tr_directive(t, simulated[k].insn[n][0]));
+        if (*simulated[k].insn[n][1])
+            tr_field(t, argcol, tr_directive(t, simulated[k].insn[n][1]));
+        if (n == 0) {
+            /* The original, then its comment. */
+            StrBuf comment = STRBUF_INIT;
+            sb_append(&comment, "; ");
+            sb_appendn(&comment, l->s + f.op, f.op_end - f.op);
+            size_t r = skip_blank(l, f.op_end);
+            if (r < l->n)
+                sb_printf(&comment, " %.*s", (int)(l->n - r), l->s + r);
+            tr_comment(t, argcol + 8, sb_cstr(&comment), comment.len);
+            sb_free(&comment);
+        }
+        tr_end_line(t);
+        f.label_end = 0;
+    }
+}
+
+/*
+ * An instruction as ASMB reads it: the 6809's, a simulated one, a 6800
+ * or 6801 name, or the 6800's form with the accumulator apart ("LDA A
+ * #1", "CLR B", "PSH A").
+ */
+static void assemble_insn(Ctx *c)
+{
+    Tr *t = c->t;
+    const Line *l = c->l;
+    const Fields *f = c->f;
+    for (size_t k = 0; k < sizeof simulated / sizeof *simulated; k++) {
+        if (strcmp(f->mnemonic, simulated[k].name) == 0) {
+            simulate(c, k);
+            return;
+        }
+    }
+    char name[24];
+    snprintf(name, sizeof name, "%s", f->mnemonic);
+    for (size_t k = 0; k < sizeof aliases / sizeof *aliases; k++) {
+        if (strcmp(name, aliases[k].name) == 0)
+            snprintf(name, sizeof name, "%s", aliases[k].m6809);
+    }
+    size_t i = f->operand;
+    int acc = lower(at(l, i));
+    bool apart = (acc == 'a' || acc == 'b') && (i + 1 >= l->n || is_blank(at(l, i + 1)));
+    if (apart && (strcmp(name, "psh") == 0 || strcmp(name, "pul") == 0)) {
+        /* PSH A and PUL B: PSHS A and PULS B. */
+        if (f->label_end && !define(c, false))
+            return;
+        tr_block(t)->bytes = true;
+        char reg[2] = { (char)(t->upper ? acc - 'a' + 'A' : acc), 0 };
+        const char *op = name[1] == 's' ? "pshs" : "puls";
+        statement(c, tr_directive(t, op), reg, i + 1);
+        return;
+    }
+    const Opcode *opc = opcode_find(name);
+    if (apart && strlen(name) + 1 < sizeof name) {
+        /* LDA, STA and ORA name A already: LDA B is LDB. */
+        size_t base = strlen(name);
+        if (strcmp(name, "lda") == 0 || strcmp(name, "sta") == 0 || strcmp(name, "ora") == 0)
+            base--;
+        char joined[24];
+        snprintf(joined, sizeof joined, "%.*s%c", (int)base, name, acc);
+        const Opcode *j = opcode_find(joined);
+        if (j && j->cpu == CPU_6809) {
+            snprintf(name, sizeof name, "%s", joined);
+            opc = j;
+            i = skip_blank(l, i + 1);
+        }
+    }
+    if (!opc || opc->cpu != CPU_6809) {
+        tr_error(t, tr_column(l->s, f->op), "'%.*s' isn't a 6809 instruction, or a directive "
+                 "of ASMB's that tr69 reads", (int)(f->op_end - f->op), l->s + f->op);
+        return;
+    }
+    /* The mnemonic as written, if it is the 6809's. */
+    char written[24];
+    size_t n = f->op_end - f->op;
+    if (strcmp(name, f->mnemonic) == 0 && n < sizeof written) {
+        memcpy(written, l->s + f->op, n);
+        written[n] = '\0';
+    } else {
+        snprintf(written, sizeof written, "%s", tr_directive(t, name));
+    }
+    if (opc->kind == OPND_NONE && i == f->operand)
+        i = f->op_end;
+    instruction(c, opc, written, i);
 }
 
 /* Directives. */
 
 typedef enum Pseudo {
     PS_ORG, PS_EQU, PS_SET, PS_REG, PS_RMB, PS_FCB, PS_FDB, PS_FCC, PS_END, PS_ERR, PS_RPT,
+    PS_SETDP,
     PS_LIB, PS_IF, PS_IFN, PS_IFC, PS_IFNC, PS_ELSE, PS_ENDIF, PS_COMMENT, PS_UNSUPPORTED
 } Pseudo;
 
@@ -1441,10 +1722,11 @@ static const struct {
     { "lib", PS_LIB },       { "nam", PS_COMMENT },   { "opt", PS_COMMENT },
     { "org", PS_ORG },       { "pag", PS_COMMENT },   { "reg", PS_REG },
     { "rmb", PS_RMB },       { "rpt", PS_RPT },       { "set", PS_SET },
+    { "setdp", PS_SETDP },
     { "spc", PS_COMMENT },   { "sttl", PS_COMMENT },  { "ttl", PS_COMMENT },
     /* ASMB's, which the dialect doesn't read yet (milestone 12's later tasks). */
     { "dup", PS_UNSUPPORTED },   { "endd", PS_UNSUPPORTED }, { "endm", PS_UNSUPPORTED },
-    { "exitm", PS_UNSUPPORTED }, { "macro", PS_UNSUPPORTED }, { "setdp", PS_UNSUPPORTED },
+    { "exitm", PS_UNSUPPORTED }, { "macro", PS_UNSUPPORTED },
     /* RELASMB's, which the dialect leaves out. */
     { "base", PS_UNSUPPORTED },  { "common", PS_UNSUPPORTED }, { "define", PS_UNSUPPORTED },
     { "enddef", PS_UNSUPPORTED }, { "endcom", PS_UNSUPPORTED }, { "ext", PS_UNSUPPORTED },
@@ -1692,6 +1974,9 @@ static void pseudo(Ctx *c, Pseudo op)
     case PS_ERR:
         err(c);
         break;
+    case PS_SETDP:
+        setdp(c);
+        break;
     case PS_RPT:
     case PS_LIB:
     case PS_COMMENT:
@@ -1916,13 +2201,7 @@ static bool translate_line(Tr *t, const Line *l)
         pseudo(&c, op);
         return !(op == PS_END && !state(t)->depth);
     }
-    const Opcode *opc = opcode_find(f.mnemonic);
-    if (!opc || opc->cpu != CPU_6809) {
-        tr_error(t, tr_column(l->s, f.op), "'%.*s' isn't a 6809 instruction, or a directive "
-                 "of ASMB's that tr69 reads", (int)(f.op_end - f.op), l->s + f.op);
-        return true;
-    }
-    instruction(&c, opc);
+    assemble_insn(&c);
     return true;
 }
 
@@ -2113,6 +2392,7 @@ void asmb_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs)
         t->syms[i].variable = false;
     }
     a.second = true;
+    a.dp = 0;
     for (size_t i = 0; i < a.nconds; i++)
         free(a.conds[i].test);
     a.nconds = 0;
@@ -2131,6 +2411,10 @@ void asmb_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs)
     for (size_t i = 0; i < a.nconds; i++)
         free(a.conds[i].test);
     free(a.conds);
+    /* A block of labels alone ("PAGE" in column 1 before the first ORG,
+       say) is no segment in ca69's object. */
+    for (size_t i = 0; i < t->nblocks; i++)
+        t->blocks[i].optional = !t->blocks[i].bytes && !t->blocks[i].space;
     free(a.errs_only);
     t->dialect = NULL;
 }

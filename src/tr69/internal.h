@@ -49,6 +49,8 @@ typedef struct TrBlock {
     uint32_t addr;
     char name[24];
     bool bytes; /* holds bytes, not only reserved space */
+    bool space; /* asmb: reserves space (RMB) */
+    bool optional; /* may be empty, holding only labels: optional = yes */
 } TrBlock;
 
 typedef struct Tr {

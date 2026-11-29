@@ -1467,12 +1467,12 @@ endforeach()
 # translated by tr69 with the parameters of its "* -D NAME=TEXT" lines,
 # assembled and linked to a FLEX binary (with -e for END's transfer
 # address, if it gives one), must hold the memory and transfer address of
-# the binary ASMB made, NAME.cmd (written by tools/asmbref.py). insn and
-# m6800 wait for milestone 12, task 3 (instructions and sizes).
+# the binary ASMB made, NAME.cmd (written by tools/asmbref.py).
 set(ASMB_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/asmb)
 file(MAKE_DIRECTORY ${ASMB_TEST_DIR})
-foreach(name cond data expr lib params values)
-    set(src ${CMAKE_CURRENT_SOURCE_DIR}/asmb/${name}.asm)
+file(GLOB ASMB_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/asmb/*.asm)
+foreach(src ${ASMB_TEST_SOURCES})
+    get_filename_component(name ${src} NAME_WE)
     file(STRINGS ${src} define_lines REGEX "^\\* -D [ABC]=")
     set(defines "")
     foreach(line ${define_lines})
