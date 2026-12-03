@@ -4,7 +4,7 @@
 # -DCA69_WERROR=ON, built and tested; the developer tools' check; and
 # the VS Code extension's job (.github/workflows/vscode.yml), whose
 # packages npm fetches, so it needs the network.
-# For when GitHub's CI can't run (its budget spent, say).
+# For when GitHub's CI can't run (an outage, say).
 #
 #     tools/linux-ci/check.sh [REF]      (default: HEAD)
 #     tools/linux-ci/check.sh --release [REF]
