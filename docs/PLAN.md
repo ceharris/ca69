@@ -3889,7 +3889,15 @@ need, `FCS` included, and only lacks `-Y`):
 
 - Lines in Motorola's style: a label in column 1, no colon; `;`
   comments; `*` in column 1 for a comment line. Names may contain `.`
-  (`INT.JUMP`) and are case-insensitive: a09 upper-cases them. The sources write each name in one case; only
+  (`INT.JUMP`) and are case-insensitive: a09 upper-cases them. Only a
+  name's first 32 characters count (`parsename` keeps `maxidlen` of
+  them, `MAXIDLEN` by default, for labels, `SET`s and `-D` alike;
+  `SYMLEN` lowers it, to 6 at least, and a09 doesn't reset it between
+  its passes). The dialect does the same (issue #89): a use spelled
+  otherwise than its definition is written as the definition is, with
+  a warning, as the asmb dialect does for ASMB's 6 characters; two
+  definitions a09 takes as one name are an error, and a `SYMLEN` below
+  32 is an error too. The sources write each name in one case; only
   `if`, `else`, `endif` and `set` are in lower case.
 - Numbers `$` hex, `%` binary (16 bits), `@` octal, decimal; `'c`
   with its closing quote optional; `*`.

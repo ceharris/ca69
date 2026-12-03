@@ -1331,6 +1331,15 @@ tr69_message_test(tr69_a09_local_label
 tr69_message_test(tr69_a09_lea_not_indexed
     "a09-errors.asm:7:17: error: 'leax' needs an indexed operand"
     --dialect a09 -o none.s a09-errors.asm)
+tr69_message_test(tr69_a09_symlen
+    "a09-errors.asm:8:17: error: tr69 reads a name's first 32 characters, as a09 does by default: a lower SYMLEN isn't supported"
+    --dialect a09 -o none.s a09-errors.asm)
+tr69_message_test(tr69_a09_defined_twice_32
+    "a09-errors.asm:10:1: error: 'LONGNAMELONGNAMELONGNAMELONGNAME2' is defined twice: a09 reads only a name's first 32 characters, and takes it as 'LONGNAMELONGNAMELONGNAMELONGNAME1'"
+    --dialect a09 -o none.s a09-errors.asm)
+tr69_message_test(tr69_a09_spelling
+    "a09-errors.asm:11:17: warning: 'LONGNAMELONGNAMELONGNAMELONGNAME' is 'LONGNAMELONGNAMELONGNAMELONGNAME1' to a09, which reads only a name's first 32 characters: written as 'LONGNAMELONGNAMELONGNAMELONGNAME1'"
+    --dialect a09 -o none.s a09-errors.asm)
 tr69_message_test(tr69_define_not_a09
     "-D gives values for the a09 and asmb dialects: the as9 dialect has none"
     --dialect as9 --define X=1 sample.asm)
