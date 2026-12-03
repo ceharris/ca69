@@ -58,13 +58,12 @@ Claude's per-machine memory directory:
   project notes) and the user's manual (`docs/manual/`, except its
   examples, which ctest builds) starts no run, so such a PR has no
   checks to wait for.
-  CI minutes are budgeted:
-  macOS runners cost about 10x Linux and Windows about 1.7x, and they used
-  most of a month's budget in a few days. So macOS (Clang) and Windows
-  (MSVC) build only when the workflow is started by hand (`gh workflow run
-  CI --ref <branch>`), which the user decides; don't start it unasked.
-  macOS is covered by building locally (the main workstation is a Mac);
-  Windows users are expected to build under WSL2. Gaps in either are
+  CI minutes are budgeted, and macOS and Windows runners cost several
+  times what Linux's do. So macOS (Clang) and Windows (MSVC) build only
+  when the workflow is started by hand (`gh workflow run CI --ref
+  <branch>`), which the user decides; don't start it unasked. macOS is
+  covered by building locally; Windows users are expected to build
+  under WSL2. Gaps in either are
   accepted for now and fixed when found.
 - To wait for CI, run `gh pr checks <n> --watch` in the background, then
   `gh pr checks <n>` for the result. (Start the watch a little after
@@ -83,10 +82,9 @@ Claude's per-machine memory directory:
 - A CI job cancelled after ~15 minutes with no steps run (seen on macOS)
   means no runner picked it up, not a test failure: rerun it with
   `gh run rerun <run-id> --failed`.
-- Jobs that fail within seconds with no steps run, and `gh run view
-  <run-id>` saying "The job was not started because recent account
-  payments have failed or your spending limit needs to be increased",
-  mean the month's CI budget is spent. Then run CI's Linux jobs locally,
+- Jobs that fail within seconds with no steps run, with `gh run view
+  <run-id>` saying the job was not started because of the spending
+  limit, mean the month's CI budget is spent. Then run CI's Linux jobs locally,
   in Docker, on the PR's head commit: `tools/linux-ci/check.sh <branch>`
   (it builds the committed tree, not the working tree). Its passing
   stands in for `gh pr checks`; say so in the PR before merging it.
@@ -272,11 +270,11 @@ public:
 
    Run `tools/provenance.py` again just before switching, and
    look at anything added since then that came from somewhere else.
-2. **What becomes visible.** Every commit's author (`ceharris@vt.edu`),
-   every issue and PR with its review comments, and `CLAUDE.md` and
-   `docs/PLAN.md` (workstation details, CI-budget notes). Decide
-   whether to trim the notes first. (The repository's description was
-   fixed 2026-12-03.)
+2. **What becomes visible.** Every commit's author and email, every
+   issue and PR with its review comments, and `CLAUDE.md` and
+   `docs/PLAN.md`. The notes were trimmed 2026-12-03: workstation
+   details left out, and `PLAN.md` condensed to the decisions as built.
+   (The repository's description was fixed 2026-12-03.)
 3. **The formats freeze.** Once public, any change to the object or
    library format (`docs/OBJECT.md`, `docs/LIBRARY.md`) changes its
    version (see "Conventions"), so land planned changes first, while
@@ -590,35 +588,24 @@ Then, once it is public:
   `../coco_roms`: milestone 11's acceptance (`docs/PLAN.md`, "The a09
   dialect (milestone 11)"). It has no license, so nothing of it is
   copied into this repository. The user has allowed running its
-  `Makefile` (`make verify` builds and checks every ROM; build its
-  `a09` first with `cc -w -o a09 a09.c`, since the rule's `gcc` is
-  Homebrew's GCC 14 on the main workstation, which fails there). Its
-  `Makefile` has each ROM's SHA-1. The stock a09 (Hermann Seib's) is
-  installed on the main workstation as `a09-1_68` and `a09-1_61`,
-  with `a09` a link to 1.68; its `-D` defines nothing a source can use, so give
-  values with a file of `EQU`s read first. XRoar (`brew install
-  xroar`) runs the CoCo's ROMs. Like lwtools, these are developer tools: the build and the
+  `Makefile` (`make verify` builds and checks every ROM; if its `gcc`
+  rule fails, build its `a09` first with `cc -w -o a09 a09.c`). Its
+  `Makefile` has each ROM's SHA-1. The stock a09 (Hermann Seib's) 1.68
+  is the reference, found on `PATH` as `a09-1_68` or `a09`; its `-D`
+  defines nothing a source can use, so give values with a file of
+  `EQU`s read first. XRoar runs the CoCo's ROMs. Like lwtools, these are developer tools: the build and the
   regular tests must not depend on them.
 - flexemu (github.com/aladur/flexemu, GPL-2.0), the FLEX emulator,
   may be checked out at `../flexemu`: milestone 12's sources
   (`src/tools/cputest.txt`, and the sources and `.CMD` binaries on
   `disks/source.dsk`) and its reference assembler (TSC's ASMB, as
-  `ASEMB.CMD` on `disks/system.dsk`). On the main workstation it is
-  built from that checkout (3.33.0-alpha) and installed in
-  `/usr/local` (`flexemu`, `dsktool`; disks and monitor in
-  `/usr/local/share/flexemu`, `flexemu.conf` in `/usr/local/etc`).
-  Homebrew has no bottles for Intel macOS any more, and `qt@6` needs
-  Xcode for QtWebEngine, so it was built against `qtbase` alone, with
-  Homebrew's fmt: `cmake -S . -B bld
-  -DCMAKE_PREFIX_PATH="/usr/local/opt/ncurses;/usr/local"
-  -DFLEXEMU_QT_MAJOR_VERSION=6 -DCMAKE_INSTALL_RPATH=/usr/local/lib
-  -DCMAKE_INSTALL_PREFIX=/usr/local
-  -DCMAKE_INSTALL_SYSCONFDIR=/usr/local/etc`, then `cmake --build bld
-  -j16` and `cmake --install bld`. To run ASMB headless (as
+  `ASEMB.CMD` on `disks/system.dsk`). Install it from that
+  checkout (`flexemu`, `dsktool`; its disks and monitor in
+  `PREFIX/share/flexemu`, where the tools look for them). To run ASMB headless (as
   `tools/asmbref.py` does): put the
   source on a disk image (`dsktool -f work.dsk -S 80dsdd -y`,
   `dsktool -i work.dsk -t -y x.txt`), run `script -q log.txt flexemu
-  -t -T scroll -F 0.0 -f neumon54.hex -p /usr/local/share/flexemu -0
+  -t -T scroll -F 0.0 -f neumon54.hex -p PREFIX/share/flexemu -0
   system.dsk -1 work.dsk -C "ASEMB 1.X,1.X.CMD,+LSY:EXIT" </dev/null`
   (terminal mode needs a terminal, which `script` gives it), and take
   the binary out with `dsktool -x work.dsk -d DIR -y`. A host
@@ -635,8 +622,7 @@ Then, once it is public:
   `tools/mk2emu/check.py`) to show linked output loading and running.
   Like lwtools, it is a developer tool: the build and the regular tests
   must not depend on it.
-- cc65 2.19 (`ca65`, `ld65`, `od65`) is installed in `/usr/local/bin` on
-  the main workstation; it is the reference for ca65 syntax and behavior.
+- cc65 2.19 (`ca65`, `ld65`, `od65`), on `PATH`, is the reference for ca65 syntax and behavior.
   Probe it with small files in the session scratchpad: `ca65 -l x.lst x.s`
   shows addresses and bytes (`r` marks relocatable addresses, `rr`
   linker-filled bytes), and `od65 --dump-segments --dump-imports
