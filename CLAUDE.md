@@ -222,15 +222,22 @@ cmake --build build-manual --target manual
   (the object file for an assembled source), `listing` (the lines read,
   and the listing written from them with `-l`), `dbginfo` (the lines,
   spans and symbol uses recorded for `-g`'s debug information).
+  `driver.c` is the command itself, `ca69_main()`, in the library
+  `ca69driver`, which `main.c` and `cl69` call.
   `ca69 --dump-tokens file` prints the token stream and
   `ca69 --dump-code file` the segment, address (outside `.org`, the offset
   in the segment) and bytes of each statement
   (`..` for bytes the linker fills in).
+- `src/cl69/` — the driver (`cl69 [options] file...`, as cl65):
+  assembles each source and links, calling `ca69_main()` and
+  `ld69_main()` in its process with the command lines it makes.
 - `src/ld69/` — the linker. Everything but `main.c` is in the `ld69lib`
   library so unit tests can link it: `config` (the ld65-style linker
   configuration), `link` (placement, symbols, fixups, and output as raw
   binary, S-records or Intel HEX), `map` (the map file, `-m`, and the
   label file, `-Ln`), `dbgfile` (cc65's debug file, `--dbgfile`).
+  `driver.c` is the command itself, `ld69_main()`, in the library
+  `ld69driver`, which `main.c` and `cl69` call.
 - `src/od69/` — the object file dumper (`od69 file.o...`; a library
   is dumped as its index, then each member).
 - `src/ar69/` — the librarian (`ar69 r|d|t|x lib file...`, as ar65),
@@ -341,7 +348,7 @@ cmake --build build-manual --target manual
   only where it explains something (why a feature is accepted, or
   where ca69 differs), not to say that ca65 does the same: readers
   who know ca65 know that, and others don't care (review of #70).
-- `docs/man/` — the five man pages, `NAME.1.md`, made into `NAME.1`
+- `docs/man/` — the six man pages, `NAME.1.md`, made into `NAME.1`
   by pandoc (`--from markdown-smart`, so that `--` stays two hyphens)
   in the `manual` target, with the version and date from CMake. Options
   are in bold, as man pages have them.
