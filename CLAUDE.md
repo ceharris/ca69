@@ -275,6 +275,14 @@ Done since:
   secret, so the workflow skips that marketplace). Both scan a new
   version before listing it.
 
+Still to do: Open VSX lists the namespace's extensions only once the
+namespace is claimed and verified, by an issue the user opens with the
+"Claim namespace ownership" template on
+`github.com/EclipseFdn/open-vsx.org` (handled by the Eclipse
+Foundation's staff). 1.0.0 is uploaded; if it doesn't appear once the
+namespace is verified, publish it again with `gh workflow run
+vscode-publish.yml -f tag=v1.0.0`.
+
 ## Layout
 
 - `src/common/` — shared library (`ca69common`): allocation helpers (`mem`),

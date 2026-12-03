@@ -2611,8 +2611,10 @@ required, admins may bypass; the user's decision); Dependabot alerts
 and private vulnerability reporting; and CI on macOS and Windows for
 every PR (#107; the user's decision, now that runners are free, and
 the ruleset requires those jobs too); and the VS Code extension
-published (#108): 1.0.0 on Open VSX by the workflow, and on the Visual
-Studio Marketplace by the user, from the `.vsix` on the release.
+published (#108): 1.0.0 on the Visual Studio Marketplace by the user,
+from the `.vsix` on the release, and uploaded to Open VSX by the
+workflow, which lists it once the namespace `ceharris` is claimed and
+verified (`CLAUDE.md`, "The public repository").
 
 **Open PRs** (2026-12-03): none.
 
