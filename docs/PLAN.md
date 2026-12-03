@@ -5215,7 +5215,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#96, a09's names of 32 characters, merged; #97, `@vscode/vsce` 4, open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#97, `@vscode/vsce` 4 and Node.js 22, merged; no PR open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5617,6 +5617,10 @@ started on the CoCo) wait until the user picks them.
   otherwise than its definition is written as the definition is, with
   a warning, two definitions a09 takes as one name are an error, and
   so is a `SYMLEN` below 32 (see "The a09 dialect (milestone 11)").
+- **`@vscode/vsce` 4** (merged in #97). Packaging warned that 3.9
+  wasn't the latest; vsce 4 needs Node.js 22 or later, which CI and
+  `tools/linux-ci` already used, so the extension's stated minimum is
+  now 22, not 20.
 
 **Fixes to make** (outside the milestone's tasks; each a small PR of
 its own, when the user says): none at present.
