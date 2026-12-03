@@ -1,0 +1,214 @@
+{
+  "name": "ca69",
+  "displayName": "ca69 Assembler Language Support (6809/6309)",
+  "description": "Syntax highlighting, hover, completion, outline, go to definition, build tasks and problem matchers for ca69, the 6809/6309 assembler, and ld69's configuration files.",
+  "version": "0.1.0",
+  "publisher": "ceharris",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ceharris/ca69",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "6809",
+    "6309",
+    "assembly",
+    "ca69",
+    "ld69"
+  ],
+  "activationEvents": [
+    "onLanguage:ca69",
+    "onLanguage:ld69-config",
+    "onLanguage:properties",
+    "onLanguage:plaintext",
+    "onTaskType:cl69"
+  ],
+  "main": "./out/src/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "ca69",
+        "aliases": [
+          "ca69",
+          "6809/6309 Assembly"
+        ],
+        "extensions": [
+          ".s",
+          ".s69",
+          ".inc"
+        ],
+        "configuration": "./language-configuration/ca69.json"
+      },
+      {
+        "id": "ld69-config",
+        "aliases": [
+          "ld69 configuration",
+          "ld69-config"
+        ],
+        "extensions": [
+          ".ld69"
+        ],
+        "configuration": "./language-configuration/ld69-config.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ca69",
+        "scopeName": "source.ca69",
+        "path": "./syntaxes/ca69.tmLanguage.json"
+      },
+      {
+        "language": "ld69-config",
+        "scopeName": "source.ld69-config",
+        "path": "./syntaxes/ld69-config.tmLanguage.json"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "cl69",
+        "required": ["file"],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The source to build, relative to the workspace folder."
+          },
+          "config": {
+            "type": "string",
+            "description": "The ld69 configuration to link with (cl69 -C). Without one, the source is only assembled (cl69 -c)."
+          },
+          "args": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "More of cl69's options, given before those of the setting ca69.buildArgs."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "cl69",
+        "label": "cl69 messages (ca69's and ld69's)",
+        "owner": "cl69",
+        "source": "cl69",
+        "fileLocation": "autoDetect",
+        "severity": "error",
+        "pattern": {
+          "regexp": "^(.*?):(\\d+)(?::(\\d+))?: (error|warning|fatal error|note): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      },
+      {
+        "name": "ca69",
+        "label": "ca69 messages",
+        "owner": "ca69",
+        "source": "ca69",
+        "fileLocation": "autoDetect",
+        "severity": "error",
+        "pattern": {
+          "regexp": "^(.*?):(\\d+)(?::(\\d+))?: (error|warning|fatal error|note): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      },
+      {
+        "name": "ld69",
+        "label": "ld69 messages",
+        "owner": "ld69",
+        "source": "ld69",
+        "fileLocation": "autoDetect",
+        "severity": "error",
+        "pattern": {
+          "regexp": "^(.*?):(\\d+)(?::(\\d+))?: (error|warning|fatal error|note): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      },
+      {
+        "name": "tr69",
+        "label": "tr69 messages",
+        "owner": "tr69",
+        "source": "tr69",
+        "fileLocation": "autoDetect",
+        "severity": "error",
+        "pattern": {
+          "regexp": "^(.*?):(\\d+)(?::(\\d+))?: (error|warning|fatal error|note): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      }
+    ],
+    "configuration": {
+      "title": "ca69",
+      "properties": {
+        "ca69.detectLinkerConfigs": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Open a .cfg file as an ld69 configuration when, after any comments, it starts with a MEMORY, SEGMENTS, FILES, SYMBOLS or FEATURES section. A files.associations entry always wins."
+        },
+        "ca69.toolsPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "The directory that holds cl69, which the cl69 build tasks run (absolute, or relative to the workspace folder). Empty: cl69 is looked for on PATH."
+        },
+        "ca69.buildArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "description": "Options given to cl69 by every cl69 build task, such as [\"--cpu\", \"6309\", \"-g\"]."
+        },
+        "ca69.includeDirs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "description": "The directories ca69's -I options name, relative to the workspace folder, where go to definition looks for an .include's file when it isn't beside the source."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[ca69]": {
+        "editor.colorDecorators": false
+      },
+      "[ld69-config]": {
+        "editor.colorDecorators": false
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build-grammar.mjs && node scripts/build-data.mjs && tsc -p ./",
+    "test": "npm run build && node --test \"out/test/**/*.test.js\" && npm run test:grammar",
+    "test:grammar": "vscode-tmgrammar-test -g syntaxes/ca69.tmLanguage.json -g syntaxes/ld69-config.tmLanguage.json \"test/grammar/*.test.*\"",
+    "vscode:prepublish": "node scripts/prepublish.mjs && npm run build",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.85.0",
+    "@vscode/vsce": "^3.9.0",
+    "typescript": "^5.9.0",
+    "vscode-tmgrammar-test": "^0.1.3"
+  }
+}

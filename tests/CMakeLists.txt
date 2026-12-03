@@ -69,6 +69,12 @@ add_test(NAME install
         -DEXE=${CMAKE_EXECUTABLE_SUFFIX}
         -DVERSION=${PROJECT_VERSION}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/install_check.cmake)
+# cl69: what it makes, names and deletes, and its errors.
+add_test(NAME cl69_driver
+    COMMAND ${CMAKE_COMMAND} -DCL69=$<TARGET_FILE:cl69>
+            -DDATA=${CMAKE_CURRENT_SOURCE_DIR}/data/cl69
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cl69-work
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cl69_check.cmake)
 # The manual (docs/manual): each option in a tool's --help is in its
 # chapter on options (manual_options.cmake), each of ca69's keywords is
 # in its directive reference (manual_keywords.cmake), and its examples
@@ -82,14 +88,14 @@ add_test(NAME manual_ld69_options
     COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:ld69>
             -DCHAPTER=${MANUAL_DIR}/src/ld69-usage.md
             -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
-foreach(tool ar69 od69 tr69)
+foreach(tool cl69 ar69 od69 tr69)
     add_test(NAME manual_${tool}_options
         COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:${tool}>
                 -DCHAPTER=${MANUAL_DIR}/src/${tool}.md
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
 endforeach()
 # Each option in each tool's --help is in its man page (docs/man) too.
-foreach(tool ca69 ld69 ar69 od69 tr69)
+foreach(tool ca69 cl69 ld69 ar69 od69 tr69)
     add_test(NAME manual_${tool}_man_options
         COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:${tool}>
                 -DCHAPTER=${PROJECT_SOURCE_DIR}/docs/man/${tool}.1.md
@@ -99,6 +105,17 @@ add_test(NAME manual_ca69_keywords
     COMMAND ${CMAKE_COMMAND} -DSCANNER=${PROJECT_SOURCE_DIR}/src/ca69/scanner.c
             -DCHAPTER=${MANUAL_DIR}/src/ca69-directives.md
             -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_keywords.cmake)
+# The VS Code extension's grammar words, descriptions of the mnemonics
+# and version (editors/vscode).
+add_test(NAME vscode_grammar_words
+    COMMAND ${CMAKE_COMMAND}
+            -DWORDS=${PROJECT_SOURCE_DIR}/editors/vscode/syntaxes/words.json
+            -DMNEMONICS=${PROJECT_SOURCE_DIR}/editors/vscode/data/mnemonics.json
+            -DPACKAGE=${PROJECT_SOURCE_DIR}/editors/vscode/package.json
+            -DSCANNER=${PROJECT_SOURCE_DIR}/src/ca69/scanner.c
+            -DOPCODES=${PROJECT_SOURCE_DIR}/src/common/opcodes.c
+            -DVERSION=${PROJECT_VERSION}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/vscode_words.cmake)
 add_test(NAME manual_ca69_example_dump
     COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
             ${MANUAL_DIR}/examples/ca69/example.dump

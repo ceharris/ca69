@@ -98,7 +98,8 @@ Claude's per-machine memory directory:
 - When the repository is made public, add a ruleset for `main` with
   `gh api`: require a pull request (0 approvals, since the owner can't
   approve their own PRs), require the four CI jobs that run on PRs
-  (Linux and the developer tools; not macOS or Windows) to pass, and block
+  (Linux and the developer tools; not macOS or Windows, and not the
+  VS Code extension's, which runs only when the extension changes) to pass, and block
   force-pushes and deletion. If CI job names change, update the ruleset.
   Also add a workflow that builds the user's manual and deploys it to
   GitHub Pages, as emma65's `pages.yml` does (`docs/PLAN.md`,
@@ -171,6 +172,15 @@ Milestone 7's acceptance checks on the two BASIC sources (needs as9,
 tools/tr69check.py [-v] [exbasrom comments msbasic mk2]   # all four by default
 ```
 
+The VS Code extension (needs Node.js 20 or later; never needed by the
+build, though ctest's `vscode_grammar_words` checks its word lists):
+
+```
+cd editors/vscode && npm install         # once, and after package.json changes
+npm test                                 # build, unit tests, grammar tests
+npm run package                          # ca69-VERSION.vsix
+```
+
 CI's Linux jobs, run locally in Docker on a commit, for when GitHub's CI
 can't run (needs Docker running; builds the image the first time):
 
@@ -235,15 +245,22 @@ There has been no release yet. Before one:
   (the object file for an assembled source), `listing` (the lines read,
   and the listing written from them with `-l`), `dbginfo` (the lines,
   spans and symbol uses recorded for `-g`'s debug information).
+  `driver.c` is the command itself, `ca69_main()`, in the library
+  `ca69driver`, which `main.c` and `cl69` call.
   `ca69 --dump-tokens file` prints the token stream and
   `ca69 --dump-code file` the segment, address (outside `.org`, the offset
   in the segment) and bytes of each statement
   (`..` for bytes the linker fills in).
+- `src/cl69/` — the driver (`cl69 [options] file...`, as cl65):
+  assembles each source and links, calling `ca69_main()` and
+  `ld69_main()` in its process with the command lines it makes.
 - `src/ld69/` — the linker. Everything but `main.c` is in the `ld69lib`
   library so unit tests can link it: `config` (the ld65-style linker
   configuration), `link` (placement, symbols, fixups, and output as raw
   binary, S-records or Intel HEX), `map` (the map file, `-m`, and the
   label file, `-Ln`), `dbgfile` (cc65's debug file, `--dbgfile`).
+  `driver.c` is the command itself, `ld69_main()`, in the library
+  `ld69driver`, which `main.c` and `cl69` call.
 - `src/od69/` — the object file dumper (`od69 file.o...`; a library
   is dumped as its index, then each member).
 - `src/ar69/` — the librarian (`ar69 r|d|t|x lib file...`, as ar65),
@@ -354,7 +371,7 @@ There has been no release yet. Before one:
   only where it explains something (why a feature is accepted, or
   where ca69 differs), not to say that ca65 does the same: readers
   who know ca65 know that, and others don't care (review of #70).
-- `docs/man/` — the five man pages, `NAME.1.md`, made into `NAME.1`
+- `docs/man/` — the six man pages, `NAME.1.md`, made into `NAME.1`
   by pandoc (`--from markdown-smart`, so that `--` stays two hyphens)
   in the `manual` target, with the version and date from CMake. Options
   are in bold, as man pages have them.
@@ -364,12 +381,40 @@ There has been no release yet. Before one:
   `SUMMARY.md`'s parts and chapters.
 - `.github/workflows/release-check.yml` — the release check (see
   "Releasing"), started only by hand.
+- `editors/vscode/` — the VS Code extension (milestone 13), in
+  TypeScript: the languages `ca69` and `ld69-config`, their grammars
+  and language configurations, the problem matchers (all in
+  `package.json`), and `src/extension.ts`, which opens a `.cfg` that
+  is an ld69 configuration as one (`src/detect.ts`) and gives the
+  editor help (hover, completion, outline, go to definition) from
+  modules that don't use VS Code's API, so `node --test` tests them:
+  `src/source.ts` (a source's scopes, symbols, includes and segments,
+  read from its text, and what a name refers to), `src/workspace.ts`
+  (included files, found as ca69 finds them), `src/config.ts` (an
+  ld69 configuration's sections, entries and attributes, and what
+  goes where the cursor is), `src/help.ts` (the hovers' text) and
+  `src/tasks.ts` (the `cl69` build tasks' commands). The
+  help's data, `out/data.json`, is made by `scripts/build-data.mjs`
+  from the manual's directive reference and chapter on configurations,
+  the opcode table and `data/mnemonics.json` (a description of each
+  mnemonic, which `tests/vscode_words.cmake` checks too). The ca69 grammar
+  is made by `scripts/build-grammar.mjs` from
+  `syntaxes/ca69.template.json` and the word lists in
+  `syntaxes/words.json`, which `tests/vscode_words.cmake` checks
+  against the scanner's keywords and the opcode table, with the
+  extension's version against the project's. `test/grammar/` has the
+  grammar tests (`vscode-tmgrammar-test`: a source line, then lines
+  of `^` marking the scopes its tokens must have), `test/` the unit
+  tests (`node --test`). Its CI is `.github/workflows/vscode.yml`,
+  which runs only when it changes. Its user's guide is the manual's
+  chapter "Editing in VS Code" (`docs/manual/src/vscode.md`).
 - `tools/linux-ci/` — developer tool: `check.sh` runs CI's Linux jobs
-  (GCC, Clang, Clang with ASan/UBSan, and the developer tools' check) on
+  (GCC, Clang, Clang with ASan/UBSan, the developer tools' check, and
+  the VS Code extension's) on
   a commit in a Docker container made from its `Dockerfile` (Ubuntu
-  24.04, as on GitHub's runners), or with `--release` the release
-  check's. Keep it in step with `.github/workflows/ci.yml` and
-  `release-check.yml`.
+  24.04, as on GitHub's runners, with Node.js 22), or with `--release`
+  the release check's. Keep it in step with `.github/workflows/ci.yml`,
+  `vscode.yml` and `release-check.yml`.
 
 ## Conventions
 

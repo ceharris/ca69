@@ -9,6 +9,7 @@ linker configurations in ld65's.
 |---|---|
 | `ca69` | The assembler: a source file to an object file. |
 | `ld69` | The linker: object files and libraries to a binary image, S-records or Intel HEX, placed as a configuration file says; also map, label and debug files. |
+| `cl69` | The driver: assembles sources and links them in one command, as cc65's `cl65` does. |
 | `ar69` | The librarian: object files to a library, from which `ld69` links only what a program needs. |
 | `od69` | The object file dumper: what an object file or library holds. |
 | `tr69` | The translator: a source for a legacy 6809 assembler (Motorola's freeware `as9`) to a ca69 source that makes the same bytes. |

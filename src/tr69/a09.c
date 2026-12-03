@@ -166,12 +166,12 @@ static size_t col(const Ctx *c, size_t off)
 
 static StrId name_key(Tr *t, const char *s, size_t len)
 {
-    char buf[256];
-    if (len >= sizeof buf)
-        len = sizeof buf - 1;
+    StrBuf buf = STRBUF_INIT;
     for (size_t i = 0; i < len; i++)
-        buf[i] = (char)upper((unsigned char)s[i]);
-    return tr_intern(t, buf, len);
+        sb_appendc(&buf, (char)upper((unsigned char)s[i]));
+    StrId key = tr_intern(t, sb_cstr(&buf), len);
+    sb_free(&buf);
+    return key;
 }
 
 /*

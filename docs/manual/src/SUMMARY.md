@@ -39,9 +39,14 @@
 
 # The other tools
 
+- [cl69, the driver](cl69.md)
 - [ar69, the librarian](ar69.md)
 - [od69, the object file dumper](od69.md)
 - [tr69, the translator](tr69.md)
+
+# Editors
+
+- [Editing in VS Code](vscode.md)
 
 # Appendices
 
