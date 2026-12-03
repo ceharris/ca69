@@ -4789,31 +4789,31 @@ other tools.
 | 3 | `cl69`, with ca69 and ld69 as library calls; its chapter, man page and tests | 450 of C, 150 of Markdown |
 | 4 | Build tasks in the extension, run by cl69; settings; the chapter finished. Milestone 13 done. | 250 of TypeScript, 60 of Markdown |
 
-**Questions for the user** (each proposed; settle them in review of
-the plan's PR):
+**Questions for the user** (each settled by the user, as proposed,
+after the plan's PR, #86, merged, 2026-12-03):
 
-1. **cl69 runs ca69 and ld69 in its own process, or as programs?**
+1. **cl69 runs ca69 and ld69 in its own process, or as programs?** (Decided: as proposed.)
    Proposed: in-process, as above. One executable, and portable C11.
    The alternative spawns `ca69` and `ld69` as `cl65` spawns its
    tools. That changes neither tool, but it needs `system()` (with
    quoting that differs between shells) or a POSIX and a Windows
    path, and it needs to find the tools.
-2. **The extension's version.** Proposed: the same as ca69's
+2. **The extension's version.** (Decided: as proposed.) Proposed: the same as ca69's
    (`PROJECT_VERSION`), checked by a ctest, since the extension
    describes the tools of that version. The alternative is a version
    of its own, starting at 0.1.0.
-3. **Publishing.** Proposed: a `.vsix` built locally while the
+3. **Publishing.** (Decided: as proposed.) Proposed: a `.vsix` built locally while the
    repository is private. When it is made public, publish it on the
    Visual Studio Marketplace and on Open VSX (for VSCodium and
    Cursor) under a publisher `ceharris`, with a workflow that
    publishes on a tag. That joins the "when the repository is made
    public" list in `CLAUDE.md`.
-4. **Legacy dialects in the editor.** Proposed: not in this
+4. **Legacy dialects in the editor.** (Decided: as proposed.) Proposed: not in this
    milestone. as9, a09 and asmb sources (`.asm`) could each get a
    grammar later: comments in column 1 starting with `*`, labels
    without colons, their own directives. The alternative adds one
    grammar for all three now, as a task 5.
-5. **Where the chapter goes.** Proposed: a new part, "Editors",
+5. **Where the chapter goes.** (Decided: as proposed.) Proposed: a new part, "Editors",
    after "The other tools", since the extension is not a tool the
    suite installs. The alternative is a chapter under "The other
    tools".
@@ -4979,7 +4979,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#84, a fix for issue #79, merged; milestone 13 planned). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#86, milestone 13's plan, merged). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5327,9 +5327,9 @@ definition is spelled, with a warning).
 **Milestone 13 — planned.** A VS Code extension for ca69 sources and
 ld69's configuration files, and `cl69`, a driver for ca69 and ld69.
 Taken up before milestone 12's remaining tasks, at the user's
-request. Planned as these tasks (decisions, and questions for the
-plan's review, under "The VS Code extension and cl69 (milestone
-13)").
+request. Planned in #86 as these tasks (decisions under "The VS Code
+extension and cl69 (milestone 13)"); its five questions were settled
+by the user, as proposed, after #86 merged.
 
 | Task | Work | Status |
 |---|---|---|
@@ -5338,8 +5338,7 @@ plan's review, under "The VS Code extension and cl69 (milestone
 | 3 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | |
 | 4 | The extension's build tasks, run by cl69. Milestone 13 done. | |
 
-**Next:** milestone 13, task 1, once the plan's questions are
-settled. Then milestone 12, task 4 (macros, expanded by tr69).
+**Next:** milestone 13, task 1. Then milestone 12, task 4 (macros, expanded by tr69).
 Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
 started on the CoCo) wait, as does the fix under "Fixes to make",
 until the user picks them.
@@ -5368,9 +5367,9 @@ its own, when the user says):
 
 ## Open questions
 
-Milestone 13's five, under "The VS Code extension and cl69
-(milestone 13)", to settle in review of its plan's PR. Settled
-before: milestone 12's five, before its
+None at present. Settled before: milestone 13's five, after #86
+merged, under "The VS Code extension and cl69 (milestone 13)" (each
+marked "decided"); milestone 12's five, before its
 plan's PR, under "The asmb dialect (milestone 12)" (each marked
 "decided"); milestone 11's four, after #76
 merged, under "The a09 dialect (milestone 11)" (each marked
