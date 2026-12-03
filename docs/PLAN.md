@@ -5396,7 +5396,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#101, milestone 12, task 5, merged; milestone 12 done). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#102, the VS Code extension's icon, merged). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5756,11 +5756,14 @@ by the user, as proposed, after #86 merged.
 | 4 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | merged (#93) |
 | 5 | The extension's build tasks, run by cl69. Milestone 13 done. | merged (#94) |
 
-**Open PRs** (2026-12-03):
+**Open PRs** (2026-12-03): none.
 
-- #102, the VS Code extension's icon (the user's own).
-
-The last to merge, #101, was milestone 12, task 5 (`ca69 --dialect
+The last to merge, #102, gave the VS Code extension its icon: the
+6/9 monogram, "69" with the 9 being the 6 (Space Grotesk Bold's,
+outlined) turned half a turn, white and orange on navy, chosen by the
+user from four concepts. `editors/vscode/images/icon.svg` is its
+source and `icon.png` its rendering for the Marketplace (`CLAUDE.md`
+says how). Before it, #101 was milestone 12, task 5 (`ca69 --dialect
 asmb`, the manual, `tools/flexcheck.py`), which finished the
 milestone: all 31 sources ASMB assembles give its binaries, and ld69's
 `CPUTEST.CMD` passes in flexemu. Before it, #100 was milestone 12,
