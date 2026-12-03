@@ -4818,6 +4818,57 @@ after the plan's PR, #86, merged, 2026-12-03):
    suite installs. The alternative is a chapter under "The other
    tools".
 
+### The extension as built (milestone 13, task 1)
+
+As planned, with these differences and findings:
+
+- **The ca69 grammar is made, not written whole.** It needs the same
+  lists of words (the mnemonics above all) in several rules' regular
+  expressions, and TextMate has no way to name them once. So
+  `syntaxes/ca69.template.json` is written by hand with `{{name}}`s
+  in it, the lists are in `syntaxes/words.json`, and
+  `scripts/build-grammar.mjs` (in `npm run build`) puts them together
+  into `ca69.tmLanguage.json`, which is not committed. ctest's
+  `vscode_grammar_words` reads `words.json` with CMake's
+  `string(JSON)`, so it checks the lists without Node.
+- **Statements are recognized whole.** Each kind of statement
+  (instruction, directive, block definition, constant, member, macro
+  call, label) is one rule whose `begin` takes the optional label and
+  the first word together, so a mnemonic colors only where a
+  statement starts (`::ldx:` is a label), and registers and size
+  marks color only in instructions' operands.
+- **Members of a structure** (`count .byte`, `pos .tag Point`) needed
+  a rule of their own, found by running the grammar over the
+  project's 104 ca69 sources (`tests/`, the manual's examples):
+  they colored as calls of a macro `count`. Also found that way:
+  `.ident("name") = 1` starts a statement with a function, so only
+  the operators written as words and `.paramcount`, `.time` and
+  `.version` are errors there. Nothing else in those sources colors
+  as an error.
+- **The `.cfg` test** is a regular expression over the first 4 KB;
+  its first form backtracked exponentially on a run of `#`s, which
+  the unit tests caught (a comment must now end at a line feed).
+- **ld69's configuration**: `CONDES` (a feature, so an entry, not an
+  attribute), `FORMATS` and `bank` color as errors.
+- **`note`** needs no pattern of its own: VS Code maps a severity of
+  `note` to information itself (checked in VS Code 1.132's
+  problem-matcher code), and `fatal error`, which it doesn't
+  know, falls back to the matcher's default, error.
+- **The `.vsix`** holds `LICENSE`, copied from the repository's root
+  by `scripts/prepublish.mjs` (vsce wants one beside `package.json`).
+- **CI**: `vscode.yml` runs on one ARM64 runner with Node.js 22
+  (`npm ci`, `npm test`, `npm run package`); `check.sh`'s image takes
+  Node.js from the `node:22-bookworm-slim` image, since Ubuntu
+  24.04's is 18, too old for `node --test`'s globs and for vsce.
+- No test runs VS Code itself. The `.vsix` was checked to install
+  (VS Code 1.132, a profile of its own); the editor's behavior, and
+  the `.cfg` detection's code, are for the user to check by hand in
+  review.
+- Size: about 600 lines of non-test code (the grammar template 317,
+  the configuration grammar 102, the word lists 76, TypeScript and
+  scripts 107; estimate 250 and 700), 120 lines of the CMake check,
+  and 135 of Markdown (estimate 120).
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -5333,7 +5384,7 @@ by the user, as proposed, after #86 merged.
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | The extension: both languages and grammars, `.cfg` detection, folding, problem matchers, their tests and CI; the manual's chapter. | |
+| 1 | The extension: both languages and grammars, `.cfg` detection, folding, problem matchers, their tests and CI; the manual's chapter. | PR open |
 | 2 | Editor help: hover, completion, outline, go-to-definition. | |
 | 3 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | |
 | 4 | The extension's build tasks, run by cl69. Milestone 13 done. | |
