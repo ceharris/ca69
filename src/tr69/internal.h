@@ -42,6 +42,8 @@ typedef struct TrSym {
     int32_t hi;
     int32_t value;
     StrId out;    /* the name written for it; 0 until worked out */
+    StrId spelling; /* a09: for a name's first 32 characters, the name first defined
+                       with them, in full; 0 if none */
 } TrSym;
 
 /* An ORG block: a segment of its own, at a fixed address. */

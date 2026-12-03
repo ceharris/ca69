@@ -162,9 +162,18 @@ static size_t col(const Ctx *c, size_t off)
     return tr_column(c->l->s, off);
 }
 
-/* Names: case-insensitive, as a09 upper-cases them. */
+/*
+ * Names: case-insensitive, as a09 upper-cases them, and only their first
+ * NAME_CHARS characters count (parsename keeps no more than its
+ * maxidlen, MAXIDLEN by default, which SYMLEN can only lower: symlen()).
+ * So a name has a spelling: the symbol for its first NAME_CHARS
+ * characters (its prefix) holds the name as first defined, in full
+ * (TrSym.spelling). A symbol is that spelling's, and a use spelled otherwise is written as the definition
+ * is, with a warning (docs/PLAN.md, "The a09 dialect (milestone 11)").
+ */
+#define NAME_CHARS 32
 
-static StrId name_key(Tr *t, const char *s, size_t len)
+static StrId upper_key(Tr *t, const char *s, size_t len)
 {
     StrBuf buf = STRBUF_INIT;
     for (size_t i = 0; i < len; i++)
@@ -174,14 +183,65 @@ static StrId name_key(Tr *t, const char *s, size_t len)
     return key;
 }
 
+static StrId prefix_key(Tr *t, const char *s, size_t len)
+{
+    return upper_key(t, s, len < NAME_CHARS ? len : NAME_CHARS);
+}
+
+/* The spelling of the name [*s, *s + *len) to a09: its definition's, if any. */
+static void spell(Tr *t, const char **s, size_t *len)
+{
+    StrId spelling = tr_sym(t, prefix_key(t, *s, *len))->spelling;
+    if (spelling) {
+        *s = strpool_str(&t->pool, spelling);
+        *len = strpool_len(&t->pool, spelling);
+    }
+}
+
+/* The symbol for the name [s, s + len). */
+static StrId name_key(Tr *t, const char *s, size_t len)
+{
+    spell(t, &s, &len);
+    return upper_key(t, s, len);
+}
+
+/* The name defined at [s, s + len) in the first pass, or by -D: its symbol. */
+static StrId define_key(Tr *t, const char *s, size_t len)
+{
+    StrId prefix = prefix_key(t, s, len);
+    if (!tr_sym(t, prefix)->spelling) {
+        StrId spelling = tr_intern(t, s, len);
+        tr_sym(t, prefix)->spelling = spelling; /* tr_intern may move the table */
+    }
+    return name_key(t, s, len);
+}
+
+/*
+ * The definition's spelling, if a09 takes the name [s, s + len) as
+ * another spelling of a name defined; else NULL.
+ */
+static const char *other_spelling(Tr *t, const char *s, size_t len)
+{
+    const char *def = s;
+    size_t n = len;
+    spell(t, &def, &n);
+    return upper_key(t, def, n) != upper_key(t, s, len) ? def : NULL;
+}
+
 /*
  * The name as ca69 reads it, in the case it was written (the translation
- * starts with .case -): a '.' after the first character becomes '_', and
+ * starts with .case -), or as defined if a09 takes it as another spelling
+ * of that name: a '.' after the first character becomes '_', and
  * tr_name's renaming adds '_'s when that is another name.
  */
 static void put_name(Tr *t, StrBuf *out, const char *s, size_t len)
 {
-    StrId key = name_key(t, s, len);
+    const char *def = other_spelling(t, s, len);
+    if (def) {
+        s = def;
+        len = strlen(def);
+    }
+    StrId key = upper_key(t, s, len);
     size_t extra = strlen(tr_name(t, key)) - len;
     for (size_t i = 0; i < len; i++)
         sb_appendc(out, i && s[i] == '.' ? '_' : s[i]);
@@ -387,6 +447,12 @@ static size_t factor(Ctx *c, size_t i, Ex *e, uint32_t star_off)
         TrSym *s = tr_sym(t, name_key(t, l->s + i, end - i));
         if (!s->defined && !c->quiet)
             tr_error(t, col(c, i), "'%.*s' is not defined", (int)(end - i), l->s + i);
+        const char *def = c->quiet ? NULL : other_spelling(t, l->s + i, end - i);
+        if (def)
+            tr_warning(t, col(c, i), "'%.*s' is '%s' to a09, which reads only a name's "
+                       "first %d characters: written as '%s'", (int)(end - i), l->s + i,
+                       def, NAME_CHARS, def);
+        s = tr_sym(t, name_key(t, l->s + i, end - i)); /* other_spelling may move the table */
         if (!s->seen)
             e->forward = true;
         e->known = s->seen && s->known;
@@ -613,11 +679,21 @@ static bool define(Ctx *c, bool variable)
         tr_error(c->t, 0, "a09's local labels ('%.*s') aren't supported", (int)len, l->s);
         return false;
     }
+    const char *def = other_spelling(c->t, l->s, len);
     TrSym *s = tr_sym(c->t, name_key(c->t, l->s, len));
-    if (s->seen && !(variable && s->variable)) {
+    bool again = s->seen && !(variable && s->variable);
+    if (def && again) {
+        tr_error(c->t, 0, "'%.*s' is defined twice: a09 reads only a name's first %d "
+                 "characters, and takes it as '%s'", (int)len, l->s, NAME_CHARS, def);
+        return false;
+    }
+    if (again) {
         tr_error(c->t, 0, "'%.*s' is defined twice", (int)len, l->s);
         return false;
     }
+    if (def)
+        tr_warning(c->t, 0, "'%.*s' is '%s' to a09, which reads only a name's first %d "
+                   "characters: written as '%s'", (int)len, l->s, def, NAME_CHARS, def);
     s->seen = true;
     s->variable = variable;
     A09 *a = state(c->t);
@@ -867,6 +943,26 @@ static void setdp(Ctx *c)
         /* a09 takes the page's low byte. */
         state(t)->dp = (int)(e.value & 0xFF);
         as_comment(c);
+    }
+    sb_free(&e.text);
+}
+
+/*
+ * SYMLEN: how many of a name's characters a09 reads, 6 to its default of
+ * NAME_CHARS. Only that default is supported: a09 doesn't reset it
+ * between its passes, so a lower one would count in its first pass only
+ * from the SYMLEN on, and in the second from the start.
+ */
+static void symlen(Ctx *c)
+{
+    Ex e;
+    expr(c, c->f->operand, &e, 0);
+    if (known_value(c, &e, "SYMLEN")) {
+        if (e.value < NAME_CHARS)
+            tr_error(c->t, col(c, c->f->operand), "tr69 reads a name's first %d characters, "
+                     "as a09 does by default: a lower SYMLEN isn't supported", NAME_CHARS);
+        else
+            as_comment(c);
     }
     sb_free(&e.text);
 }
@@ -1173,7 +1269,7 @@ static void instruction(Ctx *c, const Opcode *op)
 
 typedef enum Pseudo {
     PS_ORG, PS_EQU, PS_SET, PS_RMB, PS_RZB, PS_FILL, PS_FCB, PS_FDB, PS_FCC, PS_FCS,
-    PS_SETDP, PS_END, PS_IF, PS_IFN, PS_ELSE, PS_ENDIF, PS_COMMENT, PS_UNSUPPORTED
+    PS_SETDP, PS_END, PS_IF, PS_IFN, PS_ELSE, PS_ENDIF, PS_SYMLEN, PS_COMMENT, PS_UNSUPPORTED
 } Pseudo;
 
 static const struct {
@@ -1188,7 +1284,7 @@ static const struct {
     { "org", PS_ORG },         { "pag", PS_COMMENT },      { "rmb", PS_RMB },
     { "rzb", PS_RZB },         { "set", PS_SET },          { "setdp", PS_SETDP },
     { "setli", PS_COMMENT },   { "setpg", PS_COMMENT },    { "spc", PS_COMMENT },
-    { "sttl", PS_COMMENT },    { "symlen", PS_COMMENT },   { "ttl", PS_COMMENT },
+    { "sttl", PS_COMMENT },    { "symlen", PS_SYMLEN },    { "ttl", PS_COMMENT },
     /* a09's, which the dialect leaves out (docs/PLAN.md, question 4). */
     { "abs", PS_UNSUPPORTED }, { "bin", PS_UNSUPPORTED }, { "binary", PS_UNSUPPORTED },
     { "common", PS_UNSUPPORTED }, { "def", PS_UNSUPPORTED }, { "define", PS_UNSUPPORTED },
@@ -1256,7 +1352,8 @@ static void conditional(Ctx *c, Pseudo op)
 static void pseudo(Ctx *c, Pseudo op)
 {
     Tr *t = c->t;
-    bool labelled = op != PS_EQU && op != PS_SET && op != PS_ORG && op != PS_COMMENT;
+    bool labelled = op != PS_EQU && op != PS_SET && op != PS_ORG && op != PS_COMMENT &&
+                    op != PS_SYMLEN;
     if (labelled && c->f->label_end && !define(c, false))
         return;
     switch (op) {
@@ -1288,6 +1385,9 @@ static void pseudo(Ctx *c, Pseudo op)
         break;
     case PS_SETDP:
         setdp(c);
+        break;
+    case PS_SYMLEN:
+        symlen(c);
         break;
     case PS_END:
     case PS_COMMENT:
@@ -1451,7 +1551,8 @@ static bool find_definitions(Tr *t, const Line *l)
     if (f.op != f.op_end && !t->indent)
         t->indent = tr_column(l->s, f.op);
     if (f.label_end && is_alpha(at(l, 0))) {
-        TrSym *s = tr_sym(t, name_key(t, l->s, f.label_end));
+        StrId key = define_key(t, l->s, f.label_end);
+        TrSym *s = tr_sym(t, key);
         s->defined = true;
         s->defs++;
         A09 *a = state(t);
@@ -1462,6 +1563,7 @@ static bool find_definitions(Tr *t, const Line *l)
         if (k >= 0 && (op == PS_EQU || op == PS_SET)) {
             Ex e;
             expr(&c, f.operand, &e, 0);
+            s = tr_sym(t, key); /* expr may move the table */
             s->seen = true;
             s->known = e.known && !e.forward;
             s->value = e.value;
@@ -1483,7 +1585,7 @@ void a09_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs)
     const Tr69Options *opt = t->opt;
     for (size_t i = 0; i < opt->ndefines; i++) {
         const char *name = opt->defines[i].name;
-        TrSym *s = tr_sym(t, name_key(t, name, strlen(name)));
+        TrSym *s = tr_sym(t, define_key(t, name, strlen(name)));
         s->defined = s->seen = s->known = true;
         s->defs++;
         s->value = opt->defines[i].value;
