@@ -118,7 +118,8 @@ manual tells users to build with `-DCMAKE_BUILD_TYPE=Release` and
 install with `cmake --install build [--prefix DIR]` (the tools in
 `bin`, `LICENSE` and `README.md` in `share/doc/ca69`). CI builds only
 Debug, so a change that might warn only when optimizing (GCC's
-`-Wmaybe-uninitialized`, say) is worth a Release build too. The
+`-Wmaybe-uninitialized`, say) is worth a Release build too
+(`tools/linux-ci/check.sh --release`, below). The
 `install` test installs into the build tree and runs the installed
 tools (`tests/install_check.cmake`).
 
@@ -175,6 +176,7 @@ can't run (needs Docker running; builds the image the first time):
 
 ```
 tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebuild the image
+tools/linux-ci/check.sh --release [REF]  # the release check's optimized builds instead
 ```
 
 The user's manual and the man pages (needs mdBook, Python 3, Chrome
@@ -188,6 +190,27 @@ installs):
 cmake -S . -B build-manual -DCA69_MANUAL=ON
 cmake --build build-manual --target manual
 ```
+
+## Releasing
+
+There has been no release yet. Before one:
+
+1. Run the release check: `gh workflow run release-check --ref
+   <branch>` (`.github/workflows/release-check.yml`: GCC and Clang,
+   Release and RelWithDebInfo, with `-DCA69_WERROR=ON`, built and
+   tested), or, when CI's budget is spent, `tools/linux-ci/check.sh
+   --release <branch>`. Optimizing builds give warnings that CI's
+   Debug builds don't (#88 fixed two that GCC gave only there), so
+   this runs only before a release, at the user's word, not on every
+   PR.
+2. With the user's agreement, run CI's macOS and Windows jobs
+   (`gh workflow run CI --ref <branch>`).
+3. Set the version in `CMakeLists.txt` (`project(... VERSION ...)`)
+   and in `editors/vscode/package.json`, together: ctest's
+   `vscode_grammar_words` checks that they match.
+4. Build the manual and the man pages (the `manual` target), which
+   check the manual's links.
+5. Tag the release on `main` once its PR has merged.
 
 ## Layout
 
@@ -339,11 +362,14 @@ cmake --build build-manual --target manual
   `check-links` checks the links of the built book, and `pdf` prints
   it with headless Chrome to a PDF whose bookmarks follow
   `SUMMARY.md`'s parts and chapters.
+- `.github/workflows/release-check.yml` — the release check (see
+  "Releasing"), started only by hand.
 - `tools/linux-ci/` — developer tool: `check.sh` runs CI's Linux jobs
   (GCC, Clang, Clang with ASan/UBSan, and the developer tools' check) on
   a commit in a Docker container made from its `Dockerfile` (Ubuntu
-  24.04, as on GitHub's runners). Keep it in step with
-  `.github/workflows/ci.yml`.
+  24.04, as on GitHub's runners), or with `--release` the release
+  check's. Keep it in step with `.github/workflows/ci.yml` and
+  `release-check.yml`.
 
 ## Conventions
 

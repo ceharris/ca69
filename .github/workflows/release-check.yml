@@ -1,0 +1,42 @@
+name: Release check
+
+# Optimized builds, before a release: GCC and Clang, each in a Release
+# and a RelWithDebInfo build, with -DCA69_WERROR=ON, built and tested.
+# Optimizing turns on warnings that Debug builds (all that ci.yml
+# builds) never give, such as GCC's -Wmaybe-uninitialized and
+# -Wformat-truncation. Started only by hand, as a step in preparing a
+# release (CLAUDE.md, "Releasing"):
+#
+#     gh workflow run release-check --ref <branch>
+#
+# On ARM64 Linux runners, the cheap ones; macOS and Windows are ci.yml's
+# own manual jobs. tools/linux-ci/check.sh --release runs these jobs
+# locally, in Docker; keep it in step.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.cc }} ${{ matrix.type }}
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+        type: [Release, RelWithDebInfo]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        env:
+          CC: ${{ matrix.cc }}
+        run: cmake -S . -B build -DCA69_WERROR=ON -DCMAKE_BUILD_TYPE=${{ matrix.type }}
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
