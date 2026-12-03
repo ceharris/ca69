@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- The ca69 extension's icon: "69", the 9 being the 6 turned half a
+       turn. Rendered to icon.png (256x256) for the Marketplace, which
+       takes no SVG icons. -->
+  <rect width="128" height="128" rx="24" fill="#0b1f4b"/>
+  <circle cx="64" cy="64" r="57" fill="none" stroke="#1d3a7a" stroke-width="2.5"/>
+  <defs>
+    <g id="six" fill="none" stroke-width="14" stroke-linecap="round">
+      <circle cx="40" cy="78" r="16"/>
+      <path d="M24 78V64C24 42 37 30 54 30"/>
+    </g>
+  </defs>
+  <use href="#six" stroke="#ffffff"/>
+  <use href="#six" transform="rotate(180 64 64)" stroke="#ff4f00"/>
+</svg>

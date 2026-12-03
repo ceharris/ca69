@@ -437,6 +437,12 @@ There has been no release yet. Before one:
   tests (`node --test`). Its CI is `.github/workflows/vscode.yml`,
   which runs only when it changes. Its user's guide is the manual's
   chapter "Editing in VS Code" (`docs/manual/src/vscode.md`).
+  Its icon is `images/icon.png`, rendered from `images/icon.svg`
+  (the source; the Marketplace takes no SVG icons) at 256x256 with
+  headless Chrome: an HTML page holding the SVG as a 256-pixel
+  `<img>`, shot with `--headless --hide-scrollbars
+  --default-background-color=00000000 --window-size=256,256
+  --screenshot=icon.png`.
 - `tools/linux-ci/` — developer tool: `check.sh` runs CI's Linux jobs
   (GCC, Clang, Clang with ASan/UBSan, the developer tools' check, and
   the VS Code extension's) on
