@@ -5091,7 +5091,8 @@ them.
 **Fixes to make** (outside the milestone's tasks; each a small PR of
 its own, when the user says):
 
-- **`ld69 -D` as `ca69 -D`** (decided by the user, 2026-11-25). Take
+- **`ld69 -D` as `ca69 -D`** (decided by the user, 2026-11-25;
+  issue #85). Take
   the definition in the same word, `-DNAME=VALUE`, as ld65 2.19 does,
   and a name alone, `-DNAME` or `-D NAME`, as the value 0, as `ca69`
   does; ld65 rejects that ("Invalid definition: 'S'"), so it is ld69's
