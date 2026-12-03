@@ -172,6 +172,14 @@ Milestone 7's acceptance checks on the two BASIC sources (needs as9,
 tools/tr69check.py [-v] [exbasrom comments msbasic mk2]   # all four by default
 ```
 
+Milestone 11's acceptance check, the CoCo's 14 ROM images from
+`../coco_roms` through the a09 dialect against their SHA-1s (needs
+that checkout and Python 3; never needed by the build):
+
+```
+tools/cocorom_check.py [-v] [--out DIR] [BUILD...]       # all ten builds by default
+```
+
 The VS Code extension (needs Node.js 22 or later; never needed by the
 build, though ctest's `vscode_grammar_words` checks its word lists):
 
@@ -349,6 +357,11 @@ There has been no release yet. Before one:
   checks. `ExBasROM.asm` against as9's bytes and where its comments
   start (as9's `w` option), `msbasic.s` against `msbasic.bin`, and the
   Mk2 ROM running that translation as its BASIC in mk2emu.
+- `tools/cocorom_check.py` — developer tool: milestone 11's
+  acceptance check. Builds each of `coco_roms`' ROMs with `tr69` and
+  with `ca69 --dialect a09`, links them with a configuration for ROM
+  images that it writes from the translation's, and compares each
+  image with its SHA-1; `--out` keeps the images (for XRoar).
 - `docs/manual/` — the user's manual, an mdBook book: `book.toml`,
   the chapters in `src/` (in the order of `src/SUMMARY.md`, where a
   chapter not yet written is a draft, `[Title]()`), and `theme/`
