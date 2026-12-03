@@ -4569,6 +4569,255 @@ above marked as the manual's):
   sizes came out simpler with ca69's `.setdp` than with tr69's own
   addresses.
 
+### The VS Code extension and cl69 (milestone 13)
+
+Planned 2026-12-03, at the user's request, before milestone 12's
+remaining tasks: an extension for Visual Studio Code that supports
+ca69 sources and ld69's configuration files, "similar in capability"
+to Cole Campbell's *ca65 Macro Assembler Language Support
+(6502/65816)* (`tlgkccampbell/code-ca65`, MIT, 1.2.9, read
+2026-12-03).
+
+**What the ca65 extension does.** Everything is in its
+`package.json`, a 180-line TextMate grammar and one 140-line
+TypeScript file:
+
+- One language, `ca65`, for `.s`, `.asm`, `.a65` and `.inc`, with a
+  language configuration that sets `;` as the line comment and pairs
+  `()`, `""` and `''`. It turns off hex color decorators (`$FF0000`
+  would otherwise show a color swatch).
+- A grammar that colors comments (`;` and `/* */`), numbers,
+  strings and characters, operators, unnamed labels, labels, and
+  each CPU's mnemonics under its own scope. It splits the `.`
+  keywords into pseudo-variables, pseudo-functions, control commands
+  and block starts and ends.
+- Two problem matchers, `$ca65` and `$ld65`, which turn the tools'
+  messages into the editor's Problems list.
+- Build tasks it detects: `cl65 file`, plus `cl65 -C cfg file` for
+  each `*.cfg` in the workspace, for the file being edited, with the
+  input, the flags and the path of `cl65` taken from an optional
+  `cl65config.json`.
+
+It doesn't handle ld65's configuration files: its grammar is for
+sources only. It has no hovers, completion, outline or
+go-to-definition.
+
+**Decided by the user** (2026-12-03, before this plan was written):
+
+1. **In this repository**, in `editors/vscode/`. The grammar's
+   keyword and mnemonic lists are checked against ca69's scanner and
+   opcode table, and the hover text is taken from the manual and the
+   opcode table, so the extension stays in step with ca69.
+2. **Scope: parity, plus editor help, without a language server.**
+   Everything the ca65 extension does, for ca69 sources *and*
+   ld69's configuration files. Also: hover text, completion, an
+   outline, folding and go-to-definition, all done by the extension
+   itself from the text, with no language server. A language server
+   (ca69's errors as you type, symbols across the whole workspace)
+   is a possible later milestone, and might need ca69 to give
+   machine-readable output.
+3. **Files.** ca69 sources are `.s` and `.inc` (and `.s69`, for
+   anyone who wants a name no other assembler uses). `.asm` is left
+   alone, since in this project it means the legacy dialects. An
+   ld69 configuration is a `.ld69` file, or a `.cfg` file whose
+   content shows it is one. How that is done differs from what was
+   put to the user, as follows. VS Code's own `properties` language
+   (its built-in `ini` extension, checked in VS Code 1.132) claims
+   `.cfg`, and VS Code reads a language's `firstLine` pattern only
+   when no extension matched. So the extension can't claim `.cfg` by
+   its first line. Instead, when a `.cfg` opens as `properties` or
+   `plaintext`, the extension reads it: if, after comments, its first
+   word is `MEMORY`, `SEGMENTS`, `FILES`, `SYMBOLS` or `FEATURES`,
+   followed by `{`, it switches the document to `ld69-config`
+   (`vscode.languages.setTextDocumentLanguage`). A setting
+   (`ca69.detectLinkerConfigs`, on by default) turns this off, and
+   `files.associations` always wins.
+4. **Building: cl69 first.** ca69 has no driver like cc65's `cl65`.
+   `cl65` compiles, assembles and links in one command, and every
+   build task the ca65 extension makes is just `cl65 [-C cfg] file`.
+   At the user's suggestion, the extension is built first without
+   build tasks. Then comes `cl69`, a driver for ca69 and ld69. Then
+   the extension's build tasks, which run `cl69`.
+
+**The extension** (`editors/vscode/`), in TypeScript, compiled with
+`tsc` into `out/`, with no bundler. Its only runtime dependency is VS Code's API. It is a developer tool for this
+repository in the way the manual is: the C build, ctest and CI's C
+jobs never need Node. Its contents:
+
+- **Languages**: `ca69` (aliases "ca69", "6809/6309 Assembly") and
+  `ld69-config` (alias "ld69 configuration"), each with a language
+  configuration. For `ca69`: `;` comments, the pairs `()`, `[]`, `""`
+  and `''`, and folding markers (below). For `ld69-config`: `#`
+  comments, `{}` and `""`. Both turn off color decorators, as the
+  ca65 extension does.
+- **The ca69 grammar** (`syntaxes/ca69.tmLanguage.json`, written by
+  hand). It colors:
+  - comments;
+  - labels: a name, `@cheap`, `::name` or `:` followed by a colon;
+  - the 6809's mnemonics and the 6309's (`keyword.other.opcode.6809`,
+    `.6309`), as words in the mnemonic position only, so a label
+    named `ldx` doesn't color as one;
+  - the `.` keywords, by kind: directives, block directives (`.proc`
+    ... `.endproc` and the other pairs), functions (`.lobyte`,
+    `.sizeof`), word operators (`.and`, `.mod`), pseudo-variables
+    (`.cpu`, `.paramcount`);
+  - registers in operands (`a b d e f w q v x y u s pc pcr cc dp`),
+    with indexed forms (`,x+`, `,--s`, `[...]`);
+  - the operand-size marks `<`, `>`, `<<`, `>>` and `#`;
+  - numbers (`$hex`, `%binary`, decimal, and `hex` followed by `h`);
+  - strings with escapes, and characters;
+  - operators, unnamed-label references (`:+`, `:--`), and
+    scope-qualified names (`outer::inner`);
+  - a word in the mnemonic position that isn't a mnemonic or a
+    directive, colored as a macro invocation.
+- **The ld69 grammar** (`syntaxes/ld69-config.tmLanguage.json`): `#`
+  comments, the section names, the name being described (`ROM:`,
+  `%O:`, `"file":`), the attributes (`start`, `load`, `fillval`,
+  ...), their keyword values (`ro`, `rw`, `bss`, `yes`, `srec`,
+  `flex`, ...), `%O` and `%S`, numbers and strings. That's the same
+  set as the manual's `ld69-config` highlighter
+  (`docs/manual/theme/highlight-ca69.js`), plus `flex`, which that
+  highlighter lacks.
+- **Problem matchers**: `$ca69`, `$ld69` and `$tr69`. All of the
+  tools print `file:line[:col]: severity: message` (`diag_format`),
+  so the three share one pattern but have separate owners, the way
+  the ca65 extension separates `$ca65` and `$ld65`. `fatal error`
+  maps to an error. A `note` (from an expanded macro, say) becomes
+  information, through a second pattern, since VS Code doesn't
+  recognize `note` as a severity. A message with no position
+  (`ld69: error: cannot open ...`) has no file to point to; it stays
+  in the terminal.
+- **Folding**: the language configuration's markers fold a block
+  directive to its end (`.proc`/`.endproc`, `.scope`, `.macro`,
+  `.repeat`, `.struct`, `.union`, `.enum`, and `.if...`/`.endif`).
+  Braces fold in configuration files.
+- **Editor help** (task 2): all done from the text of the open file
+  and the files it includes. Nothing is assembled.
+  - *Hover* over a directive shows its form and description, taken
+    from the manual's directive reference
+    (`docs/manual/src/ca69-directives.md`, an entry per keyword,
+    which `manual_ca69_keywords` keeps complete). Hover over a
+    mnemonic shows the CPU it needs and its addressing modes, each
+    with its opcode, from `src/common/opcodes.c`, plus a one-line
+    description of the instruction ("Add memory to accumulator A
+    with carry"). The descriptions are written for the extension
+    (`data/mnemonics.json`), since the opcode table has none. A
+    script run by the extension's build (`npm run build`) turns the
+    manual and the opcode table into `out/data.json`. Hover over a
+    symbol shows the line that defines it.
+  - *Completion*: directives (with the form as the detail),
+    mnemonics, and the file's own symbols. In configuration files,
+    completion offers the section names, attributes and values.
+  - *Outline* (document symbols): labels and constants (`=`, `.set`),
+    nested under the `.proc`, `.scope`, `.struct`, `.union`, `.enum`
+    and `.macro` that contain them, and the `.segment` changes. Not
+    cheap locals or unnamed labels. In configuration files: the
+    sections, with their memory areas, segments, symbols and files.
+  - *Go to definition* of a symbol, scope-qualified or not: in the
+    file and the files it `.include`s (found as ca69 finds them,
+    beside the source and then in the directories of the setting
+    `ca69.includeDirs`). For a name the file `.import`s, it looks
+    for the `.export` among the workspace's ca69 sources. In a
+    configuration file, it goes from a segment's `load` or `run` to
+    its memory area.
+- **Build tasks** (task 4): a `cl69` task type and the tasks it
+  detects, as the ca65 extension's run `cl65`. The tasks are
+  `cl69 file` for the file being edited, and `cl69 -C cfg file` for
+  each ld69 configuration in the workspace. The settings
+  `ca69.toolsPath` (the directory holding the tools; the default is
+  `PATH`) and `ca69.buildArgs` replace `cl65config.json`. A task's
+  problem matchers are `$ca69` and `$ld69`.
+- **Tests**, none of which need VS Code itself:
+  - The grammars, with `vscode-tmgrammar-test` (MIT, npm): sources
+    annotated with the scope each token must get.
+  - The editor help's logic (scanning a source for symbols, scopes
+    and includes; finding definitions; reading the data), with
+    Node's built-in test runner. The code that talks to VS Code is
+    kept thin and checked by hand in an extension host (F5 in VS
+    Code).
+  - In ctest, so that it runs in the regular CI jobs without Node:
+    `vscode_grammar_keywords` (`tests/vscode_keywords.cmake`). It
+    checks that the grammar names every keyword in
+    `src/ca69/scanner.c` and every mnemonic in `opcodes.c`, and
+    nothing else, as `manual_ca69_keywords` checks the manual, and
+    (task 2) that `data/mnemonics.json` describes every mnemonic.
+- **CI**: a workflow of its own, `vscode.yml`, on one ARM64 Linux
+  runner (`npm ci`, build, tests, `vsce package`). It runs only when
+  `editors/vscode/**` or one of its inputs changes (`scanner.c`,
+  `opcodes.c`, the directive reference). Because it doesn't run on
+  every PR, the future ruleset for `main` can't require it. CI's
+  other jobs and their cost are unchanged. `tools/linux-ci/check.sh`
+  gets the same steps, with Node in its image.
+- **Installing**: `npm run package` in `editors/vscode/` makes
+  `ca69-VERSION.vsix`, and `code --install-extension` installs it.
+  The manual gets a chapter, "Editing in VS Code", under a new part
+  for editors (or under "The other tools"), on installing it and
+  what it does. It is written in task 1 and extended in tasks 2 and
+  4.
+
+**cl69** (task 3), a driver for ca69 and ld69, which follows `cl65`
+as ca69 follows ca65. That is: `cl69 [options] file...` assembles
+each source (`.s`, `.s69`, `.asm`), then links all the objects with
+the `.o`, `.obj`, `.lib` and `.a` files given, in the order given. It
+deletes the objects it made, unless `-c` (assemble only) is given.
+The output is named `-o`, or else after the first file. It takes
+`cl65`'s options that mean something here (not `-t`: there are no
+targets): `-c`, `-o`, `-C`/`--config`, `-g`, `-l`, `-m`, `-vm`,
+`-Ln`, `-u`, `-L`, `--cpu`, `--feature`, `-I`/`--asm-include-dir`,
+`--bin-include-dir`, `--asm-define`, `-Wa` and `-Wl` (pass options
+through), `--obj-path`, `--lib-path`, `--cfg-path`. cl65's `-D` is
+for the C compiler, so `--asm-define` defines a symbol for the
+assembler; and ca69's own options (`--dialect`, ...) pass through
+`-Wa`. Which of cl65's options to take, and its behavior when one
+of the tools fails, are checked against cc65 2.19's `cl65` in the
+task. Proposed (question 1): ca69 and ld69 run **inside** cl69. Their
+`main.c` become thin wrappers around a function each in their
+libraries (`ca69_main`, `ld69_main`, with the diagnostics' program
+name set per step). cl69 then links `ca69asm` and `ld69lib` and
+calls them. That's portable C11, unlike `cl65`, which spawns the
+tools with POSIX or Windows calls, and there are no tools to find
+on `PATH`. cl69 gets a chapter in the manual, a man page, `--help`
+checked against both (`manual_cl69_options`), and installs with the
+other tools.
+
+**Tasks** (estimates in lines of non-test code):
+
+| Task | Work | Estimate |
+|---|---|---|
+| 1 | The extension: `editors/vscode/`, both languages and grammars, the `.cfg` detection, folding, problem matchers, grammar tests, `vscode_grammar_keywords`, `vscode.yml` and `check.sh`, the `.vsix`; the manual's chapter | 250 of TypeScript and JSON settings, 700 of grammar JSON, 120 of Markdown |
+| 2 | Editor help: hover (the data script, `mnemonics.json`), completion, outline, go-to-definition, for sources and configurations | 700 of TypeScript, 230 lines of descriptions |
+| 3 | `cl69`, with ca69 and ld69 as library calls; its chapter, man page and tests | 450 of C, 150 of Markdown |
+| 4 | Build tasks in the extension, run by cl69; settings; the chapter finished. Milestone 13 done. | 250 of TypeScript, 60 of Markdown |
+
+**Questions for the user** (each proposed; settle them in review of
+the plan's PR):
+
+1. **cl69 runs ca69 and ld69 in its own process, or as programs?**
+   Proposed: in-process, as above. One executable, and portable C11.
+   The alternative spawns `ca69` and `ld69` as `cl65` spawns its
+   tools. That changes neither tool, but it needs `system()` (with
+   quoting that differs between shells) or a POSIX and a Windows
+   path, and it needs to find the tools.
+2. **The extension's version.** Proposed: the same as ca69's
+   (`PROJECT_VERSION`), checked by a ctest, since the extension
+   describes the tools of that version. The alternative is a version
+   of its own, starting at 0.1.0.
+3. **Publishing.** Proposed: a `.vsix` built locally while the
+   repository is private. When it is made public, publish it on the
+   Visual Studio Marketplace and on Open VSX (for VSCodium and
+   Cursor) under a publisher `ceharris`, with a workflow that
+   publishes on a tag. That joins the "when the repository is made
+   public" list in `CLAUDE.md`.
+4. **Legacy dialects in the editor.** Proposed: not in this
+   milestone. as9, a09 and asmb sources (`.asm`) could each get a
+   grammar later: comments in column 1 starting with `*`, labels
+   without colons, their own directives. The alternative adds one
+   grammar for all three now, as a task 5.
+5. **Where the chapter goes.** Proposed: a new part, "Editors",
+   after "The other tools", since the extension is not a tool the
+   suite installs. The alternative is a chapter under "The other
+   tools".
+
 ## Architecture
 
 ### Common library (`src/common`)
@@ -4717,10 +4966,12 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") (**done**) |
 | 11 | The `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources; getting started on the CoCo | Each of `coco_roms`' 14 ROM images builds to its original's SHA-1, and Extended Color BASIC runs under XRoar as the chapter says |
 | 12 | The `asmb` dialect for `tr69` and `ca69 --dialect`, for sources written for TSC's FLEX assembler, with its macros; FLEX binaries from `ld69` | `cputest.txt` and flexemu's `source.dsk` sources build to the FLEX binaries ASMB makes from them (planned) |
+| 13 | A VS Code extension for ca69 sources and ld69's configuration files; `cl69`, a driver for ca69 and ld69, as `cl65` is for cc65's tools | The extension highlights, explains (hover, outline, go-to-definition) and builds sources, and is checked against ca69's keywords and mnemonics; `cl69` builds a program in one command (planned) |
 
 Decisions for milestone 10 are under "Documentation (milestone 10)";
 milestone 11's under "The a09 dialect (milestone 11)"; milestone
-12's under "The asmb dialect (milestone 12)".
+12's under "The asmb dialect (milestone 12)"; milestone 13's under
+"The VS Code extension and cl69 (milestone 13)".
 Decisions for milestones 5, 6, 8 and 9 are under "Milestones 5, 6, 8
 and 9"; for milestone 7, under "Translating legacy sources (milestone
 7)"; for milestones 8 and 9, also under "Libraries (milestone 8)" and
@@ -4728,7 +4979,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#84, a fix for issue #79, merged). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#84, a fix for issue #79, merged; milestone 13 planned). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5073,10 +5324,25 @@ definition is spelled, with a warning).
 | 4 | Macros, expanded by tr69. | |
 | 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
 
-**Next:** milestone 12, task 4 (macros, expanded by tr69). Milestone 11's tasks
-3 and 4 (`tools/cocorom_check.py`, and getting started on the CoCo)
-wait, as does the fix under "Fixes to make", until the user picks
-them.
+**Milestone 13 — planned.** A VS Code extension for ca69 sources and
+ld69's configuration files, and `cl69`, a driver for ca69 and ld69.
+Taken up before milestone 12's remaining tasks, at the user's
+request. Planned as these tasks (decisions, and questions for the
+plan's review, under "The VS Code extension and cl69 (milestone
+13)").
+
+| Task | Work | Status |
+|---|---|---|
+| 1 | The extension: both languages and grammars, `.cfg` detection, folding, problem matchers, their tests and CI; the manual's chapter. | |
+| 2 | Editor help: hover, completion, outline, go-to-definition. | |
+| 3 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | |
+| 4 | The extension's build tasks, run by cl69. Milestone 13 done. | |
+
+**Next:** milestone 13, task 1, once the plan's questions are
+settled. Then milestone 12, task 4 (macros, expanded by tr69).
+Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
+started on the CoCo) wait, as does the fix under "Fixes to make",
+until the user picks them.
 
 **Fixes made** (outside the milestone's tasks):
 
@@ -5102,7 +5368,9 @@ its own, when the user says):
 
 ## Open questions
 
-None at present. Settled before: milestone 12's five, before its
+Milestone 13's five, under "The VS Code extension and cl69
+(milestone 13)", to settle in review of its plan's PR. Settled
+before: milestone 12's five, before its
 plan's PR, under "The asmb dialect (milestone 12)" (each marked
 "decided"); milestone 11's four, after #76
 merged, under "The a09 dialect (milestone 11)" (each marked
