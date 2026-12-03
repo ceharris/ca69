@@ -159,7 +159,7 @@ void tr_end_line(Tr *t)
     sb_appendn(&t->body, sb_cstr(&t->cur), t->cur.len);
     sb_appendc(&t->body, '\n');
     t->map = xgrow(t->map, &t->mapcap, t->nmap + 1, sizeof *t->map);
-    t->map[t->nmap++] = t->pos;
+    t->map[t->nmap++] = t->map_at ? *t->map_at : t->pos;
     sb_clear(&t->cur);
     t->col = 0;
 }

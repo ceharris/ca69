@@ -20,7 +20,8 @@
  * characters: each is written in full, and two spellings that ASMB takes
  * as one name are an error. The command line's &A, &B and &C (tr69's -D)
  * are substituted into each line as it is read; LIB's file is read
- * where it is named, and RPT repeats the next line.
+ * where it is named, and RPT repeats the next line. Macros are expanded
+ * here, as ASMB expands them, with their IF-skips, EXITM and DUP.
  */
 
 #include <stdint.h>
@@ -28,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "common/diag.h"
 #include "common/fileio.h"
 #include "common/mem.h"
 #include "common/opcodes.h"
@@ -82,6 +84,13 @@ static int lower(int c)
 
 /* The deepest that LIB's files nest in ASMB. */
 #define LIB_DEPTH 12
+
+/* The deepest that macro calls nest in tr69, and the most lines one expansion reads. */
+#define CALL_DEPTH 64
+#define EXPANSION_LINES 1000000
+
+/* A macro's parameters, &0 (the call's label) to &9. */
+#define PARAMS 10
 
 /* A line's fields. */
 typedef struct Fields {
@@ -166,7 +175,48 @@ typedef struct Asmb {
     unsigned depth;   /* how deep in LIB's files the line is (0: a file on the command line) */
     int dp;           /* the page SETDP gave (0 to start), or -1 for none */
     const char *params[3]; /* &A, &B and &C, from -D; NULL if not given */
+    /* Macros: those defined (in this pass), the one whose lines are being
+       read (recording, at macros[rec], within rec_nest MACROs of its own),
+       and the calls being expanded, innermost last. */
+    struct Macro *macros;
+    size_t nmacros;
+    size_t macrocap;
+    bool recording;
+    size_t rec;
+    unsigned rec_nest;
+    struct Call *calls;
+    size_t ncalls;
+    size_t callcap;
+    SrcPos map_pos;   /* the outermost call's line, for the line map */
 } Asmb;
+
+/* A line of a macro's definition, and where it is. */
+typedef struct MacroLine {
+    char *s;
+    size_t n;
+    SrcPos pos;
+} MacroLine;
+
+/*
+ * A macro: found by the first 6 characters of its name, in lower case
+ * ("" for one whose definition is an error, which is never found), and
+ * the lines of its definition but comments and blank lines, which ASMB
+ * drops (and so doesn't count in an IF-skip; checked).
+ */
+typedef struct Macro {
+    char key[NAME_CHARS + 1];
+    char *name;
+    SrcPos pos;       /* the MACRO line */
+    MacroLine *lines;
+    size_t nlines;
+    size_t linecap;
+} Macro;
+
+/* A call being expanded, for the notes of messages from its lines. */
+typedef struct Call {
+    SrcPos pos;
+    const char *name;
+} Call;
 
 static Asmb *state(Tr *t)
 {
@@ -1709,25 +1759,25 @@ static void assemble_insn(Ctx *c)
 typedef enum Pseudo {
     PS_ORG, PS_EQU, PS_SET, PS_REG, PS_RMB, PS_FCB, PS_FDB, PS_FCC, PS_END, PS_ERR, PS_RPT,
     PS_SETDP,
-    PS_LIB, PS_IF, PS_IFN, PS_IFC, PS_IFNC, PS_ELSE, PS_ENDIF, PS_COMMENT, PS_UNSUPPORTED
+    PS_LIB, PS_IF, PS_IFN, PS_IFC, PS_IFNC, PS_ELSE, PS_ENDIF, PS_MACRO, PS_ENDM, PS_EXITM,
+    PS_DUP, PS_ENDD, PS_COMMENT, PS_UNSUPPORTED
 } Pseudo;
 
 static const struct {
     const char *name;
     Pseudo op;
 } pseudos[] = {
-    { "else", PS_ELSE },     { "end", PS_END },       { "endif", PS_ENDIF },
+    { "dup", PS_DUP },       { "else", PS_ELSE },     { "end", PS_END },
+    { "endd", PS_ENDD },     { "endif", PS_ENDIF },   { "endm", PS_ENDM },
     { "equ", PS_EQU },       { "err", PS_ERR },       { "fcb", PS_FCB },
     { "fcc", PS_FCC },       { "fdb", PS_FDB },       { "if", PS_IF },
-    { "ifc", PS_IFC },       { "ifn", PS_IFN },       { "ifnc", PS_IFNC },
-    { "lib", PS_LIB },       { "nam", PS_COMMENT },   { "opt", PS_COMMENT },
+    { "exitm", PS_EXITM },   { "ifc", PS_IFC },       { "ifn", PS_IFN },
+    { "ifnc", PS_IFNC },     { "lib", PS_LIB },       { "macro", PS_MACRO },
+    { "nam", PS_COMMENT },   { "opt", PS_COMMENT },
     { "org", PS_ORG },       { "pag", PS_COMMENT },   { "reg", PS_REG },
     { "rmb", PS_RMB },       { "rpt", PS_RPT },       { "set", PS_SET },
     { "setdp", PS_SETDP },
     { "spc", PS_COMMENT },   { "sttl", PS_COMMENT },  { "ttl", PS_COMMENT },
-    /* ASMB's, which the dialect doesn't read yet (milestone 12's later tasks). */
-    { "dup", PS_UNSUPPORTED },   { "endd", PS_UNSUPPORTED }, { "endm", PS_UNSUPPORTED },
-    { "exitm", PS_UNSUPPORTED }, { "macro", PS_UNSUPPORTED },
     /* RELASMB's, which the dialect leaves out. */
     { "base", PS_UNSUPPORTED },  { "common", PS_UNSUPPORTED }, { "define", PS_UNSUPPORTED },
     { "enddef", PS_UNSUPPORTED }, { "endcom", PS_UNSUPPORTED }, { "ext", PS_UNSUPPORTED },
@@ -1743,10 +1793,14 @@ static int find_pseudo(const char *mnemonic)
     return -1;
 }
 
+static bool is_if(Pseudo op)
+{
+    return op == PS_IF || op == PS_IFN || op == PS_IFC || op == PS_IFNC;
+}
+
 static bool is_conditional(Pseudo op)
 {
-    return op == PS_IF || op == PS_IFN || op == PS_IFC || op == PS_IFNC || op == PS_ELSE ||
-           op == PS_ENDIF;
+    return is_if(op) || op == PS_ELSE || op == PS_ENDIF;
 }
 
 /*
@@ -1779,9 +1833,10 @@ static size_t ifc_string(Ctx *c, size_t i, size_t *start, size_t *end)
  * The condition of IF, IFN, IFC or IFNC: whether its first branch is
  * assembled. With `*emit` set when tr69 can't tell (IF and IFN only);
  * `*text` is then ca69's expression for IF's value, and `*term` whether
- * it is a term.
+ * it is a term. `*after` is where the condition ends: at a ',' before a
+ * count of lines to skip, in an IF-skip.
  */
-static bool condition(Ctx *c, Pseudo op, bool *emit, StrBuf *text, bool *term)
+static bool condition(Ctx *c, Pseudo op, bool *emit, StrBuf *text, bool *term, size_t *after)
 {
     const Line *l = c->l;
     Tr *t = c->t;
@@ -1823,12 +1878,7 @@ static bool condition(Ctx *c, Pseudo op, bool *emit, StrBuf *text, bool *term)
             tr_error(t, col(c, i), "IFC needs two strings and a comma between them");
         truth = e1 - s1 == e2 - s2 && memcmp(l->s + s1, l->s + s2, e1 - s1) == 0;
     }
-    if (at(l, i) == ',') {
-        if (!c->quiet)
-            tr_error(t, col(c, i), "a count of lines to skip is ASMB's only in a macro");
-    } else {
-        check_end(c, i);
-    }
+    *after = i;
     return truth == (op == PS_IF || op == PS_IFC);
 }
 
@@ -1879,8 +1929,16 @@ static void conditional(Ctx *c, Pseudo op)
         }
     } else {
         StrBuf text = STRBUF_INIT;
-        bool term = false;
-        bool truth = outer && condition(c, op, &emit, &text, &term);
+        bool term = false, truth = false;
+        if (outer) {
+            size_t after;
+            truth = condition(c, op, &emit, &text, &term, &after);
+            /* In a macro, an IF with a count is read before this (if_skip). */
+            if (at(c->l, after) != ',')
+                check_end(c, after);
+            else if (!c->quiet)
+                tr_error(t, col(c, after), "a count of lines to skip is ASMB's only in a macro");
+        }
         emit = emit && outer;
         if (emit && c->quiet)
             not_only_errs(a);
@@ -1943,7 +2001,7 @@ static void pseudo(Ctx *c, Pseudo op)
         tr_error(t, 0, "ASMB allows no label on %s", op == PS_ORG ? "ORG" : "END");
         return;
     }
-    bool labelled = op != PS_EQU && op != PS_SET && op != PS_REG;
+    bool labelled = op != PS_EQU && op != PS_SET && op != PS_REG && op != PS_MACRO;
     if (labelled && c->f->label_end && !define(c, false))
         return;
     switch (op) {
@@ -1990,6 +2048,19 @@ static void pseudo(Ctx *c, Pseudo op)
     case PS_ELSE:
     case PS_ENDIF:
         break; /* handled before */
+    case PS_MACRO:
+        break; /* read before this (begin_macro) */
+    case PS_ENDM:
+        tr_error(t, col(c, c->f->op), "ENDM without MACRO");
+        break;
+    case PS_EXITM:
+    case PS_DUP:
+        tr_error(t, col(c, c->f->op), "%s is ASMB's only in a macro",
+                 op == PS_EXITM ? "EXITM" : "DUP");
+        break;
+    case PS_ENDD:
+        tr_error(t, col(c, c->f->op), "ENDD without DUP");
+        break;
     case PS_UNSUPPORTED:
         tr_error(t, col(c, c->f->op), "ASMB's %.*s isn't supported by tr69's asmb dialect",
                  (int)(c->f->op_end - c->f->op), c->l->s + c->f->op);
@@ -2207,6 +2278,430 @@ static bool translate_line(Tr *t, const Line *l)
 }
 
 /*
+ * Macros, expanded by tr69 (docs/PLAN.md, "The asmb dialect (milestone
+ * 12)", question 2): the translation has the definition and the call as
+ * comments, then the lines of the expansion, read as any other line. A
+ * definition's lines are kept as read (with &A-&C replaced); a call's
+ * parameters are put in for &0 to &9 in each, and its IF-skips, EXITM
+ * and DUP are followed here, as ASMB follows them.
+ */
+
+typedef bool (*LineFn)(Tr *, const Line *);
+
+static bool process(Tr *t, const char *path, const Line *l, LineFn fn);
+
+/* The key for the macro name at [i, i + len): its first 6 characters, in lower case. */
+static void macro_key(const Line *l, size_t i, size_t len, char key[NAME_CHARS + 1])
+{
+    size_t n = len < NAME_CHARS ? len : NAME_CHARS;
+    for (size_t k = 0; k < n; k++)
+        key[k] = (char)lower(at(l, i + k));
+    key[n] = '\0';
+}
+
+/*
+ * The macro the line calls: its mnemonic names one (macros come before
+ * ASMB's mnemonics and directives, and their names are read in any case,
+ * checked). -1 if it doesn't.
+ */
+static int find_macro(Tr *t, const Line *l, const Fields *f)
+{
+    Asmb *a = state(t);
+    size_t end = f->op;
+    while (is_name_char(at(l, end)))
+        end++;
+    if (end == f->op || (end < l->n && !is_blank(at(l, end))) || !a->nmacros)
+        return -1;
+    char key[NAME_CHARS + 1];
+    macro_key(l, f->op, end - f->op, key);
+    for (size_t k = 0; k < a->nmacros; k++) {
+        if (strcmp(a->macros[k].key, key) == 0)
+            return (int)k;
+    }
+    return -1;
+}
+
+/* MACRO: the definition starts, with the name in the label field. */
+static void begin_macro(Tr *t, const Line *l, const Fields *f)
+{
+    Asmb *a = state(t);
+    if (a->second)
+        line_as_comment(t, l);
+    a->macros = xgrow(a->macros, &a->macrocap, a->nmacros + 1, sizeof *a->macros);
+    Macro *m = &a->macros[a->nmacros];
+    memset(m, 0, sizeof *m);
+    m->pos = t->pos;
+    a->recording = true;
+    a->rec = a->nmacros++;
+    a->rec_nest = 0;
+    size_t len = f->label_end;
+    if (!len || !good_label(l, len)) {
+        if (a->second)
+            tr_error(t, 0, "MACRO needs the macro's name in its label field: a letter or '_', "
+                     "then letters, digits and '_'");
+        return;
+    }
+    if (a->emitted) {
+        if (a->second)
+            tr_error(t, 0, "tr69 needs to know the condition of the IF around the definition "
+                     "of '%.*s'", (int)len, l->s);
+        return;
+    }
+    char key[NAME_CHARS + 1];
+    macro_key(l, 0, len, key);
+    for (size_t k = 0; k + 1 < a->nmacros; k++) {
+        if (strcmp(a->macros[k].key, key) == 0) {
+            if (a->second)
+                tr_error(t, 0, "the macro '%.*s' is defined twice%s", (int)len, l->s,
+                         len > NAME_CHARS ? ": ASMB reads only a name's first 6 characters" : "");
+            return;
+        }
+    }
+    memcpy(m->key, key, sizeof key);
+    m->name = xstrndup(l->s, len);
+}
+
+/* A line of the definition being read: kept, but a comment or blank line; ENDM ends it. */
+static void record(Tr *t, const Line *l)
+{
+    Asmb *a = state(t);
+    if (a->second)
+        line_as_comment(t, l);
+    Fields f;
+    if (!split(l, &f))
+        return;
+    if (strcmp(f.mnemonic, "endm") == 0) {
+        if (!a->rec_nest) {
+            a->recording = false;
+            return;
+        }
+        a->rec_nest--;
+    } else if (strcmp(f.mnemonic, "macro") == 0) {
+        a->rec_nest++;
+    }
+    Macro *m = &a->macros[a->rec];
+    m->lines = xgrow(m->lines, &m->linecap, m->nlines + 1, sizeof *m->lines);
+    m->lines[m->nlines++] = (MacroLine){ xstrndup(l->s, l->n), l->n, t->pos };
+}
+
+/*
+ * A call's parameters, from its operand: items separated by commas, each
+ * up to a comma or a blank, or between '"'s, without them (it may then
+ * hold commas and blanks). A "'" is no delimiter: it stays in the item
+ * (checked). Returns where they end.
+ */
+static size_t read_params(Tr *t, const Line *l, size_t i, StrBuf params[PARAMS], int *nparams)
+{
+    *nparams = 0;
+    if (i >= l->n)
+        return i;
+    bool report = state(t)->second;
+    for (int n = 1;; n++) {
+        StrBuf item = STRBUF_INIT;
+        if (at(l, i) == '"') {
+            size_t start = ++i;
+            while (i < l->n && at(l, i) != '"')
+                i++;
+            if (i >= l->n && report)
+                tr_error(t, tr_column(l->s, start - 1), "the parameter has no closing '\"'");
+            sb_appendn(&item, l->s + start, i - start);
+            if (i < l->n)
+                i++;
+        } else {
+            size_t start = i;
+            while (i < l->n && !is_blank(at(l, i)) && at(l, i) != ',')
+                i++;
+            sb_appendn(&item, l->s + start, i - start);
+        }
+        if (n < PARAMS) {
+            sb_free(&params[n]);
+            params[n] = item;
+            *nparams = n;
+        } else {
+            if (report)
+                tr_error(t, tr_column(l->s, i), "ASMB passes at most %d parameters to a macro",
+                         PARAMS - 1);
+            sb_free(&item);
+        }
+        if (at(l, i) != ',')
+            return i;
+        i++;
+    }
+}
+
+/*
+ * A line of a definition with the call's parameters put in for &0 to &9,
+ * and "\&" made '&'. A parameter the call doesn't give is nothing, as
+ * ASMB's manual says, with a warning (once a call, in `*warned`): ASMB
+ * itself puts in text left from earlier calls (checked).
+ */
+static void put_params(Tr *t, const MacroLine *ml, const StrBuf params[PARAMS], int nparams,
+                       unsigned *warned, StrBuf *out)
+{
+    sb_clear(out);
+    for (size_t i = 0; i < ml->n; i++) {
+        char ch = ml->s[i], next = i + 1 < ml->n ? ml->s[i + 1] : '\0';
+        if (ch == '\\' && next == '&') {
+            sb_appendc(out, '&');
+            i++;
+        } else if (ch == '&' && is_digit((unsigned char)next)) {
+            int n = next - '0';
+            if (n > nparams && !(*warned & 1u << n) && state(t)->second) {
+                *warned |= 1u << n;
+                tr_warning(t, tr_column(ml->s, i), "the call gives no parameter %d, which "
+                           "tr69 makes nothing: ASMB puts in what an earlier call left", n);
+            }
+            const StrBuf *p = &params[n];
+            sb_appendn(out, sb_cstr(p), p->len);
+            i++;
+        } else {
+            sb_appendc(out, ch);
+        }
+    }
+}
+
+/* Close the IFs that a macro's lines opened, where EXITM leaves it. */
+static void close_ifs(Asmb *a, size_t depth)
+{
+    while (a->nconds > depth) {
+        Cond *k = &a->conds[--a->nconds];
+        free(k->test);
+        if (k->emitted)
+            a->emitted--;
+    }
+}
+
+/*
+ * For an IF, IFN, IFC or IFNC in a macro: false if it has no count of
+ * lines to skip (an IF that ENDIF ends). Otherwise, in `*count`, how many
+ * lines it skips: 0 if its condition doesn't hold (for IF and IFC, that
+ * it is true), and forwards or (negative) backwards if it does.
+ */
+static bool if_skip(Ctx *c, Pseudo op, long *count)
+{
+    Ctx q = *c;
+    q.quiet = true;
+    StrBuf text = STRBUF_INIT;
+    bool emit, term;
+    size_t i;
+    condition(&q, op, &emit, &text, &term, &i);
+    sb_clear(&text);
+    if (at(c->l, i) != ',') {
+        sb_free(&text);
+        return false;
+    }
+    bool skips = condition(c, op, &emit, &text, &term, &i);
+    sb_free(&text);
+    Tr *t = c->t;
+    if ((emit || state(t)->emitted) && !c->quiet)
+        tr_error(t, col(c, c->f->operand), "tr69 needs to know the condition of an IF that "
+                 "skips lines%s", emit ? "" : ", and of the IF around it");
+    size_t start = ++i;
+    int sign = at(c->l, i) == '-' ? -1 : 1;
+    if (at(c->l, i) == '-' || at(c->l, i) == '+')
+        i++;
+    long n = 0;
+    size_t digits = i;
+    while (is_digit(at(c->l, i)) && n <= 255)
+        n = n * 10 + (at(c->l, i++) - '0');
+    if ((i == digits || n > 255 || is_digit(at(c->l, i))) && !c->quiet) {
+        tr_error(t, col(c, start), "the count of lines to skip is a decimal number from "
+                 "-255 to 255");
+        n = 0;
+    }
+    check_end(c, i);
+    *count = skips && !emit ? sign * n : 0;
+    return true;
+}
+
+/* The directive a line of a definition is, as written (before parameters are put in). */
+static Pseudo macro_pseudo(const MacroLine *ml)
+{
+    Line l = { ml->s, ml->n };
+    Fields f;
+    int k = split(&l, &f) ? find_pseudo(f.mnemonic) : -1;
+    return k >= 0 ? pseudos[k].op : PS_UNSUPPORTED;
+}
+
+/* The notes of a message from a macro's lines: each call it is in. */
+static void call_notes(void *ctx)
+{
+    Tr *t = ctx;
+    Asmb *a = state(t);
+    if (!a)
+        return;
+    for (size_t k = a->ncalls; k-- > 0;)
+        diag_note(&a->calls[k].pos, "in a call of macro '%s'", a->calls[k].name);
+}
+
+/*
+ * The lines of macro `mi`'s expansion, for the call `l`. Messages are
+ * at the lines of the definition, with a note at the call; the line map
+ * gives the outermost call's line for them all. False after END.
+ */
+static bool expand(Tr *t, size_t mi, const StrBuf params[PARAMS], int nparams, LineFn fn)
+{
+    Asmb *a = state(t);
+    /* A definition inside this one may move the table, but not these lines. */
+    const MacroLine *lines = a->macros[mi].lines;
+    size_t nlines = a->macros[mi].nlines;
+    size_t ifs = a->nconds;
+    bool in_dup = false;
+    size_t dup_start = 0;
+    long dup_left = 0;
+    unsigned long count = 0;
+    bool reading = true;
+    unsigned warned = 0;
+    StrBuf buf = STRBUF_INIT;
+    for (size_t idx = 0; idx < nlines && reading;) {
+        if (++count > EXPANSION_LINES) {
+            if (a->second)
+                tr_error(t, SIZE_MAX, "the expansion reads more than %d lines: an IF-skip that "
+                         "loops forever?", EXPANSION_LINES);
+            break;
+        }
+        t->pos = lines[idx].pos;
+        put_params(t, &lines[idx], params, nparams, &warned, &buf);
+        Line l = { sb_cstr(&buf), buf.len };
+        size_t next = idx + 1;
+        Fields f;
+        int k = -1;
+        if (!a->recording && split(&l, &f) && active(t) && find_macro(t, &l, &f) < 0 &&
+            (k = find_pseudo(f.mnemonic)) >= 0) {
+            Ctx c = { t, &l, &f, !a->second };
+            Pseudo op = pseudos[k].op;
+            long skip = 0;
+            if (op == PS_EXITM) {
+                if (a->second)
+                    line_as_comment(t, &l);
+                close_ifs(a, ifs);
+                break;
+            }
+            if (op == PS_DUP || op == PS_ENDD || (is_if(op) && if_skip(&c, op, &skip))) {
+                if (a->second)
+                    line_as_comment(t, &l);
+                if (op == PS_DUP) {
+                    Ex e;
+                    check_end(&c, expr(&c, f.operand, &e, 0));
+                    size_t end = next;
+                    while (end < nlines && macro_pseudo(&lines[end]) != PS_ENDD)
+                        end++;
+                    if (in_dup) {
+                        if (a->second)
+                            tr_error(t, col(&c, f.op), "a DUP inside a DUP, which ASMB doesn't "
+                                     "allow");
+                    } else if (end >= nlines) {
+                        if (a->second)
+                            tr_error(t, col(&c, f.op), "DUP has no ENDD in the macro");
+                    } else if (known_value(&c, &e, "DUP")) {
+                        dup_left = e.value;
+                        if (e.value < 1 || e.value > 255) {
+                            if (a->second)
+                                tr_error(t, col(&c, f.operand), "DUP's count, %ld, is outside "
+                                         "1-255", (long)e.value);
+                            dup_left = 1;
+                        }
+                        in_dup = true;
+                        dup_start = next;
+                    }
+                    sb_free(&e.text);
+                } else if (op == PS_ENDD) {
+                    if (!in_dup && a->second)
+                        tr_error(t, col(&c, f.op), "ENDD without DUP");
+                    else if (in_dup && --dup_left > 0)
+                        next = dup_start;
+                    else
+                        in_dup = false;
+                } else if (skip > 0) {
+                    /* Past the last line, the expansion ends (checked). */
+                    next = idx + 1 + (size_t)skip;
+                } else if (skip < 0) {
+                    /* -1 is the line before; before the first, the first (checked). */
+                    next = (size_t)-skip > idx ? 0 : idx - (size_t)-skip;
+                }
+                idx = next;
+                continue;
+            }
+        }
+        reading = process(t, NULL, &l, fn);
+        idx = next;
+    }
+    sb_free(&buf);
+    return reading;
+}
+
+/*
+ * A call of macro `mi`: the call as a comment, its label (which ASMB
+ * defines, as well as making it &0), and the expansion.
+ */
+static bool call_macro(Tr *t, size_t mi, const Line *l, const Fields *f, LineFn fn)
+{
+    Asmb *a = state(t);
+    Macro *m = &a->macros[mi];
+    if (a->second) {
+        size_t end = f->op;
+        while (is_name_char(at(l, end)))
+            end++;
+        size_t len = strlen(m->name);
+        bool same = end - f->op == len;
+        for (size_t k = 0; same && k < len; k++)
+            same = lower(at(l, f->op + k)) == lower((unsigned char)m->name[k]);
+        if (!same)
+            tr_warning(t, tr_column(l->s, f->op), "'%.*s' is the macro '%s' to ASMB, which "
+                       "reads only a name's first %d characters", (int)(end - f->op),
+                       l->s + f->op, m->name, NAME_CHARS);
+        line_as_comment(t, l);
+    }
+    bool reading = true;
+    if (f->label_end) {
+        Line label = { l->s, f->label_end };
+        reading = fn(t, &label);
+    }
+    if (a->ncalls >= CALL_DEPTH) {
+        if (a->second)
+            tr_error(t, tr_column(l->s, f->op), "macro calls nest more than %d deep", CALL_DEPTH);
+        return reading;
+    }
+    StrBuf params[PARAMS];
+    for (int k = 0; k < PARAMS; k++)
+        sb_init(&params[k]);
+    sb_appendn(&params[0], l->s, f->label_end);
+    int nparams;
+    read_params(t, l, f->operand, params, &nparams);
+
+    a->calls = xgrow(a->calls, &a->callcap, a->ncalls + 1, sizeof *a->calls);
+    a->calls[a->ncalls++] = (Call){ t->pos, m->name };
+    SrcPos saved = t->pos;
+    bool outermost = !t->map_at;
+    if (outermost) {
+        a->map_pos = t->pos;
+        t->map_at = &a->map_pos;
+    }
+    if (reading)
+        reading = expand(t, mi, params, nparams, fn);
+    if (outermost)
+        t->map_at = NULL;
+    t->pos = saved;
+    a->ncalls--;
+    for (int k = 0; k < PARAMS; k++)
+        sb_free(&params[k]);
+    return reading;
+}
+
+/* Forget the macros defined (for the next pass, or at the end). */
+static void free_macros(Asmb *a)
+{
+    for (size_t k = 0; k < a->nmacros; k++) {
+        for (size_t n = 0; n < a->macros[k].nlines; n++)
+            free(a->macros[k].lines[n].s);
+        free(a->macros[k].lines);
+        free(a->macros[k].name);
+    }
+    a->nmacros = 0;
+    a->recording = false;
+}
+
+/*
  * Reading the sources. Each line has &A, &B and &C replaced by -D's
  * texts (by nothing if not given), and "\&" before one of them by '&',
  * as ASMB reads its command line's parameters; messages give columns in
@@ -2231,7 +2726,10 @@ static void substitute(Asmb *a, const Line *l, StrBuf *out)
     }
 }
 
-/* Whether the line is one that RPT repeats: not a conditional, LIB or RPT. */
+/*
+ * Whether the line is one that RPT repeats: not a conditional, LIB, RPT,
+ * END or a macro's directive. A macro's call is repeated (checked).
+ */
 static bool repeatable(const Line *l)
 {
     Fields f;
@@ -2241,7 +2739,8 @@ static bool repeatable(const Line *l)
     if (k < 0)
         return true;
     Pseudo op = pseudos[k].op;
-    return !is_conditional(op) && op != PS_LIB && op != PS_RPT && op != PS_END;
+    return !is_conditional(op) && op != PS_LIB && op != PS_RPT && op != PS_END &&
+           op != PS_MACRO && op != PS_ENDM && op != PS_EXITM && op != PS_DUP && op != PS_ENDD;
 }
 
 /* The directory part of `path`, with its separator ("" if none). */
@@ -2295,8 +2794,6 @@ static char *find_lib(Tr *t, const char *from, const char *spec, size_t n)
     return NULL;
 }
 
-typedef bool (*LineFn)(Tr *, const Line *);
-
 static void read_source(Tr *t, const char *path, const char *text, size_t len, LineFn fn);
 
 /* LIB's file, read where the LIB is, for the line just read in `path`. */
@@ -2322,7 +2819,47 @@ static void read_lib(Tr *t, const char *path, const Line *l, LineFn fn)
     free(file);
 }
 
-/* Each line of a source, with RPT's repetitions and LIB's files. */
+/*
+ * A line, read from `path` or (if NULL) from a macro's expansion: with
+ * RPT's repetitions, LIB's file, and a macro's definition or call. False
+ * after END.
+ */
+static bool process(Tr *t, const char *path, const Line *l, LineFn fn)
+{
+    Asmb *a = state(t);
+    if (a->recording) {
+        record(t, l);
+        return true;
+    }
+    unsigned n = a->repeat && repeatable(l) ? a->repeat : 1;
+    a->repeat = 0;
+    bool reading = true;
+    for (unsigned k = 0; k < n && reading; k++) {
+        Fields f;
+        if (split(l, &f) && active(t)) {
+            int m = find_macro(t, l, &f);
+            if (m >= 0) {
+                reading = call_macro(t, (size_t)m, l, &f, fn);
+                continue;
+            }
+            if (strcmp(f.mnemonic, "macro") == 0) {
+                begin_macro(t, l, &f);
+                return true;
+            }
+        }
+        reading = fn(t, l);
+        if (a->lib && !path) {
+            a->lib = false;
+            if (a->second)
+                tr_error(t, SIZE_MAX, "LIB in a macro, which ASMB doesn't allow");
+        } else if (a->lib) {
+            read_lib(t, path, l, fn);
+        }
+    }
+    return reading;
+}
+
+/* Each line of a source. */
 static void read_source(Tr *t, const char *path, const char *text, size_t len, LineFn fn)
 {
     Asmb *a = state(t);
@@ -2346,12 +2883,7 @@ static void read_source(Tr *t, const char *path, const char *text, size_t len, L
             if (a->second)
                 line_as_comment(t, &l);
         } else {
-            unsigned n = a->repeat && repeatable(&l) ? a->repeat : 1;
-            a->repeat = 0;
-            for (unsigned k = 0; k < n && reading; k++)
-                reading = fn(t, &l);
-            if (a->lib)
-                read_lib(t, path, &l, fn);
+            reading = process(t, path, &l, fn);
         }
         p = nl ? nl + 1 : end;
     }
@@ -2380,6 +2912,8 @@ void asmb_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs)
             a.params[name[0] - 'A'] = opt->defines[i].text ? opt->defines[i].text : "";
     }
 
+    diag_set_context(call_notes, t);
+
     /* The first pass: which lines are assembled, what they define, and the
        column for tr69's own lines. */
     read_all(t, srcs, nsrcs, find_definitions);
@@ -2403,12 +2937,21 @@ void asmb_translate(Tr *t, const Tr69Source *srcs, size_t nsrcs)
     a.repeat = 0;
     a.lib = false;
     a.transfer = false;
+    free_macros(&a);
     t->pos = SRCPOS_NONE;
     read_all(t, srcs, nsrcs, translate_line);
+    if (a.recording) {
+        t->pos = a.macros[a.rec].pos;
+        tr_error(t, SIZE_MAX, "MACRO without ENDM");
+    }
     if (a.nconds) {
         t->pos.col = 0;
         tr_error(t, SIZE_MAX, "an IF has no ENDIF");
     }
+    free_macros(&a);
+    free(a.macros);
+    free(a.calls);
+    diag_set_context(NULL, NULL);
     for (size_t i = 0; i < a.nconds; i++)
         free(a.conds[i].test);
     free(a.conds);
