@@ -1280,7 +1280,8 @@ endforeach()
 # on where the tree is.
 set(TR69_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/tr69)
 foreach(f sample.asm error.asm far.asm tokens.asm parens.asm a09-first.asm a09-second.asm
-          a09-errors.asm asmb-main.asm asmb-lib.txt asmb-errors.asm)
+          a09-errors.asm asmb-main.asm asmb-lib.txt asmb-errors.asm asmb-macros.asm
+          asmb-macro-errors.asm)
     configure_file(data/tr69/${f} ${TR69_TEST_DIR}/${f} COPYONLY)
 endforeach()
 function(tr69_output_test name expected)
@@ -1386,7 +1387,7 @@ tr69_message_test(tr69_asmb_if_skip
     "asmb-errors.asm:7:18: error: a count of lines to skip is ASMB's only in a macro"
     --dialect asmb -o none.s asmb-errors.asm)
 tr69_message_test(tr69_asmb_unsupported
-    "asmb-errors.asm:8:9: error: ASMB's MACRO isn't supported by tr69's asmb dialect"
+    "asmb-errors.asm:8:9: error: ASMB's GLOBAL isn't supported by tr69's asmb dialect"
     --dialect asmb -o none.s asmb-errors.asm)
 tr69_message_test(tr69_asmb_condition
     "asmb-errors.asm:9:17: error: tr69 needs to know IF's condition"
@@ -1394,6 +1395,43 @@ tr69_message_test(tr69_asmb_condition
 tr69_message_test(tr69_asmb_label
     "asmb-errors.asm:12:1: error: ASMB can't read the label 'BAD:'"
     --dialect asmb -o none.s asmb-errors.asm)
+# Macros: the definition and the call as comments, then the expansion's
+# lines, all at the call's line; a call inside a macro, an IF-skip loop.
+tr69_output_test(tr69_asmb_macro_lines tr69/asmb-macros.lines
+    $<TARGET_FILE:tr69> --dialect asmb --dump-lines asmb-macros.asm)
+tr69_message_test(tr69_asmb_macro_no_name
+    "asmb-macro-errors.asm:1:1: error: MACRO needs the macro's name in its label field"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
+tr69_message_test(tr69_asmb_macro_twice
+    "asmb-macro-errors.asm:7:1: error: the macro 'TWO' is defined twice"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
+tr69_message_test(tr69_asmb_macro_no_parameter
+    "asmb-macro-errors.asm:5:20: warning: the call gives no parameter 2, which tr69 makes nothing: ASMB puts in what an earlier call left\nasmb-macro-errors.asm:9: note: in a call of macro 'TWO'"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
+tr69_message_test(tr69_asmb_exitm
+    "asmb-macro-errors.asm:10:9: error: EXITM is ASMB's only in a macro"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
+tr69_message_test(tr69_asmb_dup
+    "asmb-macro-errors.asm:11:9: error: DUP is ASMB's only in a macro"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
+tr69_message_test(tr69_asmb_endd
+    "asmb-macro-errors.asm:12:9: error: ENDD without DUP"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
+tr69_message_test(tr69_asmb_endm
+    "asmb-macro-errors.asm:13:9: error: ENDM without MACRO"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
+tr69_message_test(tr69_asmb_macro_long_name
+    "asmb-macro-errors.asm:17:9: warning: 'LONGMAC2' is the macro 'LONGMAC1' to ASMB, which reads only a name's first 6 characters"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
+tr69_message_test(tr69_asmb_skip_unknown
+    "asmb-macro-errors.asm:19:17: error: tr69 needs to know the condition of an IF that skips lines\nasmb-macro-errors.asm:22: note: in a call of macro 'SKIP'"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
+tr69_message_test(tr69_asmb_dup_count
+    "asmb-macro-errors.asm:24:17: error: DUP's count, 300, is outside 1-255"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
+tr69_message_test(tr69_asmb_no_endm
+    "asmb-macro-errors.asm:29: error: MACRO without ENDM"
+    --dialect asmb -o none.s asmb-macro-errors.asm)
 tr69_message_test(tr69_a09_no_features
     "the a09 dialect has no feature 'parentheses' \\(it has none\\)"
     --dialect a09 --dialect-feature parentheses a09-first.asm)

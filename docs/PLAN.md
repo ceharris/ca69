@@ -4643,6 +4643,74 @@ above marked as the manual's):
   sizes came out simpler with ca69's `.setdp` than with tr69's own
   addresses.
 
+### The asmb dialect's macros as built (milestone 12, task 4)
+
+Checked against ASMB in flexemu (`tools/asmbref.py list`) where the
+manual is silent or wrong:
+
+- **Where they are expanded.** In the line reader (`process` in
+  `asmb.c`), beneath both passes, so each pass sees the expansion's
+  lines as it sees a file's: a call goes through the conditionals,
+  `SET`, `IF`s and the rest as any line does. Macros are defined anew
+  in each pass. A `MACRO` in a branch ASMB skips defines nothing (its
+  lines are skipped, checked).
+- **Definitions.** `NAME MACRO` ... `ENDM`, counting the `MACRO`s and
+  `ENDM`s of definitions inside it. Comment and blank lines are dropped
+  (checked: an IF-skip doesn't count them). A macro's name is found by
+  its first 6 characters in any case (`LONGMAC2` calls `LONGMAC1`, with
+  a warning; `nop` calls `NOP`, checked), before ASMB's mnemonics and
+  directives (a macro may replace one). A second definition is an
+  error. A definition is written as comments.
+- **Calls.** The call is a comment, then its label alone (ASMB defines
+  it at the address, as well as making it `&0`, checked), then the
+  expansion's lines. Parameters are separated by commas, each up to a
+  comma or a blank, or between `"`s, which are dropped and may enclose
+  commas and blanks; a `'` is no delimiter (`'X'` stays `'X'`, and
+  `'A,B'` is two parameters, checked). `&0`-`&9` are put in anywhere in
+  a line, `\&` is `&`. **A parameter the call leaves out is nothing**,
+  as the manual says, with a warning: ASMB itself puts in text left by
+  earlier calls (after `MA A,B,C`, `MB X` has `&2` = `B` but `&3`
+  empty, and later calls read bytes like $D3; checked), which no
+  translation can reproduce. The corpus gives every parameter it uses.
+  `RPT` before a call repeats the call (checked).
+- **IF-skips** (`IF expr,n`, and `IFN`, `IFC`, `IFNC`): skip when the
+  condition holds; `+n` goes to the line `n+1` after, `-n` to the line
+  `n` before (`-1` is the line before the IF), counting the lines kept;
+  past the last line the expansion ends, before the first it goes to
+  the first (all checked). tr69 needs to know the condition. In a branch
+  ASMB skips, an IF-skip nests as an IF, needing an `ENDIF` (checked).
+  The IF-skip is a comment. An expansion that reads more than a million
+  lines is an error (a loop that never ends).
+- **`EXITM`** ends the expansion, closing the IFs it opened (`IFNC
+  &2,YES` / `EXITM` / `ENDIF`, whose `ENDIF` is never read). **`DUP n`
+  ... `ENDD`** repeats its lines 1 to 255 times; not nested. Outside a
+  macro, `EXITM`, `DUP`, `ENDD` and `ENDM` are errors, and `LIB` in a
+  macro is one, as the manual says.
+- **Messages and the line map.** tr69's messages from an expansion's
+  lines are at the definition's lines, with a note at each call ("in a
+  call of macro 'NAME'"), as ca69's are; the line map gives all of an
+  expansion's lines the outermost call's line (`Tr.map_at`), so ca69
+  --dialect's messages and `--dump-lines` show the call.
+- **Where ASMB fails.** A call inside a definition (`TWICE MACRO` /
+  `PUT &1,&2`) is an error in ASMB's second pass ("UNRECOGNIZABLE
+  MNEMONIC OR MACRO", the address moving on 5 bytes), and so is a
+  parameter as the mnemonic or in the label field of a definition's
+  line (`&3` as the manual's example has it, `&0X`), though ASMB's
+  expansions use them (checked). tr69 expands them without complaint;
+  `tests/asmb/` leaves them out, and `tr69_asmb_macro_lines` checks a
+  call inside a macro.
+- **Tests**: `tests/asmb/macro` (parameters, `&0`, `\&`, `"`s, names in
+  any case, a macro replacing a mnemonic, a definition inside one, `RPT`
+  before a call, `IFC` on a parameter) and `mskip` (IF-skips forwards,
+  backwards, past both ends, in a skipped branch; `EXITM`; `DUP`)
+  against ASMB's binaries; `tr69_asmb_macro_lines` and the messages
+  (`asmb-macro-errors.asm`).
+- **The corpus**: `euler.txt`, `pi.txt` and `sqroot.txt` now translate,
+  assemble and link to their `.CMD`s exactly, as the other 27 of the 30
+  sources ASMB assembles do (with `keytest.asm` compared with ASMB's own
+  build, as before: its `.CMD` on the disk differs).
+- Size: about 470 lines of non-test source (estimate 500).
+
 ### The VS Code extension and cl69 (milestone 13)
 
 Planned 2026-12-03, at the user's request, before milestone 12's
@@ -5623,7 +5691,7 @@ definition is spelled, with a warning).
 | 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | merged (#81) |
 | 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, `RPT`, conditionals, `&A`–`&C`, `END`'s transfer address. | merged (#82) |
 | 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics. | merged (#83) |
-| 4 | Macros, expanded by tr69. | |
+| 4 | Macros, expanded by tr69. | PR open |
 | 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
 
 **Milestone 13 — done.** A VS Code extension for ca69 sources and

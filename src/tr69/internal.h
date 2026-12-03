@@ -72,6 +72,8 @@ typedef struct Tr {
     bool upper;    /* write directives in upper case (the line's mnemonic is) */
     size_t indent; /* column for tr69's own statements */
     SrcPos pos;    /* the source line being translated */
+    const SrcPos *map_at; /* if not NULL, the source line the line map gives for the lines
+                             written (asmb: a macro call's, for the lines of its expansion) */
     StrBuf body;   /* the translation, without its first lines */
     SrcPos *map;   /* the source line of each line of `body` */
     size_t nmap;

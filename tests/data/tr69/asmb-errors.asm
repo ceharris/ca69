@@ -5,7 +5,7 @@ LONGLABEL FCB   1
 INSIDE  NOP
         ENDIF
         IF      1,2
-        MACRO
+        GLOBAL  X
         IF      LATER
         ENDIF
 LATER   EQU     1

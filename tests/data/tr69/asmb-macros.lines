@@ -1,0 +1,28 @@
+-	; Translated by tr69 from asmb-macros.asm (asmb dialect).
+-	        .setcpu "6809"
+asmb-macros.asm:1	; Macros: a definition, as comments; a call, as a comment, with its
+asmb-macros.asm:2	; label; the lines of its expansion; a call inside a macro, and an
+asmb-macros.asm:3	; IF-skip that loops.
+asmb-macros.asm:4	        .SEGMENT "ORG_0100"
+asmb-macros.asm:4	        .ORG    $100
+asmb-macros.asm:5	; PAIR    MACRO
+asmb-macros.asm:6	;       FCB     &1,&2   &1 and &2
+asmb-macros.asm:7	;       ENDM
+asmb-macros.asm:8	N       .SET    0
+asmb-macros.asm:9	; COUNT   MACRO
+asmb-macros.asm:10	; N       SET     N+1
+asmb-macros.asm:11	;       PAIR    N,&1
+asmb-macros.asm:12	;       IF      N<2,-2
+asmb-macros.asm:13	;       ENDM
+asmb-macros.asm:14	; START   COUNT   $FF
+asmb-macros.asm:14	START:
+asmb-macros.asm:14	N       .SET    N+1
+asmb-macros.asm:14	;       PAIR    N,$FF
+asmb-macros.asm:14	        .BYTE   N, $FF ; N and $FF
+asmb-macros.asm:14	;       IF      N<2,-2
+asmb-macros.asm:14	N       .SET    N+1
+asmb-macros.asm:14	;       PAIR    N,$FF
+asmb-macros.asm:14	        .BYTE   N, $FF ; N and $FF
+asmb-macros.asm:14	;       IF      N<2,-2
+asmb-macros.asm:15	__TRANSFER =    START ; END: the transfer address
+asmb-macros.asm:15	        .EXPORT __TRANSFER
