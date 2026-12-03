@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(ca69
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Cross-assembler and linker for the Motorola 6809 and Hitachi 6309"
     LANGUAGES C)
 

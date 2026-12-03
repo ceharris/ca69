@@ -611,7 +611,7 @@ The time of assembly, in seconds since the start of 1970.
 
 ### `.version`
 
-ca69's version, as major × $100 + minor: `$0001` for 0.1.
+ca69's version, as major × $100 + minor: `$0100` for 1.0.
 
 ### `.xmatch`
 
