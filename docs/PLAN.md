@@ -5396,7 +5396,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#102, the VS Code extension's icon, merged). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#103, `tools/provenance.py`, merged). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5758,7 +5758,13 @@ by the user, as proposed, after #86 merged.
 
 **Open PRs** (2026-12-03): none.
 
-The last to merge, #102, gave the VS Code extension its icon: the
+The last to merge, #103, added `tools/provenance.py`, which checks
+that nothing in the repository was copied from the reference sources
+(the legacy sources, the other assemblers' and emulators' C, cc65's
+documentation): the first item of the checklist for making the
+repository public, under "Making the repository public" in
+`CLAUDE.md`, where its results of 2026-12-03 (nothing to fix) are
+recorded. Before it, #102 gave the VS Code extension its icon: the
 6/9 monogram, "69" with the 9 being the 6 (Space Grotesk Bold's,
 outlined) turned half a turn, white and orange on navy, chosen by the
 user from four concepts. `editors/vscode/images/icon.svg` is its
@@ -5782,9 +5788,11 @@ RelWithDebInfo, started by hand) and `tools/linux-ci/check.sh
 `CLAUDE.md`. Its workflow hasn't run yet; it runs at the user's word,
 before a release.
 
-**Next:** no milestone is planned after 13 and 12, both done. Open
-work is #102; what comes next is the user's to choose (a release, see
-"Releasing" in `CLAUDE.md`, or a new milestone).
+**Next:** no milestone is planned after 13 and 12, both done. What
+comes next is the user's to choose: making the repository public (the
+checklist in `CLAUDE.md`, whose remaining items are decisions for the
+user), a release (see "Releasing" in `CLAUDE.md`), or a new
+milestone.
 
 **Fixes made** (outside the milestone's tasks):
 
