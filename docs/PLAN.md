@@ -5215,7 +5215,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#95, `ld69 -D` as `ca69 -D`, merged; no PR open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#96, a09's names of 32 characters, merged; #97, `@vscode/vsce` 4, open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5588,8 +5588,7 @@ before a release.
 
 **Next:** milestone 12, task 4 (macros, expanded by tr69).
 Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
-started on the CoCo) wait, as does the fix under "Fixes to make"
-(#89), until the user picks them.
+started on the CoCo) wait until the user picks them.
 
 **Fixes made** (outside the milestone's tasks):
 
@@ -5612,16 +5611,15 @@ started on the CoCo) wait, as does the fix under "Fixes to make"
   ld65 rejects a name alone ("Invalid definition: 'S'"), so that is
   ld69's own, listed in the manual's differences from ld65. `-L`
   still takes its directory in the next word only.
+- **a09's names are their first 32 characters** (decided by the user,
+  2026-12-03; issue #89, merged in #96). The a09 dialect finds a name
+  by its first 32 characters, as a09 1.68 does: a use spelled
+  otherwise than its definition is written as the definition is, with
+  a warning, two definitions a09 takes as one name are an error, and
+  so is a `SYMLEN` below 32 (see "The a09 dialect (milestone 11)").
 
 **Fixes to make** (outside the milestone's tasks; each a small PR of
-its own, when the user says):
-
-- **a09's names are their first 32 characters** (decided by the user,
-  2026-12-03; issue #89). a09 1.68 counts only a name's first 32
-  characters: a 290-character prefix of a 300-character name is the
-  same name, without a message. The dialect counts every character
-  (since #88). Follow a09, with a use written as its definition is
-  spelled and a warning, as the asmb dialect does for ASMB's 6.
+its own, when the user says): none at present.
 
 ## Open questions
 
