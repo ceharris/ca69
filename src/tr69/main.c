@@ -37,6 +37,7 @@ static void usage(FILE *out)
           "                   group terms, within its left-to-right order)\n"
           "  --ld-config FILE Write a linker configuration for the translation to\n"
           "                   FILE: each ORG at its address, the output as S-records\n"
+          "                   (a FLEX binary for asmb)\n"
           "  -h, --help       Show this help and exit\n"
           "  -V, --version    Show the version and exit\n"
           "\n"
@@ -116,23 +117,6 @@ static bool parse_define(const char *arg, Tr69Define *d, char **name)
     (*name)[len] = '\0';
     d->name = *name;
     d->value = (int32_t)(uint32_t)(v & 0xFFFFFFFF);
-    return true;
-}
-
-/*
- * Parse -D's argument for the asmb dialect, NAME[=TEXT], NAME being A, B
- * or C (a command-line parameter of ASMB's), into `d`, its name and text
- * pointing into `arg`'s copy in `*name` (which the caller frees).
- */
-static bool parse_parameter(const char *arg, Tr69Define *d, char **name)
-{
-    if (arg[0] < 'A' || arg[0] > 'C' || (arg[1] != '\0' && arg[1] != '='))
-        return false;
-    *name = xstrdup(arg);
-    (*name)[1] = '\0';
-    d->name = *name;
-    d->value = 0;
-    d->text = arg[1] ? *name + 2 : "";
     return true;
 }
 
@@ -227,7 +211,7 @@ int main(int argc, char **argv)
     if (diag_error_count() == 0) {
         if (!dialect)
             diag_error(NULL, "no dialect given: name the legacy assembler with --dialect "
-                             "(as9)");
+                             "(a09, as9 or asmb)");
         else if (!tr69_find_dialect(dialect, &opt.dialect))
             diag_error(NULL, "tr69 has no dialect '%s' (it has a09, as9 and asmb)", dialect);
         for (size_t i = 0; diag_error_count() == 0 && i < nfeatures; i++) {
@@ -241,7 +225,7 @@ int main(int argc, char **argv)
         for (size_t i = 0; diag_error_count() == 0 && i < ndefine_args; i++) {
             const char *def = define_args[i];
             if (opt.dialect == TR69_DIALECT_ASMB) {
-                if (parse_parameter(def, &defines[ndefines], &names[ndefines]))
+                if (tr69_parse_parameter(def, &defines[ndefines], &names[ndefines]))
                     ndefines++;
                 else
                     diag_error(NULL, "invalid parameter '%s' (use A=TEXT, B=TEXT or C=TEXT, "

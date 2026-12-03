@@ -28,7 +28,10 @@ static void usage(FILE *out)
           "  --cpu CPU        Target CPU: 6809 (default) or 6309\n"
           "  -D NAME[=VALUE]  Define a constant (default 0) before the first line;\n"
           "                   VALUE is decimal, $hex or 0xhex. With --dialect a09,\n"
-          "                   the value a09's -D gives, which decides its ifs\n"
+          "                   the value a09's -D gives, which decides its ifs;\n"
+          "                   with --dialect asmb, NAME is A, B or C, and VALUE\n"
+          "                   the text of ASMB's command-line parameter &A, &B or\n"
+          "                   &C (empty if not given)\n"
           "  --feature NAME   Turn on a feature (as .feature): lt_gt_bytes, or one\n"
           "                   that changes how text is read (the manual lists\n"
           "                   them, in \"Running ca69\")\n"
@@ -50,15 +53,17 @@ static void usage(FILE *out)
           "  --pagelength N   Split the listing into pages of N lines: 32 to 127,\n"
           "                   or -1 for no pages (the default; .pagelength wins)\n"
           "  --dialect NAME   The file is written for a legacy assembler: as9 (the\n"
-          "                   Motorola freeware 6809 assembler) or a09 (L. C.\n"
-          "                   Benschop's and Hermann Seib's). It is translated as\n"
-          "                   tr69 translates it, and assembled\n"
+          "                   Motorola freeware 6809 assembler), a09 (L. C.\n"
+          "                   Benschop's and Hermann Seib's) or asmb (TSC's 6809\n"
+          "                   assembler under FLEX). It is translated as tr69\n"
+          "                   translates it, and assembled\n"
           "  --dialect-feature NAME\n"
           "                   With --dialect, read the dialect with an extension:\n"
           "                   parentheses (as9: group terms, within its\n"
           "                   left-to-right order)\n"
           "  --ld-config FILE With --dialect, write a linker configuration for the\n"
-          "                   translation to FILE: each ORG at its address\n"
+          "                   translation to FILE: each ORG at its address, the\n"
+          "                   output as S-records (a FLEX binary for asmb)\n"
           "  -h, --help       Show this help and exit\n"
           "  -V, --version    Show the version and exit\n"
           "\n"
@@ -366,17 +371,22 @@ int ca69_main(int argc, char **argv)
     char **names = xcalloc((size_t)argc, sizeof *names);
     const char **features = xcalloc((size_t)argc, sizeof *features);
     size_t nfeatures = 0;
+    /* -D's arguments, read once the dialect is known. */
+    const char **define_args = xcalloc((size_t)argc, sizeof *define_args);
+    size_t ndefine_args = 0;
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             usage(stdout);
             free_options(dirs, bin_dirs, defines, names);
             free(features);
+            free(define_args);
             return 0;
         } else if (strcmp(arg, "-V") == 0 || strcmp(arg, "--version") == 0) {
             printf("ca69 %s\n", CA69_VERSION_STRING);
             free_options(dirs, bin_dirs, defines, names);
             free(features);
+            free(define_args);
             return 0;
         } else if (strcmp(arg, "-o") == 0) {
             if (i + 1 < argc)
@@ -408,10 +418,8 @@ int ca69_main(int argc, char **argv)
             const char *def = arg[2] ? arg + 2 : i + 1 < argc ? argv[++i] : NULL;
             if (!def)
                 diag_error(NULL, "-D needs a definition (NAME or NAME=VALUE)");
-            else if (!parse_define(def, &defines[opt.ndefines], &names[opt.ndefines]))
-                diag_error(NULL, "invalid definition '%s' (use NAME or NAME=VALUE)", def);
             else
-                opt.ndefines++;
+                define_args[ndefine_args++] = def;
         } else if (strcmp(arg, "-I") == 0 || strcmp(arg, "--include-dir") == 0) {
             if (i + 1 < argc)
                 dirs[opt.ninclude_dirs++] = argv[++i];
@@ -444,7 +452,7 @@ int ca69_main(int argc, char **argv)
             if (i + 1 < argc)
                 dialect_name = argv[++i];
             else
-                diag_error(NULL, "--dialect needs a dialect's name (a09 or as9)");
+                diag_error(NULL, "--dialect needs a dialect's name (a09, as9 or asmb)");
         } else if (strcmp(arg, "--dialect-feature") == 0) {
             if (i + 1 < argc)
                 features[nfeatures++] = argv[++i];
@@ -472,8 +480,9 @@ int ca69_main(int argc, char **argv)
     opt.defines = defines;
     Tr69Options dialect;
     memset(&dialect, 0, sizeof dialect);
+    Tr69Define *dialect_defines = xcalloc(ndefine_args + 1, sizeof *dialect_defines);
     if (dialect_name && !tr69_find_dialect(dialect_name, &dialect.dialect))
-        diag_error(NULL, "ca69 has no dialect '%s' (it has a09 and as9)", dialect_name);
+        diag_error(NULL, "ca69 has no dialect '%s' (it has a09, as9 and asmb)", dialect_name);
     else if (config && !dialect_name)
         diag_error(NULL, "--ld-config writes the configuration of a translation: it needs "
                          "--dialect");
@@ -485,19 +494,37 @@ int ca69_main(int argc, char **argv)
             diag_error(NULL, "the %s dialect has no feature '%s' (%s)", dialect_name,
                            features[i], tr69_features_note(dialect.dialect));
     }
-    /* With the a09 dialect, -D gives a09's -D values to the translation,
-       which defines them; the assembler doesn't again. */
-    Tr69Define *dialect_defines = NULL;
+    /* -D defines constants, but with the a09 dialect it gives a09's -D
+       values to the translation, which defines them (the assembler doesn't
+       again), and with the asmb dialect, the text of ASMB's command-line
+       parameters. */
+    bool asmb = dialect_name && dialect.dialect == TR69_DIALECT_ASMB;
+    size_t nnames = 0;
+    for (size_t i = 0; diag_error_count() == 0 && i < ndefine_args; i++) {
+        const char *def = define_args[i];
+        if (asmb) {
+            if (!tr69_parse_parameter(def, &dialect_defines[dialect.ndefines], &names[nnames]))
+                diag_error(NULL, "invalid parameter '%s' (use A=TEXT, B=TEXT or C=TEXT, for &A, "
+                                 "&B or &C)", def);
+            else
+                dialect.ndefines++;
+        } else if (!parse_define(def, &defines[opt.ndefines], &names[nnames])) {
+            diag_error(NULL, "invalid definition '%s' (use NAME or NAME=VALUE)", def);
+        } else {
+            opt.ndefines++;
+        }
+        if (names[nnames])
+            nnames++;
+    }
     if (dialect_name && dialect.dialect == TR69_DIALECT_A09 && opt.ndefines) {
-        dialect_defines = xcalloc(opt.ndefines, sizeof *dialect_defines);
         for (size_t i = 0; i < opt.ndefines; i++) {
             dialect_defines[i].name = defines[i].name;
             dialect_defines[i].value = defines[i].value;
         }
-        dialect.defines = dialect_defines;
         dialect.ndefines = opt.ndefines;
         opt.ndefines = 0;
     }
+    dialect.defines = dialect_defines;
     const Tr69Options *dp = dialect_name ? &dialect : NULL;
     if (diag_error_count() == 0) {
         if (!input)
@@ -509,6 +536,7 @@ int ca69_main(int argc, char **argv)
     }
     free_options(dirs, bin_dirs, defines, names);
     free(features);
+    free(define_args);
     free(dialect_defines);
     return diag_error_count() ? 1 : 0;
 }

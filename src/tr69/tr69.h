@@ -47,6 +47,14 @@ typedef struct Tr69Define {
     const char *text; /* asmb's; NULL is "" */
 } Tr69Define;
 
+/*
+ * Parse -D's argument for the asmb dialect, NAME[=TEXT], NAME being A, B
+ * or C (a command-line parameter of ASMB's), into `d`, its name and text
+ * pointing into a copy of `arg` in `*name`, which the caller frees. False
+ * if it isn't one.
+ */
+bool tr69_parse_parameter(const char *arg, Tr69Define *d, char **name);
+
 typedef struct Tr69Options {
     Tr69Dialect dialect;
     bool parentheses; /* the parentheses feature: '(' and ')' group terms */

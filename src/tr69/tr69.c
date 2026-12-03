@@ -46,6 +46,18 @@ const char *tr69_features_note(Tr69Dialect dialect)
     return dialect == TR69_DIALECT_AS9 ? "it has parentheses" : "it has none";
 }
 
+bool tr69_parse_parameter(const char *arg, Tr69Define *d, char **name)
+{
+    if (arg[0] < 'A' || arg[0] > 'C' || (arg[1] != '\0' && arg[1] != '='))
+        return false;
+    *name = xstrdup(arg);
+    (*name)[1] = '\0';
+    d->name = *name;
+    d->value = 0;
+    d->text = arg[1] ? *name + 2 : "";
+    return true;
+}
+
 bool tr69_set_feature(Tr69Options *opt, const char *name)
 {
     /* a09 and ASMB have parentheses of their own, and no features. */
