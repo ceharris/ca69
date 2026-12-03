@@ -109,8 +109,8 @@ configuration, the sections fold.
 
 ## Help while editing
 
-The extension reads the source being edited, and the files it
-includes, for the help below. It reads them as text, without
+In a source, the extension reads it, and the files it includes, for
+the help below. It reads them as text, without
 assembling them, so what it knows is what the lines say: a name that
 a macro's expansion or a `.define` makes isn't known to it, and
 neither are the effects of `-D`, `-i` or `.case`.
