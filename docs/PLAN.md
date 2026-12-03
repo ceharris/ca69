@@ -4145,6 +4145,39 @@ proposed, after #76 merged):
   builds take under two seconds on the main workstation.
 - Size: 260 lines of Python (estimate 250).
 
+### Getting started on the CoCo as built (milestone 11, task 4)
+
+- **The chapter**, "Extended BASIC on the CoCo"
+  (`docs/manual/src/start-coco.md`), builds the CoCo 2's pair, Color
+  BASIC 1.3 and Extended Color BASIC 1.1, from one translation
+  (`-D VERBAS=13 -D VEREXTBAS=11`; both match their SHA-1s, though the
+  Makefile builds Extended BASIC against 2.0's symbols), assembles it,
+  links it with `docs/manual/examples/coco/coco.cfg` (each ROM a
+  memory area of its own, a binary file, `fill = yes`; the segments
+  that make no bytes to no file), and runs it with `xroar -machine
+  coco2bus -bas bas13.rom -extbas extbas11.rom`. Other versions,
+  Disk BASIC and the CoCo 3 are a paragraph. None of the ROMs' code is
+  quoted, since `coco_roms` has no license.
+- **Checked under XRoar 1.13.1** (installed by the user), headless:
+  `xroar -ui null -ao null -no-ratelimit ... -type '...' -trap
+  pc=0xa171 -trap-range 1- -trap-snap s.sna -timeout 8` (`$A171` is
+  Color BASIC's wait for a key, so the last snapshot is the screen once
+  BASIC waits for input), and the text screen read from the snapshot's
+  RAM (`$0400`, 32 by 16, at offset 1243 of the file for this machine
+  and these ROMs; characters `$40`-`$5F` as they are, `$60`-`$7F` less
+  `$40`). The banner, `PRINT HEX$(49152)+"!",2+2` and a three-line
+  `FOR` loop give what the chapter shows; with `-no-extbas` the `HEX$`
+  line gives `?FC ERROR`, as it says. XRoar names the linked images,
+  by their CRCs, as Tandy's Colour BASIC 1.3 and Extended Colour BASIC
+  1.1.
+- **The test**: `manual_start_coco` links a stand-in for the three
+  sources (`tests/data/coco/standin.asm`, the same four `ORG` blocks)
+  with the chapter's `coco.cfg`, and compares the two images' SHA-1s;
+  `tools/cocorom_check.py` builds the real ones.
+- The introduction and the `tr69` chapter's "Several files" link to
+  the chapter.
+- Size: 150 lines of Markdown (estimate 250).
+
 ### The asmb dialect (milestone 12)
 
 Planned 2026-11-27, at the user's request: a third dialect for `tr69`
@@ -5233,7 +5266,7 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 8 | Libraries: `ar69` and its archive format; `ld69` linking only the members a program needs; `.forceimport` | A program links against a library of the Mk2 ROM's modules to the same image as from the objects (**done**) |
 | 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it (**done**) |
 | 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") (**done**) |
-| 11 | The `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources; getting started on the CoCo | Each of `coco_roms`' 14 ROM images builds to its original's SHA-1, and Extended Color BASIC runs under XRoar as the chapter says |
+| 11 | The `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources; getting started on the CoCo | Each of `coco_roms`' 14 ROM images builds to its original's SHA-1, and Extended Color BASIC runs under XRoar as the chapter says (**done**) |
 | 12 | The `asmb` dialect for `tr69` and `ca69 --dialect`, for sources written for TSC's FLEX assembler, with its macros; FLEX binaries from `ld69` | `cputest.txt` and flexemu's `source.dsk` sources build to the FLEX binaries ASMB makes from them (planned) |
 | 13 | A VS Code extension for ca69 sources and ld69's configuration files; `cl69`, a driver for ca69 and ld69, as `cl65` is for cc65's tools | The extension highlights, explains (hover, outline, go-to-definition) and builds sources, and is checked against ca69's keywords and mnemonics; `cl69` builds a program in one command (**done**) |
 
@@ -5248,7 +5281,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#97, `@vscode/vsce` 4 and Node.js 22, merged; #98, milestone 11's acceptance check, open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#98, milestone 11's acceptance check, merged; #99, milestone 11, task 4, open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5565,7 +5598,7 @@ point to what the parts before it had said. Building it turned up a
 fix to make in `ld69` (`-D`, made in #95; under "Fixes made" below) and a
 chapter's example that had gone out of date (`tr69`'s `hello.cfg`).
 
-**Milestone 11 — in progress.** An `a09` dialect for `tr69` and `ca69
+**Milestone 11 — done when #99 merges.** An `a09` dialect for `tr69` and `ca69
 --dialect`, for the CoCo's ROM sources, with the CoCo's
 getting-started chapter. Planned in #76 as these tasks (decisions and
 estimates under "The a09 dialect (milestone 11)"); its four questions
@@ -5575,8 +5608,8 @@ were settled by the user, as proposed, after #76 merged.
 |---|---|---|
 | 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. With the sizes, which reach all 14 images. | merged (#77) |
 | 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | merged (#78) |
-| 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | open (#98) |
-| 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | |
+| 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | merged (#98) |
+| 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | open (#99) |
 
 **Milestone 12 — in progress.** The `asmb` dialect, for TSC's FLEX
 assembler, and FLEX binaries from `ld69`. Planned in #80 as these
@@ -5610,10 +5643,12 @@ by the user, as proposed, after #86 merged.
 
 **Open PRs** (2026-12-03):
 
-- #98: milestone 11, task 3 (`tools/cocorom_check.py`, the
-  acceptance check).
+- #99: milestone 11, task 4 (getting started on the CoCo), which
+  finishes the milestone.
 
-Before #96 and #97 (under "Fixes made"), #95 made `ld69 -D` take its definition
+The last to merge, #98, was milestone 11, task 3
+(`tools/cocorom_check.py`, the acceptance check). Before it, #96 and
+#97 (under "Fixes made"), and before them #95, which made `ld69 -D` take its definition
 in the same word and a name alone (issue #85; under "Fixes made").
 Before it, #90 added the release check:
 `.github/workflows/release-check.yml` (GCC and Clang, Release and
@@ -5622,9 +5657,8 @@ RelWithDebInfo, started by hand) and `tools/linux-ci/check.sh
 `CLAUDE.md`. Its workflow hasn't run yet; it runs at the user's word,
 before a release.
 
-**Next:** milestone 11, task 4 (getting started on the CoCo), taken
-up at the user's request (2026-12-03), then milestone 12, task 4
-(macros, expanded by tr69).
+**Next:** milestone 12, task 4 (macros, expanded by tr69), once #99
+merges.
 
 **Fixes made** (outside the milestone's tasks):
 

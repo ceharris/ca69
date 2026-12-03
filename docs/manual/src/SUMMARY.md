@@ -9,7 +9,7 @@
 # Getting started
 
 - [A small 6809 board](start-board.md)
-- [Extended BASIC on the CoCo]()
+- [Extended BASIC on the CoCo](start-coco.md)
 
 # ca69, the assembler
 
