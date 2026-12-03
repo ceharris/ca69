@@ -4711,6 +4711,53 @@ manual is silent or wrong:
   build, as before: its `.CMD` on the disk differs).
 - Size: about 470 lines of non-test source (estimate 500).
 
+### The acceptance and ca69 --dialect asmb as built (milestone 12, task 5)
+
+- **`ca69 --dialect asmb`**: its `-D` gives `&A`-`&C` (`-D A=TEXT`),
+  as `tr69 -D` does, so ca69 now reads `-D`'s arguments once the
+  dialect is known; `tr69_parse_parameter` (in `tr69.c`, from tr69's
+  `main.c`) parses them for both. Without `--dialect`, or with `as9`,
+  `-D` defines constants as before; with `a09`, a09's values. `--help`,
+  the messages, the man page and the manual name three dialects, and
+  say that `--ld-config` writes a FLEX binary's configuration for
+  `asmb`.
+- **Tests**: `asmb_dialect_NAME` for each `tests/asmb/` source, as
+  `a09_dialect_NAME` (assembled directly, for `-D`, then linked and
+  compared), and `ca69_asmb_parameter`.
+- **The manual**: the `tr69` chapter's "The asmb dialect" (an example,
+  `banner.asm`, with a macro and `END`'s transfer address, checked by
+  hand against ASMB and run in flexemu; parameters; what the
+  translation does; what it leaves out), and its "How it is checked";
+  the asmb dialect in "Legacy dialects", ca69's options, the
+  introduction and `ca69.1`. `manual_tr69_banner.s` and `.cfg` check
+  the example's output.
+- **`tools/flexcheck.py`**, the acceptance: extracts `source.dsk` with
+  `dsktool -t`, and for each `.TXT` and `.ASM` on it (less
+  `intpag.asm`, binary bytes) builds ASMB's binary (in flexemu, through
+  `asmbref.assemble`, whose flexemu run is now `asmbref.run_flex`), then
+  ld69's through `tr69` and through `ca69 --dialect asmb`, linked with
+  `-e __TRANSFER` when the configuration's comment says so, and compares
+  each with ASMB's (`image_compare`). Where ASMB's differs from the
+  disk's binary (`.CMD`, `.SYS` or `.BIN` of the same name) it says so,
+  without failing. `src/tools/cputest.txt` is the disk's `CPUTEST.TXT`
+  (checked each run; if it ever differs, both are checked). Then ld69's
+  `CPUTEST.CMD`, on a disk of its own, runs in flexemu (`1.CPUTEST`),
+  which must print "All Tests succeded". A full run takes under a
+  minute.
+- **The result** (2026-12-03): of the 34 sources, ASMB assembles 31
+  (`tounix.asm` and `tounix.txt` are the same source, counted twice),
+  and all 31 give ASMB's binary, memory and transfer address, both
+  ways; ld69's `CPUTEST.CMD` prints "All Tests succeded". The three
+  ASMB doesn't assemble are `checkrnd.asm` (`CLRD`), `form68.txt` and
+  `test68.txt` (blanks in parentheses). ASMB's binaries differ from
+  the disk's for `keytest.asm` (as task 3 found) and `gotoxy.txt`
+  (`GOTOXY.SYS`): made by another assembler, or from another version
+  of the source. `terminal.txt` and `test.txt` have no binary on the
+  disk. **Milestone 12 is done.**
+- Size: about 60 lines of non-test source (estimate 100), 125 of
+  Markdown (150), and 250 of Python, with 50 changed in `asmbref.py`
+  (250).
+
 ### The VS Code extension and cl69 (milestone 13)
 
 Planned 2026-12-03, at the user's request, before milestone 12's
@@ -5692,7 +5739,7 @@ definition is spelled, with a warning).
 | 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, `RPT`, conditionals, `&A`–`&C`, `END`'s transfer address. | merged (#82) |
 | 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics. | merged (#83) |
 | 4 | Macros, expanded by tr69. | merged (#100) |
-| 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
+| 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | open (#101) |
 
 **Milestone 13 — done.** A VS Code extension for ca69 sources and
 ld69's configuration files, and `cl69`, a driver for ca69 and ld69.
