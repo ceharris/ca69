@@ -1,12 +1,11 @@
 name: CI
 
-# Pull requests and pushes to main build on Linux, on ARM64 runners, which
-# cost less than x64 ones. macOS and Windows runners cost several times as
-# much (macOS about 10x, Windows about 1.7x), so those builds run only when
-# the workflow is started by hand: `gh workflow run CI --ref <branch>`
-# (which builds on Linux too). Changes to Markdown files alone (the docs
-# and project notes), and to the user's manual (docs/manual) other than
-# its examples, which ctest builds, start no run.
+# Pull requests and pushes to main build on Linux (on ARM64 runners),
+# macOS and Windows; the ruleset on main requires each job to pass, by
+# name. Changes to Markdown files alone (the docs and project notes), and
+# to the user's manual (docs/manual) other than its examples, which ctest
+# builds, start no run. `gh workflow run CI --ref <branch>` runs it by
+# hand.
 #
 # tools/linux-ci/check.sh runs the Linux jobs below locally, in Docker,
 # for when these can't run; keep it in step with them.
@@ -67,12 +66,8 @@ jobs:
       - name: Test
         run: ctest --test-dir build --build-config Debug --output-on-failure
 
-  # These two run only when started by hand (see the top of this file).
-  # They are separate jobs, not a matrix, so that their names show when
-  # they are skipped.
   macos:
     name: macOS Clang
-    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -90,7 +85,6 @@ jobs:
 
   windows:
     name: Windows MSVC
-    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5

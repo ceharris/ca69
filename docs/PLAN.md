@@ -2566,7 +2566,7 @@ PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-03 (#105, version 1.0.0, merged and tagged).
+*Updated 2026-12-03 (#106, the manual on GitHub Pages, merged).
 Update this section whenever a PR merges.*
 
 **Milestones 0 to 13 are done**, each as tasks merged one PR at a time:
@@ -2598,13 +2598,20 @@ public, and the notes condensed for going public (#104).
 **Release 1.0.0** (#105, tag `v1.0.0` on its merge, 2026-12-03): the
 release check passed (run 47215291232), and so did CI on macOS and
 Windows (run 47215503424); the manual and man pages built, their links
-checked. `.version` is now $0100. The repository is still private.
+checked. `.version` is now $0100.
 
-**Open PRs** (2026-12-03): none.
+**The repository is public** (2026-12-03), after `CLAUDE.md`'s
+checklist. Since then: the manual on GitHub Pages (#106,
+`https://ceharris.github.io/ca69/`); a ruleset on `main` (a PR and CI
+required, admins may bypass; the user's decision); Dependabot alerts
+and private vulnerability reporting; and CI on macOS and Windows for
+every PR (the user's decision, now that runners are free). Publishing
+the VS Code extension is left for later (the user's decision).
+
+**Open PRs** (2026-12-03): CI on macOS and Windows for every PR.
 
 **Next:** no milestone is planned. What comes next is the user's to
-choose: making the repository public (the checklist in `CLAUDE.md`)
-or a new milestone.
+choose: publishing the extension, or a new milestone.
 
 **Fixes made** outside the milestones' tasks:
 

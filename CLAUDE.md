@@ -52,29 +52,23 @@ Claude's per-machine memory directory:
 - Branch names describe the unit of work, e.g. `milestone-0`,
   `m1-expressions`.
 - CI (`.github/workflows/ci.yml`) builds with `-DCA69_WERROR=ON` and runs
-  ctest on Linux (GCC, Clang, Clang with ASan/UBSan; ARM64 runners, which
-  cost less than x64) for every PR and push to `main`; it must pass before
-  a PR is merged. A PR or push that changes only Markdown files (docs and
+  ctest on Linux (GCC, Clang, Clang with ASan/UBSan, on ARM64 runners),
+  macOS (Clang) and Windows (MSVC) for every PR and push to `main`; it
+  must pass before a PR is merged. (GitHub's hosted runners are free for
+  a public repository; while the repository was private, CI's minutes
+  were budgeted and macOS and Windows ran only by hand.) A PR or push that changes only Markdown files (docs and
   project notes) and the user's manual (`docs/manual/`, except its
   examples, which ctest builds) starts no CI run. A PR that changes the
   manual (or `docs/OBJECT.md`, `docs/LIBRARY.md`, `docs/man/`) runs
   the Manual workflow's build (`.github/workflows/pages.yml`), which
   checks its links; a PR that changes only other Markdown has no checks
-  to wait for.
-  CI minutes are budgeted, and macOS and Windows runners cost several
-  times what Linux's do. So macOS (Clang) and Windows (MSVC) build only
-  when the workflow is started by hand (`gh workflow run CI --ref
-  <branch>`), which the user decides; don't start it unasked. macOS is
-  covered by building locally; Windows users are expected to build
-  under WSL2. Gaps in either are
-  accepted for now and fixed when found.
+  to wait for. Windows users are expected to build under WSL2, but
+  the tools must build and pass with MSVC too.
 - To wait for CI, run `gh pr checks <n> --watch` in the background, then
   `gh pr checks <n>` for the result. (Start the watch a little after
   pushing: until GitHub registers the checks, it reports none and exits.)
-- Keep MSVC in mind anyway: code that warns there (such as unary minus on
-  an unsigned value, C4146) fails the Windows build when it is run. For a
-  PR whose changes are likely to differ on Windows or macOS (file paths,
-  the C library, the build), suggest a manual run to the user.
+- Keep MSVC in mind: code that warns there (such as unary minus on
+  an unsigned value, C4146) fails the Windows job.
 - ca69 follows ca65 (and ld69 follows ld65) unless `docs/PLAN.md` says
   otherwise. Check behavior against ca65 2.19 before implementing a
   feature (see "Reference material"). Where ca65 and the plan disagree,
@@ -85,17 +79,25 @@ Claude's per-machine memory directory:
 - A CI job cancelled after ~15 minutes with no steps run (seen on macOS)
   means no runner picked it up, not a test failure: rerun it with
   `gh run rerun <run-id> --failed`.
-- Jobs that fail within seconds with no steps run, with `gh run view
-  <run-id>` saying the job was not started because of the spending
-  limit, mean the month's CI budget is spent. Then run CI's Linux jobs locally,
-  in Docker, on the PR's head commit: `tools/linux-ci/check.sh <branch>`
-  (it builds the committed tree, not the working tree). Its passing
-  stands in for `gh pr checks`; say so in the PR before merging it.
-- `main` has no branch protection yet (GitHub doesn't offer it for private
-  repositories on a free plan), so the rules above are enforced by process:
-  never push to `main` directly, and confirm `gh pr checks <n>` passes
-  (or, when the budget is spent, `tools/linux-ci/check.sh`) before merging
-  any PR.
+- A check that stays "pending" after its job has finished (seen once:
+  `gh run view` showed every step done and the job's conclusion
+  `success`, but its check run stayed `in_progress`) clears when that
+  job is rerun: `gh run rerun <run-id> --job <job-id>`.
+- When GitHub's CI can't run at all (an outage), run CI's Linux jobs
+  locally, in Docker, on the PR's head commit: `tools/linux-ci/check.sh
+  <branch>` (it builds the committed tree, not the working tree). Its
+  passing stands in for the Linux checks; say so in the PR before
+  merging it, as merging it then needs the admin bypass.
+- `main` has a ruleset ("main", made with `gh api
+  repos/ceharris/ca69/rulesets`): a pull request is required (0
+  approvals, since the owner can't approve their own PRs), CI's jobs
+  must pass (Linux GCC, Linux Clang, Linux Clang ASan+UBSan, macOS
+  Clang, Windows MSVC, Developer tools), and force-pushes and deletion
+  are blocked. Repository admins may bypass it (the user's decision),
+  so that notes can still be committed to `main` and a PR that starts
+  no CI run (Markdown only) can be merged; otherwise keep to the rules
+  above as if there were no bypass. If a job's name changes, update the
+  ruleset's required checks with it.
 - The repository is public; "The public repository", below, says what
   was done for that and what is still to do.
 
@@ -228,13 +230,13 @@ The last release is 1.0.0 (tag `v1.0.0`, 2026-12-03). Before one:
 1. Run the release check: `gh workflow run release-check.yml --ref
    <branch>` (`.github/workflows/release-check.yml`: GCC and Clang,
    Release and RelWithDebInfo, with `-DCA69_WERROR=ON`, built and
-   tested), or, when CI's budget is spent, `tools/linux-ci/check.sh
+   tested), or, when GitHub's CI can't run, `tools/linux-ci/check.sh
    --release <branch>`. Optimizing builds give warnings that CI's
    Debug builds don't (#88 fixed two that GCC gave only there), so
    this runs only before a release, at the user's word, not on every
    PR.
-2. With the user's agreement, run CI's macOS and Windows jobs
-   (`gh workflow run CI --ref <branch>`).
+2. Check that CI passed on the release's commit on `main`, macOS and
+   Windows included.
 3. Set the version in `CMakeLists.txt` (`project(... VERSION ...)`)
    and in `editors/vscode/package.json`, together: ctest's
    `vscode_grammar_words` checks that they match.
@@ -263,22 +265,15 @@ Done since:
   the manual runs only its build. The repository's Pages source is
   "GitHub Actions".
 - Dependabot alerts and private vulnerability reporting are on.
+- `main` has a ruleset (see "Workflow").
+- CI runs macOS and Windows on every PR and push (see "Workflow").
 
-Still to do:
+Still to do (the user's decision: later):
 
-- A ruleset for `main` with `gh api`: require a pull request (0
-  approvals, since the owner can't approve their own PRs), require the
-  CI jobs that run on every PR to pass, and block force-pushes and
-  deletion. Check the jobs' names first; if they change later, update
-  the ruleset.
 - Publish the VS Code extension on the Visual Studio Marketplace and
   Open VSX under the publisher `ceharris`, with a workflow that
   publishes on a tag; their tokens go in the repository's secrets
   (`docs/PLAN.md`, milestone 13's "Publishing").
-- GitHub's hosted runners are free for public repositories, macOS and
-  Windows included. Decide with the user whether macOS and Windows then
-  run on every PR, and revise the CI-budget rules under "Workflow" to
-  match.
 
 ## Layout
 
