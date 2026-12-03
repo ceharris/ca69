@@ -3,12 +3,13 @@
 // files that are ld69 configurations to the ld69-config language, and
 // gives the editor help (hover, completion, outline and go to
 // definition) for sources and configurations, from source.ts,
-// workspace.ts, config.ts and help.ts, which don't use VS Code's API.
+// workspace.ts, config.ts and help.ts, and the cl69 build tasks, from
+// tasks.ts, none of which uses VS Code's API.
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { isLinkerConfig } from './detect';
+import { DETECT_LENGTH, isLinkerConfig } from './detect';
 import {
     configAt, configContext, configDefinition, entriesOf, parseConfig, Section,
 } from './config';
@@ -19,6 +20,7 @@ import {
     collect, completionContext, exported, nameAt, outline, OutlineNode, scan, Source, statementStart, SymbolKind,
     tokenize, visible,
 } from './source';
+import { Cl69Definition, cl69Args, cl69Command, detectedTasks, taskName } from './tasks';
 import { definition, Found, included, Loader } from './workspace';
 
 // The languages VS Code gives a `.cfg` file when nothing else claims
@@ -319,6 +321,63 @@ class ConfigHelp implements vscode.HoverProvider, vscode.CompletionItemProvider,
     }
 }
 
+// The start of a file, for telling whether a .cfg is a configuration.
+function fileStart(file: string): string {
+    try {
+        const fd = fs.openSync(file, 'r');
+        try {
+            const buf = Buffer.alloc(DETECT_LENGTH);
+            return buf.toString('utf8', 0, fs.readSync(fd, buf, 0, DETECT_LENGTH, 0));
+        } finally {
+            fs.closeSync(fd);
+        }
+    } catch {
+        return '';
+    }
+}
+
+// The cl69 tasks: those tasks.json gives, and those detected for the
+// source being edited, which assemble it, or build it with each of the
+// workspace folder's configurations.
+class Cl69Tasks implements vscode.TaskProvider {
+    async provideTasks(): Promise<vscode.Task[]> {
+        const doc = vscode.window.activeTextEditor?.document;
+        const folder = doc && vscode.workspace.getWorkspaceFolder(doc.uri);
+        if (!doc || !folder || doc.languageId !== 'ca69' || doc.uri.scheme !== 'file') {
+            return [];
+        }
+        const relative = (uri: vscode.Uri) => path.relative(folder.uri.fsPath, uri.fsPath).split(path.sep).join('/');
+        const detectCfg = vscode.workspace.getConfiguration('ca69', folder.uri).get<boolean>('detectLinkerConfigs', true);
+        const configs: string[] = [];
+        const found = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.{ld69,cfg}'),
+            '**/node_modules/**', 500);
+        for (const uri of found) {
+            const isLd69 = uri.fsPath.toLowerCase().endsWith('.ld69');
+            if (isLd69 || (detectCfg && isLinkerConfig(fileStart(uri.fsPath)))) {
+                configs.push(relative(uri));
+            }
+        }
+        return detectedTasks(relative(doc.uri), configs).map((def) => this.task(def, folder));
+    }
+
+    resolveTask(task: vscode.Task): vscode.Task | undefined {
+        const def = task.definition as Cl69Definition;
+        const folder = typeof task.scope === 'object' ? task.scope : vscode.workspace.workspaceFolders?.[0];
+        return def.file && folder ? this.task(def, folder) : undefined;
+    }
+
+    private task(def: Cl69Definition, folder: vscode.WorkspaceFolder): vscode.Task {
+        const settings = vscode.workspace.getConfiguration('ca69', folder.uri);
+        const toolsPath = settings.get<string>('toolsPath', '');
+        const command = cl69Command(toolsPath && path.resolve(folder.uri.fsPath, toolsPath));
+        const execution = new vscode.ProcessExecution(command, cl69Args(def, settings.get<string[]>('buildArgs', [])),
+            { cwd: folder.uri.fsPath });
+        const task = new vscode.Task(def, folder, taskName(def), 'cl69', execution, '$cl69');
+        task.group = vscode.TaskGroup.Build;
+        return task;
+    }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(vscode.workspace.onDidOpenTextDocument(detect));
     vscode.workspace.textDocuments.forEach(detect);
@@ -334,6 +393,7 @@ export function activate(context: vscode.ExtensionContext): void {
             vscode.languages.registerDefinitionProvider(language, help),
         );
     }
+    context.subscriptions.push(vscode.tasks.registerTaskProvider('cl69', new Cl69Tasks()));
 }
 
 export function deactivate(): void {}

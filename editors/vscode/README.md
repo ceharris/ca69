@@ -33,8 +33,13 @@ configuration files of its linker, ld69.
   for an imported name, the workspace's source that exports it; of an
   `.include`'s file; and in a configuration, of a segment's memory
   area.
-- Problem matchers, `$ca69`, `$ld69` and `$tr69`, that put the
-  tools' errors and warnings in the Problems view.
+- Build tasks that run `cl69`, ca69's driver: assembling the source
+  being edited, or building it with each linker configuration in the
+  workspace; and a `cl69` task type for `tasks.json`. The settings
+  `ca69.toolsPath` and `ca69.buildArgs` say where `cl69` is and what
+  options every task gives it.
+- Problem matchers, `$cl69`, `$ca69`, `$ld69` and `$tr69`, that put
+  the tools' errors and warnings in the Problems view.
 
 ## Files
 
@@ -53,22 +58,28 @@ files. For other names, map them in `files.associations`:
 
 ## Building with a task
 
-The problem matchers go in a task in `.vscode/tasks.json`, for
-instance one that runs `make`:
+**Run Build Task** in a source offers to assemble it with `cl69 -c`,
+and to build it with `cl69 -C` and each configuration in the
+workspace. A task in `.vscode/tasks.json` builds more:
 
 ```json
 {
     "version": "2.0.0",
     "tasks": [
         {
-            "label": "make",
-            "type": "shell",
-            "command": "make",
-            "group": "build",
-            "problemMatcher": ["$ca69", "$ld69"]
+            "label": "monitor",
+            "type": "cl69",
+            "file": "monitor.s",
+            "config": "board.cfg",
+            "args": ["-o", "monitor.bin", "acia.s"],
+            "group": "build"
         }
     ]
 }
 ```
+
+A task of another kind, one that runs `make` say, takes one of the
+problem matchers, `"problemMatcher": "$cl69"`: they all read the same
+messages, so with two, each message would be listed twice.
 
 ca69's user's manual, in its chapter "Editing in VS Code", says more.
