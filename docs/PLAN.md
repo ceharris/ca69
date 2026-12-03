@@ -4112,6 +4112,39 @@ proposed, after #76 merged):
 - Size: about 20 lines of non-test source, 110 of Markdown, and 30 of
   tests.
 
+### The acceptance check as built (milestone 11, task 3)
+
+- **`tools/cocorom_check.py`** builds the 14 images from a checkout
+  of `coco_roms` (`../coco_roms`, commit 3bce10f) in ten builds: Color
+  BASIC 1.0 to 1.3 (`cocodefs.asm` and `bas.asm`), Extended BASIC 1.0
+  and 1.1 (with Color BASIC 2.0 before it), Disk BASIC 1.0 and 1.1
+  (with Color and Extended BASIC 2.0), and the CoCo 3's, NTSC and PAL
+  (Color, Extended and Super Extended BASIC 2.0). Each build's files
+  are read as one source with the versions from `-D`, as question 2
+  settled, and the ROMs below the one built are at 2.0, as the
+  Makefile's symbol files are. Each image is compared with the
+  Makefile's SHA-1.
+- **Both ways**: `tr69` on the files, then `ca69`; and `ca69
+  --dialect a09` on the files written end to end as one, since `ca69`
+  takes one file. The plan had `ca69 --dialect` only for "the
+  single-file ones", but every build has at least two files
+  (`cocodefs.asm` first). Written end to end, `bas.asm`'s last line,
+  `END`, would end the whole source, so the check leaves out an `END`
+  that is a file's last line, in every file but the last (decided
+  while building).
+- **A configuration for ROM images**, written by the check from the
+  one the translation writes: each segment that makes bytes, at a
+  ROM's address, goes to a memory area of the ROM's size (8K; 16K for
+  Super Extended BASIC), `fill = yes`, written as `NAME.rom`; the
+  others go to no file. The CoCo 3's 32K images are a second link of
+  the same object, the three ROMs in one memory area from $8000,
+  rather than the Makefile's `cat` of the three.
+- `--out DIR` keeps the images `tr69`'s way makes, for XRoar in task
+  4. A changed byte in `bas.asm` fails the builds that use it, with
+  the SHA-1 that the image has and the one it should have. All ten
+  builds take under two seconds on the main workstation.
+- Size: 260 lines of Python (estimate 250).
+
 ### The asmb dialect (milestone 12)
 
 Planned 2026-11-27, at the user's request: a third dialect for `tr69`
@@ -5215,7 +5248,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#97, `@vscode/vsce` 4 and Node.js 22, merged; no PR open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#97, `@vscode/vsce` 4 and Node.js 22, merged; #98, milestone 11's acceptance check, open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5532,7 +5565,7 @@ point to what the parts before it had said. Building it turned up a
 fix to make in `ld69` (`-D`, made in #95; under "Fixes made" below) and a
 chapter's example that had gone out of date (`tr69`'s `hello.cfg`).
 
-**Milestone 11 — planned.** An `a09` dialect for `tr69` and `ca69
+**Milestone 11 — in progress.** An `a09` dialect for `tr69` and `ca69
 --dialect`, for the CoCo's ROM sources, with the CoCo's
 getting-started chapter. Planned in #76 as these tasks (decisions and
 estimates under "The a09 dialect (milestone 11)"); its four questions
@@ -5542,7 +5575,7 @@ were settled by the user, as proposed, after #76 merged.
 |---|---|---|
 | 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. With the sizes, which reach all 14 images. | merged (#77) |
 | 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | merged (#78) |
-| 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | |
+| 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | open (#98) |
 | 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | |
 
 **Milestone 12 — in progress.** The `asmb` dialect, for TSC's FLEX
@@ -5577,7 +5610,10 @@ by the user, as proposed, after #86 merged.
 
 **Open PRs** (2026-12-03):
 
-None. The last to merge, #95, made `ld69 -D` take its definition
+- #98: milestone 11, task 3 (`tools/cocorom_check.py`, the
+  acceptance check).
+
+Before #96 and #97 (under "Fixes made"), #95 made `ld69 -D` take its definition
 in the same word and a name alone (issue #85; under "Fixes made").
 Before it, #90 added the release check:
 `.github/workflows/release-check.yml` (GCC and Clang, Release and
@@ -5586,9 +5622,9 @@ RelWithDebInfo, started by hand) and `tools/linux-ci/check.sh
 `CLAUDE.md`. Its workflow hasn't run yet; it runs at the user's word,
 before a release.
 
-**Next:** milestone 12, task 4 (macros, expanded by tr69).
-Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
-started on the CoCo) wait until the user picks them.
+**Next:** milestone 11, task 4 (getting started on the CoCo), taken
+up at the user's request (2026-12-03), then milestone 12, task 4
+(macros, expanded by tr69).
 
 **Fixes made** (outside the milestone's tasks):
 
