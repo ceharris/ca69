@@ -2563,8 +2563,8 @@ PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-03 (`PLAN.md` condensed for going public). Update this
-section whenever a PR merges.*
+*Updated 2026-12-03 (#104, the notes condensed for going public,
+merged). Update this section whenever a PR merges.*
 
 **Milestones 0 to 13 are done**, each as tasks merged one PR at a time:
 
@@ -2591,9 +2591,9 @@ it hasn't run yet), the extension's icon (#102: "69" with the 9 being
 the 6 turned half a turn, white and orange on navy; `icon.svg` is its
 source, `icon.png` its rendering), and `tools/provenance.py` (#103),
 the first item of `CLAUDE.md`'s checklist for making the repository
-public.
+public, and the notes condensed for going public (#104).
 
-**Open PRs** (2026-12-03): the one condensing this document.
+**Open PRs** (2026-12-03): none.
 
 **Next:** no milestone is planned. What comes next is the user's to
 choose: making the repository public (the checklist in `CLAUDE.md`), a
