@@ -51,7 +51,7 @@ value takes it as the next word (`-o rom.s19`).
 
 | Option | |
 |---|---|
-| `-D SYM=VALUE`, `--define SYM=VALUE` | Define the symbol `SYM`, as an object's export would. `VALUE` is `$` hex, `0x` hex, octal with a leading `0`, or decimal. |
+| `-D SYM[=VALUE]`, `--define SYM[=VALUE]` | Define the symbol `SYM`, as an object's export would. `VALUE` is `$` hex, `0x` hex, octal with a leading `0`, or decimal; without it, the value is 0. |
 | `-S ADDR`, `--start-addr ADDR` | Set `%S`, the start address the configuration may use, from `$0000` to `$FFFF`. The default is `$200`, or the configuration's `STARTADDRESS`. |
 | `-u SYM[:SIZE]`, `--force-import SYM[:SIZE]` | Import `SYM`, as if an object did, so that a library member exporting it is linked. `SIZE` is `absolute` (the default) or `direct`. |
 
@@ -59,8 +59,10 @@ value takes it as the next word (`-o rom.s19`).
 leaves open, such as the size of a stack (see
 [The configuration file](ld69-config.md#symbols)). It can't define a
 name that an object or the configuration also defines, other than a
-`weak` one in the configuration. Quote a value with a `$` in it, or
-the shell takes the `$` as its own: `-D 'STACK=$400'`.
+`weak` one in the configuration. The definition may follow `-D` in
+the same word, `-DSTACK=$400`, or in the next, `-D STACK=$400`. Quote
+a value with a `$` in it, or the shell takes the `$` as its own:
+`-D 'STACK=$400'`.
 
 ### Libraries and files
 

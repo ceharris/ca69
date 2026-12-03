@@ -1034,7 +1034,33 @@ ld69_lib_message_test(ld69_define_duplicate
     "puts.s:6:1: error: 'puts' is already defined by the command line \\(-D\\)"
     --define puts=1 main.o puts.o putc.o)
 ld69_lib_message_test(ld69_define_invalid
-    "ld69: error: invalid symbol definition '9x=1' \\(use -D SYM=VALUE\\)" --define 9x=1 main.o)
+    "ld69: error: invalid symbol definition '9x=1' \\(use -D SYM or SYM=VALUE\\)" --define 9x=1 main.o)
+ld69_lib_message_test(ld69_define_invalid_short
+    "ld69: error: invalid symbol definition '9x' \\(use -D SYM or SYM=VALUE\\)" -D9x main.o)
+ld69_lib_message_test(ld69_define_invalid_value
+    "ld69: error: invalid symbol definition 'puts=zz' \\(use -D SYM or SYM=VALUE\\)" -Dputs=zz main.o)
+# -D's forms (issue #85): -DSYM=VALUE in one word, as ld65's, and a name
+# alone, -DSYM or -D SYM, as the value 0, as ca69's. main.o's 'puts' is
+# defined, not linked: define.bin calls $1234, define0.bin $0000. (cmake
+# takes -D as its own option, so ld69 runs directly, and a second test
+# compares the image.)
+function(ld69_define_test name expected)
+    add_test(NAME ${name}
+        COMMAND ld69 --config lib.cfg -o ${name}.bin ${ARGN} main.o
+        WORKING_DIRECTORY ${LIB_TEST_DIR})
+    set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED ld69_lib
+        FIXTURES_SETUP ${name})
+    add_test(NAME ${name}_image
+        COMMAND ${CMAKE_COMMAND} -E compare_files ${name}.bin
+                ${CMAKE_CURRENT_SOURCE_DIR}/link/lib/${expected}
+        WORKING_DIRECTORY ${LIB_TEST_DIR})
+    set_tests_properties(${name}_image PROPERTIES FIXTURES_REQUIRED ${name})
+endfunction()
+ld69_define_test(ld69_define_one_word define.bin -Dputs=$1234)
+ld69_define_test(ld69_define_next_word define.bin -D puts=0x1234)
+ld69_define_test(ld69_define_long define.bin --define puts=4660)
+ld69_define_test(ld69_define_name_one_word define0.bin -Dputs)
+ld69_define_test(ld69_define_name_next_word define0.bin -D puts)
 ld69_lib_message_test(ld69_start_invalid
     "ld69: error: invalid start address '\\$10000' \\(use \\$0000 to \\$FFFF\\)"
     --start-addr $10000 main.o)

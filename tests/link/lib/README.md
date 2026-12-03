@@ -25,6 +25,12 @@ after them, and adds them in library order:
 - `-u crlf main.o a.lib` gives `main`, `putc`, `crlf`, `puts`
   (`forced.bin`).
 
+The tests of `-D` (`ld69_define_*`) link `main.o` alone, with `puts`
+defined on the command line: `define.bin` is `main` calling `$1234`,
+and `define0.bin` calling `$0000` (a name alone, the value 0). They
+were written by hand: `order-a.bin`'s first ten bytes, with the
+`jsr`'s address changed.
+
 ## How the images were made
 
 As for the other link tests, with lwasm (lwtools 4.23), from the same

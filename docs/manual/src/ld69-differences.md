@@ -64,8 +64,10 @@ ld65's behavior was judged a trap.
 - Every failed assertion is reported; ld65 stops at the first error.
 - Errors are reported at their line and column in the source or the
   configuration, where ld65 gives the line.
-- Options that take a value take it in the next word only: `-L dir`
-  and `-D sym=value`, not `-Ldir` and `-Dsym=value`.
+- `-L` takes its directory in the next word only: `-L dir`, not
+  `-Ldir`.
+- `-D` takes a name alone, `-Dsym` or `-D sym`, as the value 0, as
+  ca69's `-D` does; ld65 rejects it.
 - Options not in ld69: `-(` and `-)` (`--start-group`,
   `--end-group`: library groups), `-t` (`--target`), `-v`,
   `--allow-multiple-definition`, `--cfg-path`, `--large-alignment`
