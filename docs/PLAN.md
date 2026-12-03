@@ -5194,7 +5194,7 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") (**done**) |
 | 11 | The `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources; getting started on the CoCo | Each of `coco_roms`' 14 ROM images builds to its original's SHA-1, and Extended Color BASIC runs under XRoar as the chapter says |
 | 12 | The `asmb` dialect for `tr69` and `ca69 --dialect`, for sources written for TSC's FLEX assembler, with its macros; FLEX binaries from `ld69` | `cputest.txt` and flexemu's `source.dsk` sources build to the FLEX binaries ASMB makes from them (planned) |
-| 13 | A VS Code extension for ca69 sources and ld69's configuration files; `cl69`, a driver for ca69 and ld69, as `cl65` is for cc65's tools | The extension highlights, explains (hover, outline, go-to-definition) and builds sources, and is checked against ca69's keywords and mnemonics; `cl69` builds a program in one command (planned) |
+| 13 | A VS Code extension for ca69 sources and ld69's configuration files; `cl69`, a driver for ca69 and ld69, as `cl65` is for cc65's tools | The extension highlights, explains (hover, outline, go-to-definition) and builds sources, and is checked against ca69's keywords and mnemonics; `cl69` builds a program in one command (**done**) |
 
 Decisions for milestone 10 are under "Documentation (milestone 10)";
 milestone 11's under "The a09 dialect (milestone 11)"; milestone
@@ -5207,7 +5207,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#93, milestone 13, task 4, merged; #88, #90 and #94 open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#94, milestone 13, task 5, merged: milestone 13 done; #88 and #90 open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5552,7 +5552,7 @@ definition is spelled, with a warning).
 | 4 | Macros, expanded by tr69. | |
 | 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
 
-**Milestone 13 — planned.** A VS Code extension for ca69 sources and
+**Milestone 13 — done.** A VS Code extension for ca69 sources and
 ld69's configuration files, and `cl69`, a driver for ca69 and ld69.
 Taken up before milestone 12's remaining tasks, at the user's
 request. Planned in #86 as these tasks (decisions under "The VS Code
@@ -5565,12 +5565,10 @@ by the user, as proposed, after #86 merged.
 | 2 | Editor help for sources: hover, completion, outline, go-to-definition. | merged (#91) |
 | 3 | Editor help for configurations (split from task 2). | merged (#92) |
 | 4 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | merged (#93) |
-| 5 | The extension's build tasks, run by cl69. Milestone 13 done. | PR open (#94) |
+| 5 | The extension's build tasks, run by cl69. Milestone 13 done. | merged (#94) |
 
 **Open PRs** (2026-12-03):
 
-- #94, milestone 13, task 5 (the extension's build tasks). No test runs VS
-  Code itself, so the tasks are for the user to try by hand.
 - #88 (CI passed), a fix: two warnings GCC (13 to 15) gives tr69 only in optimized
   builds, one of them a hang on a09 names of 256 characters or more.
   It also records issue #89 under "Fixes to make".
@@ -5579,8 +5577,7 @@ by the user, as proposed, after #86 merged.
   a "Releasing" section in `CLAUDE.md`. Its workflow can first run
   once it is on `main`.
 
-**Next:** once task 5 merges, milestone 13 is done: mark it so here
-and in the milestones' table. Then milestone 12, task 4 (macros, expanded by tr69).
+**Next:** milestone 12, task 4 (macros, expanded by tr69).
 Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
 started on the CoCo) wait, as does the fix under "Fixes to make",
 until the user picks them.
