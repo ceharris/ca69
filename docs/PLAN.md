@@ -1883,15 +1883,18 @@ accepted, or where ca69 differs), not to say that ca65 does the same.
   Computer's BASIC translated with `tr69`, linked into ROM images, and
   run under XRoar, which anyone can run.
 
-**Publishing** (the user's decision): while the repository is private,
-the manual is built locally and checked with local tools; GitHub Pages
-isn't offered for a private repository on the free plan. When the
-repository is made public, a workflow builds the manual and deploys it
-to Pages (the PDF linked from the introduction), as emma65's `pages.yml`
-does, and `ci.yml`'s `paths-ignore` becomes `paths` with exclusions
-(`'**'`, `'!**.md'`, `'!docs/manual/**'`, `'docs/manual/examples/**'`),
-since the examples are built by ctest. `CLAUDE.md`, "Making the
-repository public", lists it.
+**Publishing** (the user's decision): the manual is on GitHub Pages,
+`https://ceharris.github.io/ca69/`, since the repository was made
+public. `.github/workflows/pages.yml`, after emma65's, builds the
+`manual` target (mdBook pinned to the version used locally, pandoc,
+the runner's Chrome; on x64, whose image has Chrome) and deploys the
+HTML with the PDF beside it as `ca69-manual.pdf`, which the
+introduction and the README link to. It deploys when `main`'s manual
+changes, so the site shows `main`'s manual, not only a release's; a PR
+that changes the manual runs only the build, which checks the links.
+`ci.yml` takes `paths` with exclusions (`'**'`, `'!**.md'`,
+`'!docs/manual/**'`, `'docs/manual/examples/**'`), since the examples
+are built by ctest.
 
 ### The a09 dialect (milestone 11)
 
@@ -2295,8 +2298,8 @@ driver for ca69 and ld69, which the build tasks run.
 7. **Publishing**: a `.vsix` built locally while the repository is
    private; once public, on the Visual Studio Marketplace and Open VSX
    (for VSCodium and Cursor) under the publisher `ceharris`, with a
-   workflow that publishes on a tag (`CLAUDE.md`, "Making the
-   repository public").
+   workflow that publishes on a tag (`CLAUDE.md`, "The public
+   repository").
 8. **Legacy dialects in the editor**: not now; as9, a09 and asmb
    sources could each get a grammar later.
 9. **The chapter**, "Editing in VS Code", is a part of its own,

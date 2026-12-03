@@ -56,8 +56,11 @@ Claude's per-machine memory directory:
   cost less than x64) for every PR and push to `main`; it must pass before
   a PR is merged. A PR or push that changes only Markdown files (docs and
   project notes) and the user's manual (`docs/manual/`, except its
-  examples, which ctest builds) starts no run, so such a PR has no
-  checks to wait for.
+  examples, which ctest builds) starts no CI run. A PR that changes the
+  manual (or `docs/OBJECT.md`, `docs/LIBRARY.md`, `docs/man/`) runs
+  the Manual workflow's build (`.github/workflows/pages.yml`), which
+  checks its links; a PR that changes only other Markdown has no checks
+  to wait for.
   CI minutes are budgeted, and macOS and Windows runners cost several
   times what Linux's do. So macOS (Clang) and Windows (MSVC) build only
   when the workflow is started by hand (`gh workflow run CI --ref
@@ -93,9 +96,8 @@ Claude's per-machine memory directory:
   never push to `main` directly, and confirm `gh pr checks <n>` passes
   (or, when the budget is spent, `tools/linux-ci/check.sh`) before merging
   any PR.
-- Making the repository public has its own checklist, under "Making
-  the repository public" below; until then the manual is built locally
-  and the `.vsix` is built locally.
+- The repository is public; "The public repository", below, says what
+  was done for that and what is still to do.
 
 ## Build and test
 
@@ -182,7 +184,7 @@ tools/flexcheck.py [-v] [--keep DIR] [NAME...]          # every source by defaul
 ```
 
 Whether anything in the repository was copied from the reference
-sources ("Making the repository public", below; needs Python 3 and
+sources ("The public repository", below; needs Python 3 and
 whichever of the checkouts in "Reference material" are present, and
 `dsktool` for flexemu's `source.dsk`; never needed by the build):
 
@@ -240,64 +242,35 @@ The last release is 1.0.0 (tag `v1.0.0`, 2026-12-03). Before one:
    check the manual's links.
 5. Tag the release on `main` once its PR has merged.
 
-## Making the repository public
+## The public repository
 
-The repository is private. Reviewed 2026-12-03; before making it
-public:
+The repository was made public on 2026-12-03, after a checklist: a
+provenance check (`tools/provenance.py`, with a09 1.68's source added
+by `--ref c:PATH`; nothing in `tests/`, `docs/manual/`, `src/` or the
+prose was copied from the reference sources; the Mk2 ROM in
+`tests/link/mk2/` is the user's own, and `msbasic.bin` there a 16-byte
+stand-in), the notes trimmed of workstation details, no open PRs, and
+release 1.0.0. Run `tools/provenance.py` again on anything that came
+from somewhere else. The object and library formats are now
+published: see "Conventions" for how they change.
 
-1. **Provenance.** Checked 2026-12-03, nothing to fix. The checks,
-   which `tools/provenance.py` runs (add a09 1.68's source with
-   `--ref c:PATH`):
-   - The sources and text in `tests/`, `docs/manual/` and
-     `editors/vscode/test/` were compared, line by line and comment by
-     comment, with `reference/ExBasROM.asm`, `coco_roms`' sources,
-     flexemu's `cputest.txt` and the sources on `source.dsk`, the Mk2's
-     `msbasic.s`, and lwtools' sources. Nothing was copied (one match,
-     a run of `nop`s).
-   - The C in `src/`, `tests/` and `tools/mk2emu/` was compared with
-     as9's, a09's (1.68 and `coco_roms`'), lwtools', cc65's, flexemu's
-     and usim's sources: runs of identical tokens, and runs of
-     identical structure once names and literals are replaced. No code
-     or comment is shared. The only structural matches are tables of
-     `{ "name", value }` pairs and a list of `case`s. The only shared strings are
-     interfaces kept for compatibility (cl65's options, ca65's
-     `.feature` names, cc65's debug-file and map-file text) and
-     generic messages.
-   - The manual, man pages, `OBJECT.md` and `LIBRARY.md` share no
-     ten-word run with cc65's `doc/`.
-   - The Mk2 ROM in `tests/link/mk2/` is the user's own;
-     `msbasic.bin` there is a 16-byte stand-in.
+Done since:
 
-   Run `tools/provenance.py` again just before switching, and
-   look at anything added since then that came from somewhere else.
-2. **What becomes visible.** Every commit's author and email, every
-   issue and PR with its review comments, and `CLAUDE.md` and
-   `docs/PLAN.md`. The notes were trimmed 2026-12-03: workstation
-   details left out, and `PLAN.md` condensed to the decisions as built.
-   (The repository's description was fixed 2026-12-03.)
-3. **The formats freeze.** Once public, any change to the object or
-   library format (`docs/OBJECT.md`, `docs/LIBRARY.md`) changes its
-   version (see "Conventions"), so land planned changes first, while
-   they can still be made in place at 1.0.
-4. **Open PRs.** Merge or close them first (the extension's icon,
-   #102, before the extension is published).
-5. **Optionally, first:** the release check, the macOS and Windows
-   jobs, and the manual's build (steps 1, 2 and 4 of "Releasing"),
-   whether or not a release is tagged then.
+- The manual is on GitHub Pages, at `https://ceharris.github.io/ca69/`
+  with the PDF beside it as `ca69-manual.pdf`: `.github/workflows/pages.yml`
+  builds the `manual` target and deploys it when `main`'s manual
+  changes (or by hand, `gh workflow run pages.yml`); a PR that changes
+  the manual runs only its build. The repository's Pages source is
+  "GitHub Actions".
+- Dependabot alerts and private vulnerability reporting are on.
 
-Then, once it is public:
+Still to do:
 
-- Add a ruleset for `main` with `gh api`: require a pull request (0
+- A ruleset for `main` with `gh api`: require a pull request (0
   approvals, since the owner can't approve their own PRs), require the
-  four CI jobs that run on PRs (Linux and the developer tools; not
-  macOS or Windows, and not the VS Code extension's, which runs only
-  when the extension changes) to pass, and block force-pushes and
+  CI jobs that run on every PR to pass, and block force-pushes and
   deletion. Check the jobs' names first; if they change later, update
   the ruleset.
-- Add a workflow that builds the user's manual and deploys it to
-  GitHub Pages, as emma65's `pages.yml` does, and change `ci.yml`'s
-  `paths-ignore` to `paths` with exclusions (`docs/PLAN.md`,
-  "Documentation (milestone 10)").
 - Publish the VS Code extension on the Visual Studio Marketplace and
   Open VSX under the publisher `ceharris`, with a workflow that
   publishes on a tag; their tokens go in the repository's secrets
@@ -306,8 +279,6 @@ Then, once it is public:
   Windows included. Decide with the user whether macOS and Windows then
   run on every PR, and revise the CI-budget rules under "Workflow" to
   match.
-- Turn on Dependabot alerts (the extension's npm dependencies) and
-  private vulnerability reporting.
 
 ## Layout
 
@@ -486,6 +457,9 @@ Then, once it is public:
   `SUMMARY.md`'s parts and chapters.
 - `.github/workflows/release-check.yml` — the release check (see
   "Releasing"), started only by hand.
+- `.github/workflows/pages.yml` — the Manual workflow: builds the
+  user's manual and deploys it to GitHub Pages (see "The public
+  repository").
 - `editors/vscode/` — the VS Code extension (milestone 13), in
   TypeScript: the languages `ca69` and `ld69-config`, their grammars
   and language configurations, the problem matchers (all in

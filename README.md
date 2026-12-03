@@ -37,8 +37,11 @@ installed, and how to build the manual.
 
 ## Documentation
 
-The user's manual is in [`docs/manual`](docs/manual), written in
-Markdown for [mdBook](https://rust-lang.github.io/mdBook/). Built
+The user's manual is online at
+<https://ceharris.github.io/ca69/>, and as a
+[PDF](https://ceharris.github.io/ca69/ca69-manual.pdf). Its source is
+in [`docs/manual`](docs/manual), written in Markdown for
+[mdBook](https://rust-lang.github.io/mdBook/); built locally
 (`cmake -DCA69_MANUAL=ON`, then the `manual` target), it is a set of
 web pages and a PDF.
 
