@@ -16,7 +16,7 @@ if(NOT result EQUAL 0)
     message(FATAL_ERROR "cmake --install failed:\n${output}")
 endif()
 
-foreach(tool ca69 ld69 ar69 od69 tr69)
+foreach(tool ca69 cl69 ld69 ar69 od69 tr69)
     set(path "${PREFIX}/${BINDIR}/${tool}${EXE}")
     if(NOT EXISTS "${path}")
         message(FATAL_ERROR "not installed: ${path}")

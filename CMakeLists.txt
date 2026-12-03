@@ -59,19 +59,20 @@ enable_testing()
 add_subdirectory(src/common)
 add_subdirectory(src/ar69)
 add_subdirectory(src/ca69)
+add_subdirectory(src/cl69)
 add_subdirectory(src/ld69)
 add_subdirectory(src/od69)
 add_subdirectory(src/tr69)
 add_subdirectory(tests)
 
-# cmake --install: the five tools in bin, the license and the README in
+# cmake --install: the six tools in bin, the license and the README in
 # share/doc/ca69 (under the prefix, /usr/local by default).
-install(TARGETS ca69 ld69 ar69 od69 tr69
+install(TARGETS ca69 cl69 ld69 ar69 od69 tr69
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES LICENSE README.md
     DESTINATION ${CMAKE_INSTALL_DOCDIR})
 # The man pages, in share/man/man1, if the manual target made them.
-foreach(tool ca69 ld69 ar69 od69 tr69)
+foreach(tool ca69 cl69 ld69 ar69 od69 tr69)
     install(FILES ${PROJECT_BINARY_DIR}/man/${tool}.1
         DESTINATION ${CMAKE_INSTALL_MANDIR}/man1
         OPTIONAL)
@@ -170,7 +171,7 @@ if(CA69_MANUAL)
     math(EXPR _man_day "${_man_day}")
     string(TIMESTAMP _man_year "%Y")
     set(_man_commands "")
-    foreach(tool ca69 ld69 ar69 od69 tr69)
+    foreach(tool ca69 cl69 ld69 ar69 od69 tr69)
         list(APPEND _man_commands
             COMMAND ${PANDOC_EXECUTABLE} --standalone --from markdown-smart --to man
                     --metadata "footer=ca69 ${PROJECT_VERSION}"

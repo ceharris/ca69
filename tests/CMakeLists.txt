@@ -69,6 +69,12 @@ add_test(NAME install
         -DEXE=${CMAKE_EXECUTABLE_SUFFIX}
         -DVERSION=${PROJECT_VERSION}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/install_check.cmake)
+# cl69: what it makes, names and deletes, and its errors.
+add_test(NAME cl69_driver
+    COMMAND ${CMAKE_COMMAND} -DCL69=$<TARGET_FILE:cl69>
+            -DDATA=${CMAKE_CURRENT_SOURCE_DIR}/data/cl69
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cl69-work
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cl69_check.cmake)
 # The manual (docs/manual): each option in a tool's --help is in its
 # chapter on options (manual_options.cmake), each of ca69's keywords is
 # in its directive reference (manual_keywords.cmake), and its examples
@@ -82,14 +88,14 @@ add_test(NAME manual_ld69_options
     COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:ld69>
             -DCHAPTER=${MANUAL_DIR}/src/ld69-usage.md
             -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
-foreach(tool ar69 od69 tr69)
+foreach(tool cl69 ar69 od69 tr69)
     add_test(NAME manual_${tool}_options
         COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:${tool}>
                 -DCHAPTER=${MANUAL_DIR}/src/${tool}.md
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_options.cmake)
 endforeach()
 # Each option in each tool's --help is in its man page (docs/man) too.
-foreach(tool ca69 ld69 ar69 od69 tr69)
+foreach(tool ca69 cl69 ld69 ar69 od69 tr69)
     add_test(NAME manual_${tool}_man_options
         COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:${tool}>
                 -DCHAPTER=${PROJECT_SOURCE_DIR}/docs/man/${tool}.1.md
