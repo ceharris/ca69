@@ -4728,7 +4728,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-11-28 (milestone 12, task 1 merged in #81). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#84, a fix for issue #79, merged). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5078,12 +5078,15 @@ definition is spelled, with a warning).
 wait, as does the fix under "Fixes to make", until the user picks
 them.
 
-**CI until 2026-12-01.** The month's GitHub Actions budget is spent
-(since milestone 10, task 1, #68) and resets on 2026-12-01, so until
-then every PR's checks fail at once without running. Run
-`tools/linux-ci/check.sh <branch>` on each PR's head instead, and
-note its result on the PR (`CLAUDE.md`, "Workflow"). Take this note
-out once GitHub's CI runs again.
+**Fixes made** (outside the milestone's tasks):
+
+- **An LEA's extended indirect, `[n16]`** (issue #79, merged in #84).
+  The a09 dialect takes `LEAX [$1234]` and the like, as a09 1.68 does.
+  The as9 dialect keeps its error ("needs an indexed operand"): as9
+  itself rejects the form ("Indexed Addressing Required", `do9.c`,
+  which takes only an operand with a comma for an LEA), so
+  `cputest.txt`'s `LEAY [REG161]` builds with the a09 and asmb
+  dialects but not as9's.
 
 **Fixes to make** (outside the milestone's tasks; each a small PR of
 its own, when the user says):
