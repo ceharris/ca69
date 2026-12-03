@@ -21,15 +21,18 @@ configuration files of its linker, ld69.
   matching, and folding of `.proc`, `.scope`, `.macro`, `.repeat`,
   `.struct`, `.union`, `.enum` and `.if` blocks.
 - Hover: a directive's form and description, a mnemonic's addressing
-  modes and opcodes, and the line that defines a symbol.
+  modes and opcodes, the line that defines a symbol, and in a
+  configuration, what a section or attribute is.
 - Completion of directives, mnemonics, macros and the source's
-  symbols.
+  symbols, and of a configuration's sections, attributes and values.
 - An outline of the labels, constants, scopes, structures, macros and
-  segment changes of a source.
+  segment changes of a source, and of a configuration's sections and
+  entries.
 - Go to definition of a symbol, in the source, the files it includes
   (found beside it, or in the directories of `ca69.includeDirs`) or,
-  for an imported name, the workspace's source that exports it; and
-  of an `.include`'s file.
+  for an imported name, the workspace's source that exports it; of an
+  `.include`'s file; and in a configuration, of a segment's memory
+  area.
 - Problem matchers, `$ca69`, `$ld69` and `$tr69`, that put the
   tools' errors and warnings in the Problems view.
 

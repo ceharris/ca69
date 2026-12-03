@@ -5,7 +5,9 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Data, keyword, keywordHover, mnemonic, mnemonicHover, symbolHover } from '../src/help';
+import {
+    attributeHover, Data, keyword, keywordHover, mnemonic, mnemonicHover, sectionHover, symbolHover,
+} from '../src/help';
 import { scan } from '../src/source';
 
 const data = JSON.parse(readFileSync(join(__dirname, '..', 'data.json'), 'utf8')) as Data;
@@ -58,4 +60,14 @@ test('a symbol', () => {
     const src = scan('start:  lda #1   ; go\n');
     assert.equal(symbolHover(src.file.symbols[0], src.lines[0], 'lib/x.s'),
         'label in `lib/x.s`, line 1\n\n```ca69\nstart:  lda #1   ; go\n```');
+});
+
+test('configurations', () => {
+    assert.match(sectionHover(data, 'segments')!, /^\*\*SEGMENTS\*\*\n\nEach entry places a segment/);
+    const type = attributeHover(data, 'SEGMENTS', 'TYPE')!;
+    assert.ok(type.startsWith('**type**, in SEGMENTS\n\n`ro` (read-only)'), type);
+    assert.ok(type.endsWith('Values: `ro`, `rw`, `bss`'), type);
+    assert.ok(!attributeHover(data, 'SEGMENTS', 'run')!.includes('below'));
+    assert.ok(attributeHover(data, 'FILES', 'format')!.includes('`flex`'));
+    assert.equal(attributeHover(data, 'MEMORY', 'load'), undefined);
 });

@@ -358,10 +358,12 @@ cmake --build build-manual --target manual
   modules that don't use VS Code's API, so `node --test` tests them:
   `src/source.ts` (a source's scopes, symbols, includes and segments,
   read from its text, and what a name refers to), `src/workspace.ts`
-  (included files, found as ca69 finds them) and `src/help.ts` (the
-  hovers' text). The help's data, `out/data.json`, is made by
-  `scripts/build-data.mjs` from the manual's directive reference, the
-  opcode table and `data/mnemonics.json` (a description of each
+  (included files, found as ca69 finds them), `src/config.ts` (an
+  ld69 configuration's sections, entries and attributes, and what
+  goes where the cursor is) and `src/help.ts` (the hovers' text). The
+  help's data, `out/data.json`, is made by `scripts/build-data.mjs`
+  from the manual's directive reference and chapter on configurations,
+  the opcode table and `data/mnemonics.json` (a description of each
   mnemonic, which `tests/vscode_words.cmake` checks too). The ca69 grammar
   is made by `scripts/build-grammar.mjs` from
   `syntaxes/ca69.template.json` and the word lists in

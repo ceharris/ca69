@@ -4890,9 +4890,10 @@ As planned, with these differences and findings:
   task 3, the help for configurations (about 330 more: reading a
   configuration and what goes where the cursor is, its providers,
   and the attributes' descriptions from the manual's chapter on
-  configurations, `ld69-config.md`). The whole is kept on the branch
-  `m13-config-help-full-wip` (pushed, with no PR), from which task 3
-  is taken.
+  configurations, `ld69-config.md`). The whole was kept on the branch
+  `m13-config-help-full-wip` (pushed, with no PR), and task 3 was
+  taken from it once task 2 had merged (#91); the branch was then
+  deleted.
 - **The modules**: `src/source.ts` reads a source a line at a time
   into scopes and symbols (labels, constants, `.set` variables,
   members of structures, unions and enums, cheap locals, macros and
@@ -4933,11 +4934,23 @@ As planned, with these differences and findings:
 - **C comments** (`/* */`, which `.feature c_comments` allows) are
   skipped whether or not the feature is on, and so is anything else
   a feature changes; `.case` and `-i` are not followed.
+- **Configurations** (task 3): `src/config.ts` reads a configuration
+  into its sections, entries and attributes, as far as it goes (one
+  being edited may be incomplete), and tells what goes where the
+  cursor is: a section, an entry, an attribute, or an attribute's
+  value, following ld69's syntax (commas between attributes may be
+  left out, so a word followed by `=` after a value starts the next
+  attribute). Each section's attributes and the words they take are
+  listed in `build-data.mjs`, which takes their descriptions from the
+  tables of `ld69-config.md` (`FEATURES`' `default` and `FILES`'
+  `format` have none there, so the script gives them). Every `load`
+  and `run` of the project's 41 configurations goes to its memory
+  area, but for `tests/data/bad.cfg`'s, which names none on purpose.
 - **The `.vsix`** gets `out/data.json`; `data/` and the scripts stay
   out of it.
-- **CI**: `vscode.yml` also runs when the opcode table or the
-  directive reference changes, since `out/data.json` is made from
-  them.
+- **CI**: `vscode.yml` also runs when the opcode table, the
+  directive reference or the chapter on configurations changes, since
+  `out/data.json` is made from them.
 - No test runs VS Code itself: the providers' code is for the user
   to check by hand in review, as task 1's was.
 
@@ -5102,7 +5115,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#87, milestone 13, task 1, merged; #88, #90 and #91 open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#91, milestone 13, task 2, merged; #88, #90 and #92 open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5457,18 +5470,15 @@ by the user, as proposed, after #86 merged.
 | Task | Work | Status |
 |---|---|---|
 | 1 | The extension: both languages and grammars, `.cfg` detection, folding, problem matchers, their tests and CI; the manual's chapter. | merged (#87) |
-| 2 | Editor help for sources: hover, completion, outline, go-to-definition. | PR open (#91) |
-| 3 | Editor help for configurations (split from task 2). | |
+| 2 | Editor help for sources: hover, completion, outline, go-to-definition. | merged (#91) |
+| 3 | Editor help for configurations (split from task 2). | PR open (#92) |
 | 4 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | |
 | 5 | The extension's build tasks, run by cl69. Milestone 13 done. | |
 
 **Open PRs** (2026-12-03):
 
-- #91, milestone 13, task 2 (editor help for sources). No test runs VS
-  Code itself, so the providers are for the user to try by hand.
-  Task 3 is taken from the branch `m13-config-help-full-wip`
-  (pushed, with no PR; the whole of tasks 2 and 3 as first written)
-  once it merges; that branch is then deleted.
+- #92, milestone 13, task 3 (editor help for configurations). No test runs
+  VS Code itself, so the providers are for the user to try by hand.
 - #88 (CI passed), a fix: two warnings GCC (13 to 15) gives tr69 only in optimized
   builds, one of them a hang on a09 names of 256 characters or more.
   It also records issue #89 under "Fixes to make".
@@ -5477,9 +5487,7 @@ by the user, as proposed, after #86 merged.
   a "Releasing" section in `CLAUDE.md`. Its workflow can first run
   once it is on `main`.
 
-**Next:** once task 2 merges, milestone 13, task 3 (editor help for
-configurations), from main, with the configuration parts of
-`m13-config-help-full-wip`. Then milestone 12, task 4 (macros, expanded by tr69).
+**Next:** once task 3 merges, milestone 13, task 4 (`cl69`), then task 5 (the build tasks). Then milestone 12, task 4 (macros, expanded by tr69).
 Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
 started on the CoCo) wait, as does the fix under "Fixes to make",
 until the user picks them.

@@ -1,8 +1,9 @@
 // Makes out/data.json, what the editor help shows, from ca69's own
 // sources: the directive reference in the manual
 // (docs/manual/src/ca69-directives.md), the opcode table
-// (src/common/opcodes.c) and the descriptions of the mnemonics
-// (data/mnemonics.json).
+// (src/common/opcodes.c), the descriptions of the mnemonics
+// (data/mnemonics.json) and the chapter on ld69's configuration
+// (docs/manual/src/ld69-config.md).
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,11 +15,12 @@ const root = join(ext, '..', '..');
 const read = (path) => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
 
 // Markdown of the manual, for a hover: links become their text (they
-// lead to other chapters, which aren't there), and HTML entities in
-// tables become their characters.
+// lead to other chapters, which aren't there), "(below)" goes, and
+// HTML entities in tables become their characters.
 function plain(md) {
     return md
         .replace(/\[([^\]]+)\]\([^)]*\)/g, '*$1*')
+        .replace(/\s*\(below\)/g, '')
         .replace(/<code>(.*?)<\/code>/g, '`$1`')
         .replace(/&#124;/g, '|');
 }
@@ -143,6 +145,46 @@ function mnemonics() {
     return out;
 }
 
-const data = { keywords: directives(), mnemonics: mnemonics() };
+// The sections of ld69's configuration, their attributes, and the
+// words each attribute takes. The descriptions are the chapter's.
+const CONFIG = {
+    MEMORY: {
+        start: [], size: [], file: ['%O', '""'], fill: ['yes', 'no'], fillval: [],
+        type: ['ro', 'rw'], define: ['yes', 'no'],
+    },
+    SEGMENTS: {
+        load: [], run: [], type: ['ro', 'rw', 'bss'], start: [], offset: [], align: [],
+        align_load: [], fillval: [], optional: ['yes', 'no'], define: ['yes', 'no'],
+    },
+    SYMBOLS: { type: ['export', 'weak', 'import'], value: [], addrsize: ['absolute', 'direct', 'abs'] },
+    FEATURES: { default: [] },
+    FILES: { format: ['bin', 'binary', 'srec', 'ihex', 'flex'] },
+};
+
+function config() {
+    const chapter = sections(read('docs/manual/src/ld69-config.md'));
+    const out = {};
+    for (const [section, attributes] of Object.entries(CONFIG)) {
+        const text = chapter.get(section);
+        if (text === undefined) {
+            throw new Error(`ld69-config.md: no section ${section}`);
+        }
+        const docs = {};
+        for (const row of text.split('\n').filter((l) => l.startsWith('| `'))) {
+            const [name, doc] = cells(row);
+            docs[name.replace(/`/g, '')] = plain(doc);
+        }
+        const doc = plain(text.split('\n\n').find((p) => p.trim() && !p.startsWith('```')).trim());
+        out[section] = { doc, attributes: {} };
+        for (const [name, values] of Object.entries(attributes)) {
+            out[section].attributes[name] = { values, doc: docs[name] ?? '' };
+        }
+    }
+    out.FEATURES.attributes.default.doc = 'The default start address, `%S`, of `STARTADDRESS`, when there is no `-S`.';
+    out.FILES.attributes.format.doc = 'The file\'s format: `bin` (or `binary`, the default), `srec`, `ihex` or `flex`.';
+    return out;
+}
+
+const data = { keywords: directives(), mnemonics: mnemonics(), config: config() };
 mkdirSync(join(ext, 'out'), { recursive: true });
 writeFileSync(join(ext, 'out', 'data.json'), JSON.stringify(data) + '\n');

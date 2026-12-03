@@ -3,7 +3,8 @@ name: VS Code extension
 # The extension in editors/vscode: built, its tests run (the grammars'
 # and the unit tests, none of which need VS Code), and packaged. Only
 # when it changes, or a file its help is made from does (the opcode
-# table and the manual's directive reference): ca69's own CI (ci.yml) checks its words against
+# table, and the manual's directive reference and chapter on
+# configurations): ca69's own CI (ci.yml) checks its words against
 # ca69's keywords and mnemonics (ctest's vscode_grammar_words).
 #
 # tools/linux-ci/check.sh runs these steps too; keep it in step.
@@ -15,12 +16,14 @@ on:
       - '.github/workflows/vscode.yml'
       - 'src/common/opcodes.c'
       - 'docs/manual/src/ca69-directives.md'
+      - 'docs/manual/src/ld69-config.md'
   pull_request:
     paths:
       - 'editors/vscode/**'
       - '.github/workflows/vscode.yml'
       - 'src/common/opcodes.c'
       - 'docs/manual/src/ca69-directives.md'
+      - 'docs/manual/src/ld69-config.md'
   workflow_dispatch:
 
 permissions:
