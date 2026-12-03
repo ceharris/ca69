@@ -275,8 +275,8 @@ public:
 2. **What becomes visible.** Every commit's author (`ceharris@vt.edu`),
    every issue and PR with its review comments, and `CLAUDE.md` and
    `docs/PLAN.md` (workstation details, CI-budget notes). Decide
-   whether to trim the notes first. Fix the repository's description
-   ("A assembler toolchain ...").
+   whether to trim the notes first. (The repository's description was
+   fixed 2026-12-03.)
 3. **The formats freeze.** Once public, any change to the object or
    library format (`docs/OBJECT.md`, `docs/LIBRARY.md`) changes its
    version (see "Conventions"), so land planned changes first, while
