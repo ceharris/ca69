@@ -2295,11 +2295,15 @@ driver for ca69 and ld69, which the build tasks run.
    Windows paths, and finding the tools.
 6. **The extension's version** is ca69's (`PROJECT_VERSION`), checked by
    ctest, since it describes the tools of that version.
-7. **Publishing**: a `.vsix` built locally while the repository is
-   private; once public, on the Visual Studio Marketplace and Open VSX
-   (for VSCodium and Cursor) under the publisher `ceharris`, with a
-   workflow that publishes on a tag (`CLAUDE.md`, "The public
-   repository").
+7. **Publishing**: a `.vsix` built locally while the repository was
+   private; since it is public, on Open VSX (for VSCodium and Cursor)
+   and the Visual Studio Marketplace under the publisher (and Open VSX
+   namespace) `ceharris`. `.github/workflows/vscode-publish.yml` runs
+   on a release's tag (or by hand for one): it checks that the tag is
+   the extension's version, builds, tests and packages it, publishes
+   to each marketplace whose token is a secret (`OVSX_PAT`,
+   `VSCE_PAT`; one without is skipped, so either can come first), and
+   attaches the `.vsix` to the tag's GitHub release.
 8. **Legacy dialects in the editor**: not now; as9, a09 and asmb
    sources could each get a grammar later.
 9. **The chapter**, "Editing in VS Code", is a part of its own,

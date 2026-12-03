@@ -482,6 +482,11 @@ Still to do (the user's decision: later):
   tests (`node --test`). Its CI is `.github/workflows/vscode.yml`,
   which runs only when it changes. Its user's guide is the manual's
   chapter "Editing in VS Code" (`docs/manual/src/vscode.md`).
+  `.github/workflows/vscode-publish.yml` publishes it when a release
+  is tagged (or by hand for a tag, `gh workflow run
+  vscode-publish.yml -f tag=vX.Y.Z`), to each marketplace whose token
+  is a secret (`OVSX_PAT` for Open VSX, `VSCE_PAT` for the Visual
+  Studio Marketplace), and attaches the `.vsix` to the tag's release.
   Its icon is `images/icon.png`, rendered from `images/icon.svg`
   (the source; the Marketplace takes no SVG icons) at 256x256 with
   headless Chrome: an HTML page holding the SVG as a 256-pixel
