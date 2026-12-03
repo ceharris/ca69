@@ -2563,8 +2563,8 @@ PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-03 (#104, the notes condensed for going public,
-merged). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#105, version 1.0.0, merged and tagged).
+Update this section whenever a PR merges.*
 
 **Milestones 0 to 13 are done**, each as tasks merged one PR at a time:
 
@@ -2586,18 +2586,22 @@ merged). Update this section whenever a PR merges.*
 | 13 | #86 (plan), #87, #91–#94 |
 
 Since then: the release check (#90: `.github/workflows/release-check.yml`
-and `tools/linux-ci/check.sh --release`, run by hand before a release;
-it hasn't run yet), the extension's icon (#102: "69" with the 9 being
+and `tools/linux-ci/check.sh --release`, run by hand before a release), the extension's icon (#102: "69" with the 9 being
 the 6 turned half a turn, white and orange on navy; `icon.svg` is its
 source, `icon.png` its rendering), and `tools/provenance.py` (#103),
 the first item of `CLAUDE.md`'s checklist for making the repository
 public, and the notes condensed for going public (#104).
 
+**Release 1.0.0** (#105, tag `v1.0.0` on its merge, 2026-12-03): the
+release check passed (run 47215291232), and so did CI on macOS and
+Windows (run 47215503424); the manual and man pages built, their links
+checked. `.version` is now $0100. The repository is still private.
+
 **Open PRs** (2026-12-03): none.
 
 **Next:** no milestone is planned. What comes next is the user's to
-choose: making the repository public (the checklist in `CLAUDE.md`), a
-release (see "Releasing" in `CLAUDE.md`), or a new milestone.
+choose: making the repository public (the checklist in `CLAUDE.md`)
+or a new milestone.
 
 **Fixes made** outside the milestones' tasks:
 

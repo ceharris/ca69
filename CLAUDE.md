@@ -221,9 +221,9 @@ cmake --build build-manual --target manual
 
 ## Releasing
 
-There has been no release yet. Before one:
+The last release is 1.0.0 (tag `v1.0.0`, 2026-12-03). Before one:
 
-1. Run the release check: `gh workflow run release-check --ref
+1. Run the release check: `gh workflow run release-check.yml --ref
    <branch>` (`.github/workflows/release-check.yml`: GCC and Clang,
    Release and RelWithDebInfo, with `-DCA69_WERROR=ON`, built and
    tested), or, when CI's budget is spent, `tools/linux-ci/check.sh
