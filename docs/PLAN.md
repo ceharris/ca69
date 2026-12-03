@@ -3761,7 +3761,7 @@ tests); and the getting-started project builds as its chapter says.
   configuration, the linker's symbols, and the label and debug files
   link to these chapters now.
 - Found while writing: ld65 takes `-Dsym=value` and ld69 doesn't
-  (recorded under "Fixes to make", with the user's decision); `-e`
+  (recorded under "Fixes to make", with the user's decision; fixed in #95); `-e`
   takes only a symbol an import could name, so the example exports
   `reset`.
 - Size: about 610 lines of Markdown (estimate 900; the ca69 chapters
@@ -5207,7 +5207,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#90, the release check, merged; no PR open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#95, `ld69 -D` as `ca69 -D`, merged; no PR open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5521,7 +5521,7 @@ the output of every complete example. Each task's notes are under its
 against the estimate; the chapters came to less Markdown than
 estimated (about 3,900 lines against 5,200), since each part could
 point to what the parts before it had said. Building it turned up a
-fix to make in `ld69` (`-D`, under "Fixes to make" below) and a
+fix to make in `ld69` (`-D`, made in #95; under "Fixes made" below) and a
 chapter's example that had gone out of date (`tr69`'s `hello.cfg`).
 
 **Milestone 11 — planned.** An `a09` dialect for `tr69` and `ca69
@@ -5569,7 +5569,9 @@ by the user, as proposed, after #86 merged.
 
 **Open PRs** (2026-12-03):
 
-None. The last to merge, #90, added the release check:
+None. The last to merge, #95, made `ld69 -D` take its definition
+in the same word and a name alone (issue #85; under "Fixes made").
+Before it, #90 added the release check:
 `.github/workflows/release-check.yml` (GCC and Clang, Release and
 RelWithDebInfo, started by hand) and `tools/linux-ci/check.sh
 --release`, with the steps before a release under "Releasing" in
@@ -5578,8 +5580,8 @@ before a release.
 
 **Next:** milestone 12, task 4 (macros, expanded by tr69).
 Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
-started on the CoCo) wait, as does the fix under "Fixes to make",
-until the user picks them.
+started on the CoCo) wait, as does the fix under "Fixes to make"
+(#89), until the user picks them.
 
 **Fixes made** (outside the milestone's tasks):
 
@@ -5595,18 +5597,17 @@ until the user picks them.
   when optimizing, which CI's Debug builds don't show; one of them
   was a real hang, on a09 names of 256 characters or more. It led to
   issue #89, under "Fixes to make", and to the release check (#90).
+- **`ld69 -D` as `ca69 -D`** (decided by the user, 2026-11-25; issue
+  #85, merged in #95). `-D` takes its definition in the same word,
+  `-DNAME=VALUE`, as ld65 2.19 does, as well as in the next; and a
+  name alone, `-DNAME` or `-D NAME`, as the value 0, as `ca69` does.
+  ld65 rejects a name alone ("Invalid definition: 'S'"), so that is
+  ld69's own, listed in the manual's differences from ld65. `-L`
+  still takes its directory in the next word only.
 
 **Fixes to make** (outside the milestone's tasks; each a small PR of
 its own, when the user says):
 
-- **`ld69 -D` as `ca69 -D`** (decided by the user, 2026-11-25;
-  issue #85). Take
-  the definition in the same word, `-DNAME=VALUE`, as ld65 2.19 does,
-  and a name alone, `-DNAME` or `-D NAME`, as the value 0, as `ca69`
-  does; ld65 rejects that ("Invalid definition: 'S'"), so it is ld69's
-  own. Today `ld69` takes only `-D NAME=VALUE`, with the definition in
-  the next word. The fix changes `src/ld69/driver.c` (and its `--help`),
-  the manual's "Running ld69", and the tests of `-D`.
 - **a09's names are their first 32 characters** (decided by the user,
   2026-12-03; issue #89). a09 1.68 counts only a name's first 32
   characters: a 290-character prefix of a 300-character name is the
