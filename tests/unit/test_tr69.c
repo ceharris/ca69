@@ -398,6 +398,9 @@ static void test_instruction_errors(void)
     CHECK_MESSAGES("1:16: 'andcc' needs an immediate operand\n");
     CHECK(!run("         LEAX $10\n"));
     CHECK_MESSAGES("1:15: 'leax' needs an indexed operand\n");
+    /* as9 takes no extended indirect for an LEA, though a09 does. */
+    CHECK(!run("         LEAX [$1234]\n"));
+    CHECK_MESSAGES("1:15: 'leax' needs an indexed operand\n");
     CHECK(!run("         LDA  5,Q\n"));
     CHECK_MESSAGES("1:17: an index register (X, Y, U, S, PC or PCR) is needed here\n");
     CHECK(!run("         LDA  [$1234\n"));

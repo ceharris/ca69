@@ -22,6 +22,10 @@ START   LDA     #$12
         LDA     ,--Y
         LDA     [,X++]
         LDA     [$1234]
+        LEAX    [$1234]         ; extended indirect is indexed, so an LEA takes it
+        LEAY    [START]
+        LEAS    [$1234]
+        LEAU    [$1234]
         LDA     LATER           ; a name defined later: extended
         LDA     LATER,X         ; and a 16-bit offset
         LEAX    START,PCR       ; backward: a09 sizes a forward PCR differently in its two passes

@@ -1285,6 +1285,9 @@ tr69_message_test(tr69_a09_unsupported
 tr69_message_test(tr69_a09_local_label
     "a09-errors.asm:6:17: error: a09's local labels \\('1B'\\) aren't supported"
     --dialect a09 -o none.s a09-errors.asm)
+tr69_message_test(tr69_a09_lea_not_indexed
+    "a09-errors.asm:7:17: error: 'leax' needs an indexed operand"
+    --dialect a09 -o none.s a09-errors.asm)
 tr69_message_test(tr69_define_not_a09
     "-D gives values for the a09 and asmb dialects: the as9 dialect has none"
     --dialect as9 --define X=1 sample.asm)
