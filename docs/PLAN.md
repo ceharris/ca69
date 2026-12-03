@@ -5207,7 +5207,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#88, a fix, merged; #90 open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#90, the release check, merged; no PR open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5569,10 +5569,12 @@ by the user, as proposed, after #86 merged.
 
 **Open PRs** (2026-12-03):
 
-- #90 (CI passed), the release check: `.github/workflows/release-check.yml`
-  (optimized builds, started by hand) and `check.sh --release`, with
-  a "Releasing" section in `CLAUDE.md`. Its workflow can first run
-  once it is on `main`.
+None. The last to merge, #90, added the release check:
+`.github/workflows/release-check.yml` (GCC and Clang, Release and
+RelWithDebInfo, started by hand) and `tools/linux-ci/check.sh
+--release`, with the steps before a release under "Releasing" in
+`CLAUDE.md`. Its workflow hasn't run yet; it runs at the user's word,
+before a release.
 
 **Next:** milestone 12, task 4 (macros, expanded by tr69).
 Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
