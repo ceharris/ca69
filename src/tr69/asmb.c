@@ -1075,7 +1075,8 @@ static void reg(Ctx *c)
     TrSym *s = tr_sym(t, key);
     s->known = true;
     s->value = (int32_t)(0xDD00 | bits);
-    char value[8];
+    /* $DD00 to $DDFF, but sized for any value: GCC 15 can't tell. */
+    char value[sizeof "$FFFFFFFF"];
     snprintf(value, sizeof value, "$%04X", (unsigned)s->value);
     StrBuf comment = STRBUF_INIT;
     sb_printf(&comment, "; REG %.*s", (int)(i - c->f->operand), l->s + c->f->operand);
