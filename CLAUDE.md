@@ -183,6 +183,15 @@ checkout, a build in `build`, and Python 3; never needed by the build):
 tools/flexcheck.py [-v] [--keep DIR] [NAME...]          # every source by default
 ```
 
+Whether anything in the repository was copied from the reference
+sources ("Making the repository public", below; needs Python 3 and
+whichever of the checkouts in "Reference material" are present, and
+`dsktool` for flexemu's `source.dsk`; never needed by the build):
+
+```
+tools/provenance.py [-v] [--ref KIND:PATH]... [asm|c|prose...]   # all three by default
+```
+
 The VS Code extension (needs Node.js 22 or later; never needed by the
 build, though ctest's `vscode_grammar_words` checks its word lists):
 
@@ -238,7 +247,9 @@ There has been no release yet. Before one:
 The repository is private. Reviewed 2026-12-03; before making it
 public:
 
-1. **Provenance.** Checked 2026-12-03, nothing to fix. The checks:
+1. **Provenance.** Checked 2026-12-03, nothing to fix. The checks,
+   which `tools/provenance.py` runs (add a09 1.68's source with
+   `--ref c:PATH`):
    - The sources and text in `tests/`, `docs/manual/` and
      `editors/vscode/test/` were compared, line by line and comment by
      comment, with `reference/ExBasROM.asm`, `coco_roms`' sources,
@@ -250,7 +261,7 @@ public:
      and usim's sources: runs of identical tokens, and runs of
      identical structure once names and literals are replaced. No code
      or comment is shared. The only structural matches are tables of
-     `{ "name", value }` pairs. The only shared strings are
+     `{ "name", value }` pairs and a list of `case`s. The only shared strings are
      interfaces kept for compatibility (cl65's options, ca65's
      `.feature` names, cc65's debug-file and map-file text) and
      generic messages.
@@ -259,8 +270,8 @@ public:
    - The Mk2 ROM in `tests/link/mk2/` is the user's own;
      `msbasic.bin` there is a 16-byte stand-in.
 
-   Check again for anything added since then that came from somewhere
-   else.
+   Run `tools/provenance.py` again just before switching, and
+   look at anything added since then that came from somewhere else.
 2. **What becomes visible.** Every commit's author (`ceharris@vt.edu`),
    every issue and PR with its review comments, and `CLAUDE.md` and
    `docs/PLAN.md` (workstation details, CI-budget notes). Decide
@@ -426,6 +437,13 @@ Then, once it is public:
   asmb`, compares the binaries as memory and transfer address, and
   runs ld69's `CPUTEST.CMD` in flexemu; `--keep` keeps ld69's
   binaries.
+- `tools/provenance.py` — developer tool: compares the tracked
+  sources and text with the reference sources (`asm`: the tests'
+  and the manual's sources with the legacy sources; `c`: the C with
+  the other assemblers' and emulators'; `prose`: the Markdown with
+  cc65's documentation). It leaves out matches known to be innocent
+  (a repeated line, a table, a short string; `-v` shows them) and
+  exits 1 when anything else matches.
 - `tools/mk2emu/` — developer tool: the SB 6809 Mk2 in usim, and
   `check.py`, which runs `ld69`'s Mk2 ROM and a program on it (its
   README says how to build it).

@@ -124,3 +124,9 @@ jobs:
         run: |
           python3 -m py_compile tools/manual-pdf.py
           python3 tools/manual-pdf.py --help > /dev/null
+
+      # Likewise tools/provenance.py, which needs the reference sources.
+      - name: Check tools/provenance.py
+        run: |
+          python3 -m py_compile tools/provenance.py
+          python3 tools/provenance.py --help > /dev/null
