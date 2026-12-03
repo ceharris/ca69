@@ -5364,6 +5364,12 @@ its own, when the user says):
   own. Today `ld69` takes only `-D NAME=VALUE`, with the definition in
   the next word. The fix changes `src/ld69/main.c` (and its `--help`),
   the manual's "Running ld69", and the tests of `-D`.
+- **a09's names are their first 32 characters** (decided by the user,
+  2026-12-03; issue #89). a09 1.68 counts only a name's first 32
+  characters: a 290-character prefix of a 300-character name is the
+  same name, without a message. The dialect counts every character
+  (since #88). Follow a09, with a use written as its definition is
+  spelled and a warning, as the asmb dialect does for ASMB's 6.
 
 ## Open questions
 
