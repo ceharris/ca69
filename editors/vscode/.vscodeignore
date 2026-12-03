@@ -8,3 +8,4 @@ test/**
 tsconfig.json
 syntaxes/ca69.template.json
 syntaxes/words.json
+data/**

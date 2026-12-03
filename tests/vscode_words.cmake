@@ -2,10 +2,12 @@
 # words.json) against ca69: its keyword lists, together, are the
 # keywords in src/ca69/scanner.c, each in one list; its mnemonic lists
 # are the 6809's and the 6309's mnemonics in src/common/opcodes.c.
-# Also check that the extension's version (its package.json) is the
-# project's.
+# Also check that the extension's descriptions of the mnemonics
+# (editors/vscode/data/mnemonics.json) are of those mnemonics, and that
+# its version (its package.json) is the project's.
 #
 #   cmake -DWORDS=editors/vscode/syntaxes/words.json
+#         -DMNEMONICS=editors/vscode/data/mnemonics.json
 #         -DPACKAGE=editors/vscode/package.json
 #         -DSCANNER=src/ca69/scanner.c -DOPCODES=src/common/opcodes.c
 #         -DVERSION=x.y.z -P vscode_words.cmake
@@ -105,6 +107,22 @@ compare("6809 mnemonics" "${m6809}" "${list}")
 word_list(list mnemonics6309)
 compare("6309 mnemonics" "${m6309}" "${list}")
 
+# The descriptions: an object, each mnemonic's description by name.
+file(READ "${MNEMONICS}" mnemonics_json)
+string(JSON n LENGTH "${mnemonics_json}")
+set(described "")
+math(EXPR last "${n} - 1")
+foreach(i RANGE ${last})
+    string(JSON m MEMBER "${mnemonics_json}" ${i})
+    string(JSON d GET "${mnemonics_json}" ${m})
+    if(d STREQUAL "")
+        set(errors "${errors}\n  ${MNEMONICS}: ${m} has no description")
+    endif()
+    list(APPEND described "${m}")
+endforeach()
+set(both ${m6809} ${m6309})
+compare("descriptions in ${MNEMONICS}" "${both}" "${described}")
+
 # The version.
 file(READ "${PACKAGE}" package_json)
 string(JSON package_version GET "${package_json}" version)
@@ -117,4 +135,4 @@ if(errors)
 endif()
 list(LENGTH all nall)
 list(LENGTH m6309 n6309)
-message(STATUS "${nall} keywords, ${n6809} 6809 and ${n6309} 6309 mnemonics, version ${VERSION}: as ca69's")
+message(STATUS "${nall} keywords, ${n6809} 6809 and ${n6309} 6309 mnemonics, each described, version ${VERSION}: as ca69's")
