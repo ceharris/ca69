@@ -5102,7 +5102,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#87, milestone 13, task 1, merged; task 2's PR, #88 and #90 open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#87, milestone 13, task 1, merged; #88, #90 and #91 open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5457,14 +5457,14 @@ by the user, as proposed, after #86 merged.
 | Task | Work | Status |
 |---|---|---|
 | 1 | The extension: both languages and grammars, `.cfg` detection, folding, problem matchers, their tests and CI; the manual's chapter. | merged (#87) |
-| 2 | Editor help for sources: hover, completion, outline, go-to-definition. | PR open |
+| 2 | Editor help for sources: hover, completion, outline, go-to-definition. | PR open (#91) |
 | 3 | Editor help for configurations (split from task 2). | |
 | 4 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | |
 | 5 | The extension's build tasks, run by cl69. Milestone 13 done. | |
 
 **Open PRs** (2026-12-03):
 
-- Milestone 13, task 2 (editor help for sources). No test runs VS
+- #91, milestone 13, task 2 (editor help for sources). No test runs VS
   Code itself, so the providers are for the user to try by hand.
   Task 3 is taken from the branch `m13-config-help-full-wip`
   (pushed, with no PR; the whole of tasks 2 and 3 as first written)
