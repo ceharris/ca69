@@ -4,3 +4,4 @@
 LATER   EQU     1
         MACRO
         BRA     1B
+        LEAX    $1234

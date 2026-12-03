@@ -1048,7 +1048,9 @@ static size_t memory(Ctx *c, const Opcode *op, size_t i, StrBuf *out)
                 sb_free(&e.text);
                 return l->n;
             }
-        } else if (op->mem[MEM_DIR] == OPCODE_NONE && op->mem[MEM_EXT] == OPCODE_NONE) {
+        } else if (!indirect && op->mem[MEM_DIR] == OPCODE_NONE &&
+                   op->mem[MEM_EXT] == OPCODE_NONE) {
+            /* [n16] is indexed, which a09 takes for an LEA. */
             tr_error(t, col(c, pre), "'%s' needs an indexed operand", op->name);
             sb_free(&e.text);
             return l->n;
