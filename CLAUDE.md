@@ -95,16 +95,9 @@ Claude's per-machine memory directory:
   never push to `main` directly, and confirm `gh pr checks <n>` passes
   (or, when the budget is spent, `tools/linux-ci/check.sh`) before merging
   any PR.
-- When the repository is made public, add a ruleset for `main` with
-  `gh api`: require a pull request (0 approvals, since the owner can't
-  approve their own PRs), require the four CI jobs that run on PRs
-  (Linux and the developer tools; not macOS or Windows, and not the
-  VS Code extension's, which runs only when the extension changes) to pass, and block
-  force-pushes and deletion. If CI job names change, update the ruleset.
-  Also add a workflow that builds the user's manual and deploys it to
-  GitHub Pages, as emma65's `pages.yml` does (`docs/PLAN.md`,
-  "Documentation (milestone 10)"); until then the manual is built
-  locally.
+- Making the repository public has its own checklist, under "Making
+  the repository public" below; until then the manual is built locally
+  and the `.vsix` is built locally.
 
 ## Build and test
 
@@ -239,6 +232,73 @@ There has been no release yet. Before one:
 4. Build the manual and the man pages (the `manual` target), which
    check the manual's links.
 5. Tag the release on `main` once its PR has merged.
+
+## Making the repository public
+
+The repository is private. Reviewed 2026-12-03; before making it
+public:
+
+1. **Provenance.** Checked 2026-12-03, nothing to fix. The checks:
+   - The sources and text in `tests/`, `docs/manual/` and
+     `editors/vscode/test/` were compared, line by line and comment by
+     comment, with `reference/ExBasROM.asm`, `coco_roms`' sources,
+     flexemu's `cputest.txt` and the sources on `source.dsk`, the Mk2's
+     `msbasic.s`, and lwtools' sources. Nothing was copied (one match,
+     a run of `nop`s).
+   - The C in `src/`, `tests/` and `tools/mk2emu/` was compared with
+     as9's, a09's (1.68 and `coco_roms`'), lwtools', cc65's, flexemu's
+     and usim's sources: runs of identical tokens, and runs of
+     identical structure once names and literals are replaced. No code
+     or comment is shared. The only structural matches are tables of
+     `{ "name", value }` pairs. The only shared strings are
+     interfaces kept for compatibility (cl65's options, ca65's
+     `.feature` names, cc65's debug-file and map-file text) and
+     generic messages.
+   - The manual, man pages, `OBJECT.md` and `LIBRARY.md` share no
+     ten-word run with cc65's `doc/`.
+   - The Mk2 ROM in `tests/link/mk2/` is the user's own;
+     `msbasic.bin` there is a 16-byte stand-in.
+
+   Check again for anything added since then that came from somewhere
+   else.
+2. **What becomes visible.** Every commit's author (`ceharris@vt.edu`),
+   every issue and PR with its review comments, and `CLAUDE.md` and
+   `docs/PLAN.md` (workstation details, CI-budget notes). Decide
+   whether to trim the notes first. Fix the repository's description
+   ("A assembler toolchain ...").
+3. **The formats freeze.** Once public, any change to the object or
+   library format (`docs/OBJECT.md`, `docs/LIBRARY.md`) changes its
+   version (see "Conventions"), so land planned changes first, while
+   they can still be made in place at 1.0.
+4. **Open PRs.** Merge or close them first (the extension's icon,
+   #102, before the extension is published).
+5. **Optionally, first:** the release check, the macOS and Windows
+   jobs, and the manual's build (steps 1, 2 and 4 of "Releasing"),
+   whether or not a release is tagged then.
+
+Then, once it is public:
+
+- Add a ruleset for `main` with `gh api`: require a pull request (0
+  approvals, since the owner can't approve their own PRs), require the
+  four CI jobs that run on PRs (Linux and the developer tools; not
+  macOS or Windows, and not the VS Code extension's, which runs only
+  when the extension changes) to pass, and block force-pushes and
+  deletion. Check the jobs' names first; if they change later, update
+  the ruleset.
+- Add a workflow that builds the user's manual and deploys it to
+  GitHub Pages, as emma65's `pages.yml` does, and change `ci.yml`'s
+  `paths-ignore` to `paths` with exclusions (`docs/PLAN.md`,
+  "Documentation (milestone 10)").
+- Publish the VS Code extension on the Visual Studio Marketplace and
+  Open VSX under the publisher `ceharris`, with a workflow that
+  publishes on a tag; their tokens go in the repository's secrets
+  (`docs/PLAN.md`, milestone 13's "Publishing").
+- GitHub's hosted runners are free for public repositories, macOS and
+  Windows included. Decide with the user whether macOS and Windows then
+  run on every PR, and revise the CI-budget rules under "Workflow" to
+  match.
+- Turn on Dependabot alerts (the extension's npm dependencies) and
+  private vulnerability reporting.
 
 ## Layout
 
