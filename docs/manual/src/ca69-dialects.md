@@ -15,8 +15,9 @@ left to right. ca69 can read such a source in two ways:
 Either way, the translation keeps the original's names, layout and
 comments, and gives the bytes the original assembler gave, at the same
 addresses. The dialects are `as9`, the Motorola freeware 6809
-assembler, and `a09`, the assembler of L. C. Benschop and Hermann
-Seib, in which the Tandy Color Computer's ROM sources are written.
+assembler; `a09`, the assembler of L. C. Benschop and Hermann Seib, in
+which the Tandy Color Computer's ROM sources are written; and `asmb`,
+TSC's 6809 assembler under FLEX.
 
 ```
 ca69 --dialect as9 --ld-config hello.cfg hello.asm     # writes hello.o and hello.cfg
@@ -26,7 +27,9 @@ ld69 --config hello.cfg -o hello.s19 hello.o
 An old source places its code with `ORG`, where a ca69 source leaves
 that to the linker. `--ld-config` writes a linker configuration that
 puts each `ORG`'s code at its address, as the original assembler did,
-in S-records. Use it as it is, or as a start for your own.
+in S-records, or for `asmb` in a FLEX binary (link it with `-e
+__TRANSFER` when the source's `END` gives a transfer address). Use it
+as it is, or as a start for your own.
 
 Messages give the original file's name and line numbers. A warning
 says where the original assembler did something unexpected, such as
@@ -37,6 +40,8 @@ which is how to see what ca69 made of a line.
 An `a09` source may assemble in versions, chosen by `if`s on values
 a09's `-D` gives: `-D NAME=VALUE` gives them here, to `tr69` and to
 `ca69 --dialect a09` alike, and the translation is of that version.
+For `asmb`, `-D A=TEXT` (and `B`, `C`) gives the text of ASMB's
+command-line parameters `&A`, `&B` and `&C`.
 
 `--dialect-feature parentheses` reads `as9` sources written with
 parentheses in expressions, which `as9` itself doesn't have.

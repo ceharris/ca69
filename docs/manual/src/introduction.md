@@ -66,7 +66,8 @@ how a single-file program for a known machine is often written. The
 linker still places the segment it is in, and writes the image.
 
 `tr69` comes in before all of this, when a program was written for an
-older assembler, such as the Motorola freeware assembler `as9`. It
+older assembler, such as the Motorola freeware assembler `as9` or
+TSC's FLEX assembler `ASMB`. It
 writes a ca69 source, and a configuration that puts each block of code
 at the address the original gave it. `ca69 --dialect` does the same
 translation as it reads the source, for assembling the original
