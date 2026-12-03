@@ -267,13 +267,13 @@ Done since:
 - Dependabot alerts and private vulnerability reporting are on.
 - `main` has a ruleset (see "Workflow").
 - CI runs macOS and Windows on every PR and push (see "Workflow").
-
-Still to do (the user's decision: later):
-
-- Publish the VS Code extension on the Visual Studio Marketplace and
-  Open VSX under the publisher `ceharris`, with a workflow that
-  publishes on a tag; their tokens go in the repository's secrets
-  (`docs/PLAN.md`, milestone 13's "Publishing").
+- The VS Code extension is published as `ceharris.ca69`: on Open VSX
+  by `.github/workflows/vscode-publish.yml` (the secret `OVSX_PAT`;
+  the namespace `ceharris` was made with `ovsx create-namespace`), and
+  on the Visual Studio Marketplace by the user, uploading the `.vsix`
+  that the workflow attaches to the release (there is no `VSCE_PAT`
+  secret, so the workflow skips that marketplace). Both scan a new
+  version before listing it.
 
 ## Layout
 

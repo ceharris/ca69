@@ -2570,7 +2570,7 @@ PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-03 (#106, the manual on GitHub Pages, merged).
+*Updated 2026-12-03 (#107 and #108 merged; the extension published).
 Update this section whenever a PR merges.*
 
 **Milestones 0 to 13 are done**, each as tasks merged one PR at a time:
@@ -2609,13 +2609,15 @@ checklist. Since then: the manual on GitHub Pages (#106,
 `https://ceharris.github.io/ca69/`); a ruleset on `main` (a PR and CI
 required, admins may bypass; the user's decision); Dependabot alerts
 and private vulnerability reporting; and CI on macOS and Windows for
-every PR (the user's decision, now that runners are free). Publishing
-the VS Code extension is left for later (the user's decision).
+every PR (#107; the user's decision, now that runners are free, and
+the ruleset requires those jobs too); and the VS Code extension
+published (#108): 1.0.0 on Open VSX by the workflow, and on the Visual
+Studio Marketplace by the user, from the `.vsix` on the release.
 
-**Open PRs** (2026-12-03): CI on macOS and Windows for every PR.
+**Open PRs** (2026-12-03): none.
 
 **Next:** no milestone is planned. What comes next is the user's to
-choose: publishing the extension, or a new milestone.
+choose.
 
 **Fixes made** outside the milestones' tasks:
 
