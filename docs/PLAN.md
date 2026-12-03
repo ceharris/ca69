@@ -5396,7 +5396,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#100, milestone 12, task 4, merged; no PR open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#101, milestone 12, task 5, open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5758,7 +5758,12 @@ by the user, as proposed, after #86 merged.
 
 **Open PRs** (2026-12-03):
 
-None. The last to merge, #100, was milestone 12, task 4 (the asmb
+- #101, milestone 12, task 5 (`ca69 --dialect asmb`, the manual,
+  `tools/flexcheck.py`): the acceptance passes locally, all 31 sources
+  ASMB assembles giving its binaries, and ld69's `CPUTEST.CMD`
+  passing in flexemu. Merging it finishes milestone 12.
+
+The last to merge, #100, was milestone 12, task 4 (the asmb
 dialect's macros). Its one open decision, that a parameter a call
 leaves out is empty with a warning (ASMB puts in leftover text; see
 "The asmb dialect's macros as built"), stands: the user merged it
@@ -5774,8 +5779,8 @@ RelWithDebInfo, started by hand) and `tools/linux-ci/check.sh
 `CLAUDE.md`. Its workflow hasn't run yet; it runs at the user's word,
 before a release.
 
-**Next:** milestone 12, task 5 (`ca69 --dialect asmb`, the manual,
-`tools/flexcheck.py`, the acceptance), which finishes the milestone.
+**Next:** review and merge #101, which finishes milestone 12. No
+milestone after it is planned.
 
 **Fixes made** (outside the milestone's tasks):
 
