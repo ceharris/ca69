@@ -1,5 +1,8 @@
 # ca69
 
+[![CI](https://github.com/ceharris/ca69/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ceharris/ca69/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 An assembler, linker and tools for the Motorola 6809 and the Hitachi
 6309, after ca65 and ld65 of the [cc65](https://cc65.github.io/) suite:
 sources in ca65's syntax, with the 6809's and 6309's instructions, and
