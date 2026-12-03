@@ -95,6 +95,49 @@ def console_text(raw: bytes) -> str:
     return "\n".join(line.rstrip() for line in text.split("\n") if line.strip())
 
 
+def run_flex(tools: dict, workdir: str, disk: str, command: str) -> Tuple[str, Optional[str]]:
+    """
+    Run a FLEX command line in flexemu, with the disk image `disk` as drive
+    1, then EXIT; return what flexemu's terminal showed, and an error.
+    """
+    flexemu = [tools["flexemu"], "-t", "-T", "scroll", "-F", "0.0", "-f", "neumon54.hex",
+               "-p", tools["data"], "-0", "system.dsk", "-1", disk, "-C", command + ":EXIT"]
+    log = os.path.join(workdir, "console.log")
+    if sys.platform == "darwin":
+        script = ["script", "-q", log] + flexemu
+    else:
+        script = ["script", "-q", "-e", "-c", subprocess.list2cmdline(flexemu), log]
+    try:
+        proc = subprocess.run(script, cwd=workdir, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                              timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return "", f"flexemu didn't finish in {TIMEOUT} seconds"
+    with open(log, "rb") as f:
+        shown = console_text(f.read())
+    if proc.returncode != 0:
+        return shown, f"flexemu failed (exit status {proc.returncode})\n{proc.stderr}"
+    return shown, None
+
+
+def find_tools(parser: argparse.ArgumentParser, flexemu: Optional[str],
+               data: Optional[str]) -> dict:
+    """flexemu, dsktool and flexemu's data directory, or exit with parser's error."""
+    if not flexemu:
+        parser.error("flexemu not found; use --flexemu PATH")
+    tools = {"flexemu": flexemu,
+             "dsktool": os.path.join(os.path.dirname(flexemu), "dsktool"),
+             "data": data or default_data(flexemu)}
+    if not os.path.exists(tools["dsktool"]):
+        tools["dsktool"] = shutil.which("dsktool")
+    if not tools["dsktool"]:
+        parser.error("dsktool (installed with flexemu) not found")
+    if not tools["data"] or not os.path.exists(os.path.join(tools["data"], "system.dsk")):
+        parser.error("flexemu's system.dsk not found; use --data DIR")
+    tools["data"] = os.path.abspath(tools["data"])
+    return tools
+
+
 def assemble(tools: dict, source: str, workdir: str,
              options: str) -> Tuple[Optional[bytes], str, Optional[str]]:
     """
@@ -124,26 +167,12 @@ def assemble(tools: dict, source: str, workdir: str,
         proc = run(args, workdir)
         if proc.returncode != 0:
             return None, "", f"{' '.join(args[:2])} failed\n{proc.stdout}{proc.stderr}"
-    command = f"ASEMB 1.{name},1.{name}.CMD,+{options}{parameters(source)}:EXIT"
-    flexemu = [tools["flexemu"], "-t", "-T", "scroll", "-F", "0.0", "-f", "neumon54.hex",
-               "-p", tools["data"], "-0", "system.dsk", "-1", disk, "-C", command]
-    log = os.path.join(workdir, "console.log")
-    if sys.platform == "darwin":
-        script = ["script", "-q", log] + flexemu
-    else:
-        script = ["script", "-q", "-e", "-c", subprocess.list2cmdline(flexemu), log]
-    try:
-        proc = subprocess.run(script, cwd=workdir, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                              timeout=TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return None, "", f"flexemu didn't finish in {TIMEOUT} seconds"
-    with open(log, "rb") as f:
-        shown = console_text(f.read())
+    command = f"ASEMB 1.{name},1.{name}.CMD,+{options}{parameters(source)}"
+    shown, err = run_flex(tools, workdir, disk, command)
     start = shown.find("+++ASEMB")
     printed = shown[start:] if start >= 0 else shown
-    if proc.returncode != 0:
-        return None, printed, f"flexemu failed (exit status {proc.returncode})\n{proc.stderr}{printed}"
+    if err is not None:
+        return None, printed, f"{err}\n{printed}"
     m = ERRORS.search(printed)
     if not m:
         return None, printed, f"ASMB didn't finish\n{printed}"
@@ -173,18 +202,7 @@ def main() -> int:
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
-    if not args.flexemu:
-        parser.error("flexemu not found; use --flexemu PATH")
-    tools = {"flexemu": args.flexemu,
-             "dsktool": os.path.join(os.path.dirname(args.flexemu), "dsktool"),
-             "data": args.data or default_data(args.flexemu)}
-    if not os.path.exists(tools["dsktool"]):
-        tools["dsktool"] = shutil.which("dsktool")
-    if not tools["dsktool"]:
-        parser.error("dsktool (installed with flexemu) not found")
-    if not tools["data"] or not os.path.exists(os.path.join(tools["data"], "system.dsk")):
-        parser.error("flexemu's system.dsk not found; use --data DIR")
-    tools["data"] = os.path.abspath(tools["data"])
+    tools = find_tools(parser, args.flexemu, args.data)
     sources = collect_sources(args.paths)
     if not sources:
         print("no sources found", file=sys.stderr)

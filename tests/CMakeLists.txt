@@ -191,6 +191,18 @@ add_test(NAME manual_tr69_greet
                 -o ${CMAKE_CURRENT_BINARY_DIR}/manual-tr69-greet.s greet.asm
             THEN ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/manual-tr69-greet.s
     WORKING_DIRECTORY ${MANUAL_DIR}/examples/tr69)
+# The asmb example: the translation, with its macro expanded, and the
+# configuration for a FLEX binary.
+foreach(ext s cfg)
+    set(out ${CMAKE_CURRENT_BINARY_DIR}/manual-tr69-banner-${ext})
+    add_test(NAME manual_tr69_banner.${ext}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${MANUAL_DIR}/examples/tr69/banner.${ext}
+                $<TARGET_FILE:tr69> --dialect asmb -o ${out}.s --ld-config ${out}.cfg
+                    banner.asm
+                THEN ${CMAKE_COMMAND} -E cat ${out}.${ext}
+        WORKING_DIRECTORY ${MANUAL_DIR}/examples/tr69)
+endforeach()
 foreach(ext s cfg)
     set(out ${CMAKE_CURRENT_BINARY_DIR}/manual-tr69-${ext})
     add_test(NAME manual_tr69_hello.${ext}
@@ -1583,9 +1595,11 @@ foreach(src ${ASMB_TEST_SOURCES})
     get_filename_component(name ${src} NAME_WE)
     file(STRINGS ${src} define_lines REGEX "^\\* -D [ABC]=")
     set(defines "")
+    set(ca69_defines "")
     foreach(line ${define_lines})
         string(REGEX REPLACE "^\\* -D ([^ ]+).*" "\\1" def "${line}")
         list(APPEND defines --define ${def})
+        list(APPEND ca69_defines -D ${def})
     endforeach()
     file(STRINGS ${src} transfer REGEX "^[ \t]+[Ee][Nn][Dd][ \t]+[^ \t]")
     set(entry "")
@@ -1604,7 +1618,31 @@ foreach(src ${ASMB_TEST_SOURCES})
                 THEN $<TARGET_FILE:image_compare> ${name}.cmd
                      ${CMAKE_CURRENT_SOURCE_DIR}/asmb/${name}.cmd
         WORKING_DIRECTORY ${ASMB_TEST_DIR})
+    # The same, translated as ca69 reads it, with its -D: run directly,
+    # since cmake -P would take -D as its own, then linked and compared.
+    add_test(NAME asmb_dialect_${name}_assemble
+        COMMAND ca69 --dialect asmb ${ca69_defines} --ld-config ${name}-d.cfg
+                -o ${name}-d.o ${src}
+        WORKING_DIRECTORY ${ASMB_TEST_DIR})
+    set_tests_properties(asmb_dialect_${name}_assemble PROPERTIES
+        FIXTURES_SETUP asmb_dialect_${name})
+    add_test(NAME asmb_dialect_${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/empty.out
+                ${CMAKE_COMMAND} -E rm -f ${name}-d.cmd
+                THEN $<TARGET_FILE:ld69> --config ${name}-d.cfg ${entry} -o ${name}-d.cmd
+                     ${name}-d.o
+                THEN $<TARGET_FILE:image_compare> ${name}-d.cmd
+                     ${CMAKE_CURRENT_SOURCE_DIR}/asmb/${name}.cmd
+        WORKING_DIRECTORY ${ASMB_TEST_DIR})
+    set_tests_properties(asmb_dialect_${name} PROPERTIES FIXTURES_REQUIRED asmb_dialect_${name})
 endforeach()
+# ca69 --dialect asmb's -D gives &A-&C, and nothing else.
+add_test(NAME ca69_asmb_parameter
+    COMMAND ca69 --dialect asmb -D X=1 -o none.o ${CMAKE_CURRENT_SOURCE_DIR}/asmb/params.asm
+    WORKING_DIRECTORY ${ASMB_TEST_DIR})
+set_tests_properties(ca69_asmb_parameter PROPERTIES PASS_REGULAR_EXPRESSION
+    "ca69: error: invalid parameter 'X=1' \\(use A=TEXT, B=TEXT or C=TEXT, for &A, &B or &C\\)")
 
 add_test(NAME od69_version COMMAND od69 --version)
 set_tests_properties(od69_version PROPERTIES

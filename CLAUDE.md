@@ -180,6 +180,16 @@ that checkout and Python 3; never needed by the build):
 tools/cocorom_check.py [-v] [--out DIR] [BUILD...]       # all ten builds by default
 ```
 
+Milestone 12's acceptance check, the FLEX sources on flexemu's
+`disks/source.dsk` (and `src/tools/cputest.txt`) from `../flexemu`
+against ASMB, both through `tr69` and `ca69 --dialect asmb`, and
+ld69's `CPUTEST.CMD` run in flexemu (needs flexemu installed, that
+checkout, a build in `build`, and Python 3; never needed by the build):
+
+```
+tools/flexcheck.py [-v] [--keep DIR] [NAME...]          # every source by default
+```
+
 The VS Code extension (needs Node.js 22 or later; never needed by the
 build, though ctest's `vscode_grammar_words` checks its word lists):
 
@@ -350,6 +360,12 @@ There has been no release yet. Before one:
 - `tools/asmbref.py` — developer tool that writes/checks the FLEX
   binaries in `tests/asmb/` (and `tests/link/flex.cmd`) with ASMB,
   run in flexemu; `list` prints ASMB's listing of a source.
+- `tools/flexcheck.py` — developer tool: milestone 12's acceptance
+  check. Builds each source on flexemu's `source.dsk` with ASMB (in
+  flexemu, through `asmbref.py`), with `tr69` and with `ca69 --dialect
+  asmb`, compares the binaries as memory and transfer address, and
+  runs ld69's `CPUTEST.CMD` in flexemu; `--keep` keeps ld69's
+  binaries.
 - `tools/mk2emu/` — developer tool: the SB 6809 Mk2 in usim, and
   `check.py`, which runs `ld69`'s Mk2 ROM and a program on it (its
   README says how to build it).

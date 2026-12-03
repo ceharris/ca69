@@ -62,7 +62,7 @@ source can also choose its CPU with `.setcpu "6309"` (see
 
 | Option | |
 |---|---|
-| `-D NAME[=VALUE]` | Define the constant `NAME` before the first line, as `NAME = VALUE` would. `VALUE` is decimal, `$` hex or `0x` hex, with a `-` before it if negative; without it, the value is 0. With `--dialect a09`, it is the value a09's `-D` would give, which decides the source's `if`s. |
+| `-D NAME[=VALUE]` | Define the constant `NAME` before the first line, as `NAME = VALUE` would. `VALUE` is decimal, `$` hex or `0x` hex, with a `-` before it if negative; without it, the value is 0. With `--dialect a09`, it is the value a09's `-D` would give, which decides the source's `if`s. With `--dialect asmb`, `NAME` is `A`, `B` or `C`, and `VALUE` is the text of ASMB's command-line parameter `&A`, `&B` or `&C`, empty if not given. |
 
 `-D` lets one source be assembled in different ways, with `.ifdef` or
 `.if` testing the name:
@@ -148,9 +148,9 @@ source does the same as `-g`.
 
 | Option | |
 |---|---|
-| `--dialect NAME` | The source is written for a legacy assembler: `as9`, the Motorola freeware 6809 assembler, or `a09`, L. C. Benschop's and Hermann Seib's. It is translated as `tr69` translates it, and assembled. Messages give the original's file and line numbers, and the listing shows the translated lines. |
+| `--dialect NAME` | The source is written for a legacy assembler: `as9`, the Motorola freeware 6809 assembler, `a09`, L. C. Benschop's and Hermann Seib's, or `asmb`, TSC's 6809 assembler under FLEX. It is translated as `tr69` translates it, and assembled. Messages give the original's file and line numbers, and the listing shows the translated lines. |
 | `--dialect-feature NAME` | With `--dialect`, read the dialect with an extension: `parentheses`, for terms grouped in `(` and `)`. |
-| `--ld-config FILE` | With `--dialect`, also write to `FILE` the linker configuration that the translation implies: each `ORG` at its address. |
+| `--ld-config FILE` | With `--dialect`, also write to `FILE` the linker configuration that the translation implies: each `ORG` at its address, in S-records, or in a FLEX binary for `asmb`. |
 
 [Legacy dialects](ca69-dialects.md) says more, and the chapter on
 [tr69](tr69.md) describes the translation.

@@ -8,11 +8,12 @@ with `tr69 --dialect asmb`, assembles the translation with ca69, links
 it with ld69 to a FLEX binary (`format = flex`, with `-e __TRANSFER`
 when the source's `END` gives a transfer address), and compares the two
 binaries as memory and transfer address with `image_compare`
-(`tests/support/`).
+(`tests/support/`). `asmb_dialect_NAME` does the same through `ca69
+--dialect asmb`.
 
 A source's lines `* -D NAME=TEXT` (`NAME` being `A`, `B` or `C`) give
 ASMB's command-line parameters `&A`, `&B` and `&C`, which ctest gives
-tr69 as `--define NAME=TEXT`. `TEXT` has no blank or comma. The files
+tr69 as `--define NAME=TEXT`, and ca69 as `-D NAME=TEXT`. `TEXT` has no blank or comma. The files
 `NAME.txt` here are read by `LIB` (`.TXT` being its default extension):
 `tools/asmbref.py` copies them onto the disk with each source.
 
