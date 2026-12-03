@@ -99,10 +99,12 @@ add_test(NAME manual_ca69_keywords
     COMMAND ${CMAKE_COMMAND} -DSCANNER=${PROJECT_SOURCE_DIR}/src/ca69/scanner.c
             -DCHAPTER=${MANUAL_DIR}/src/ca69-directives.md
             -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_keywords.cmake)
-# The VS Code extension's grammar words and version (editors/vscode).
+# The VS Code extension's grammar words, descriptions of the mnemonics
+# and version (editors/vscode).
 add_test(NAME vscode_grammar_words
     COMMAND ${CMAKE_COMMAND}
             -DWORDS=${PROJECT_SOURCE_DIR}/editors/vscode/syntaxes/words.json
+            -DMNEMONICS=${PROJECT_SOURCE_DIR}/editors/vscode/data/mnemonics.json
             -DPACKAGE=${PROJECT_SOURCE_DIR}/editors/vscode/package.json
             -DSCANNER=${PROJECT_SOURCE_DIR}/src/ca69/scanner.c
             -DOPCODES=${PROJECT_SOURCE_DIR}/src/common/opcodes.c

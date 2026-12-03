@@ -1,7 +1,7 @@
 {
   "name": "ca69",
   "displayName": "ca69 Assembler Language Support (6809/6309)",
-  "description": "Syntax highlighting and problem matchers for ca69, the 6809/6309 assembler, and ld69's configuration files.",
+  "description": "Syntax highlighting and problem matchers for ca69, the 6809/6309 assembler, and ld69's configuration files; hover, completion, outline and go to definition in ca69 sources.",
   "version": "0.1.0",
   "publisher": "ceharris",
   "license": "MIT",
@@ -24,6 +24,7 @@
     "ld69"
   ],
   "activationEvents": [
+    "onLanguage:ca69",
     "onLanguage:properties",
     "onLanguage:plaintext"
   ],
@@ -125,6 +126,13 @@
           "default": true,
           "scope": "resource",
           "description": "Open a .cfg file as an ld69 configuration when, after any comments, it starts with a MEMORY, SEGMENTS, FILES, SYMBOLS or FEATURES section. A files.associations entry always wins."
+        },
+        "ca69.includeDirs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "description": "The directories ca69's -I options name, relative to the workspace folder, where go to definition looks for an .include's file when it isn't beside the source."
         }
       }
     },
@@ -138,7 +146,7 @@
     }
   },
   "scripts": {
-    "build": "node scripts/build-grammar.mjs && tsc -p ./",
+    "build": "node scripts/build-grammar.mjs && node scripts/build-data.mjs && tsc -p ./",
     "test": "npm run build && node --test \"out/test/**/*.test.js\" && npm run test:grammar",
     "test:grammar": "vscode-tmgrammar-test -g syntaxes/ca69.tmLanguage.json -g syntaxes/ld69-config.tmLanguage.json \"test/grammar/*.test.*\"",
     "vscode:prepublish": "node scripts/prepublish.mjs && npm run build",

@@ -353,7 +353,16 @@ cmake --build build-manual --target manual
   TypeScript: the languages `ca69` and `ld69-config`, their grammars
   and language configurations, the problem matchers (all in
   `package.json`), and `src/extension.ts`, which opens a `.cfg` that
-  is an ld69 configuration as one (`src/detect.ts`). The ca69 grammar
+  is an ld69 configuration as one (`src/detect.ts`) and gives the
+  editor help (hover, completion, outline, go to definition) from
+  modules that don't use VS Code's API, so `node --test` tests them:
+  `src/source.ts` (a source's scopes, symbols, includes and segments,
+  read from its text, and what a name refers to), `src/workspace.ts`
+  (included files, found as ca69 finds them) and `src/help.ts` (the
+  hovers' text). The help's data, `out/data.json`, is made by
+  `scripts/build-data.mjs` from the manual's directive reference, the
+  opcode table and `data/mnemonics.json` (a description of each
+  mnemonic, which `tests/vscode_words.cmake` checks too). The ca69 grammar
   is made by `scripts/build-grammar.mjs` from
   `syntaxes/ca69.template.json` and the word lists in
   `syntaxes/words.json`, which `tests/vscode_words.cmake` checks
