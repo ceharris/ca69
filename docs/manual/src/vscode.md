@@ -3,8 +3,9 @@
 ca69's source has an extension for [Visual Studio
 Code](https://code.visualstudio.com/) in `editors/vscode`. It
 highlights ca69 sources and ld69's configuration files, explains and
-completes what is written in them, finds where names are defined, and
-turns the tools' messages into the editor's list of problems.
+completes what is written in them, finds where names are defined,
+builds programs with `cl69`, and turns the tools' messages into the
+editor's list of problems.
 
 ## Installing
 
@@ -169,18 +170,68 @@ On an `.include`'s file name, it opens the file. In a configuration,
 it goes from a segment's `load` or `run` to the memory area, and from
 a name in a value to its entry in `SYMBOLS`.
 
+## Building
+
+The extension's build tasks run [`cl69`](cl69.md), which assembles
+and links in one command, and installs with the other tools (see
+[Building and installing](installing.md)). **Run Build Task** (Shift+Cmd+B or
+Ctrl+Shift+B), in a source, offers these for it:
+
+| Task | Runs |
+|---|---|
+| assemble *file* | `cl69 -c file`: the source to an object beside it |
+| build *file* with *cfg* | `cl69 -C cfg file`: the source assembled and linked, for each configuration in the workspace folder |
+
+A configuration is an `.ld69` file, or a `.cfg` file that is one (see
+[Files](#files)). The paths are relative to the workspace folder,
+where `cl69` runs, and the output is named as `cl69` names it: after
+the source, without its extension.
+
+Two settings apply to every task:
+
+| Setting | |
+|---|---|
+| **ca69.toolsPath** | The directory that holds `cl69`, absolute or relative to the workspace folder. Empty, the default, looks for it on the `PATH`. |
+| **ca69.buildArgs** | Options for `cl69`, such as `["--cpu", "6309", "-g"]`. |
+
+For a program of several sources, or other options, a task of the
+type `cl69` in the workspace's `.vscode/tasks.json` names them: the
+source (`file`), the configuration (`config`; without one, the source
+is only assembled), and more of `cl69`'s options (`args`), which come
+before those of **ca69.buildArgs**:
+
+```json
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "monitor",
+            "type": "cl69",
+            "file": "monitor.s",
+            "config": "board.cfg",
+            "args": ["-o", "monitor.bin", "-m", "monitor.map", "acia.s"],
+            "group": { "kind": "build", "isDefault": true }
+        }
+    ]
+}
+```
+
+Each extra source goes in `args`, since `cl69` takes options and files
+in any order. The task's messages go to the Problems view (below).
+
 ## Problems
 
-The extension's problem matchers, `$ca69`, `$ld69` and `$tr69`, read
-the tools' messages, `file:line:column: error: message` and the like,
-into VS Code's Problems view, where each one leads to its line. A
-`note`, such as where a symbol was first defined, becomes an
-information. A message without a place (`ld69: error: cannot open
-...`) stays in the terminal.
+The extension's problem matchers, `$cl69`, `$ca69`, `$ld69` and
+`$tr69`, read the tools' messages, `file:line:column: error: message`
+and the like, into VS Code's Problems view, where each one leads to
+its line. A `note`, such as where a symbol was first defined, becomes
+an information. A message without a place (`ld69: error: cannot open
+...`) stays in the terminal. The `cl69` tasks use `$cl69`.
 
-A task names the matchers in its `problemMatcher`. This one, in the
-workspace's `.vscode/tasks.json`, runs `make` as the build task
-(**Run Build Task**, Shift+Cmd+B or Ctrl+Shift+B):
+The four read the same messages, so a task names one of them in its
+`problemMatcher`: with two, each message would be listed twice. This
+one, in the workspace's `.vscode/tasks.json`, runs `make` as the build
+task:
 
 ```json
 {
@@ -191,7 +242,7 @@ workspace's `.vscode/tasks.json`, runs `make` as the build task
             "type": "shell",
             "command": "make",
             "group": { "kind": "build", "isDefault": true },
-            "problemMatcher": ["$ca69", "$ld69"]
+            "problemMatcher": "$cl69"
         }
     ]
 }

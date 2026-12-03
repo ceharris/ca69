@@ -1,7 +1,7 @@
 {
   "name": "ca69",
   "displayName": "ca69 Assembler Language Support (6809/6309)",
-  "description": "Syntax highlighting, hover, completion, outline, go to definition and problem matchers for ca69, the 6809/6309 assembler, and ld69's configuration files.",
+  "description": "Syntax highlighting, hover, completion, outline, go to definition, build tasks and problem matchers for ca69, the 6809/6309 assembler, and ld69's configuration files.",
   "version": "0.1.0",
   "publisher": "ceharris",
   "license": "MIT",
@@ -27,7 +27,8 @@
     "onLanguage:ca69",
     "onLanguage:ld69-config",
     "onLanguage:properties",
-    "onLanguage:plaintext"
+    "onLanguage:plaintext",
+    "onTaskType:cl69"
   ],
   "main": "./out/src/extension.js",
   "contributes": {
@@ -69,7 +70,44 @@
         "path": "./syntaxes/ld69-config.tmLanguage.json"
       }
     ],
+    "taskDefinitions": [
+      {
+        "type": "cl69",
+        "required": ["file"],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The source to build, relative to the workspace folder."
+          },
+          "config": {
+            "type": "string",
+            "description": "The ld69 configuration to link with (cl69 -C). Without one, the source is only assembled (cl69 -c)."
+          },
+          "args": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "More of cl69's options, given before those of the setting ca69.buildArgs."
+          }
+        }
+      }
+    ],
     "problemMatchers": [
+      {
+        "name": "cl69",
+        "label": "cl69 messages (ca69's and ld69's)",
+        "owner": "cl69",
+        "source": "cl69",
+        "fileLocation": "autoDetect",
+        "severity": "error",
+        "pattern": {
+          "regexp": "^(.*?):(\\d+)(?::(\\d+))?: (error|warning|fatal error|note): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      },
       {
         "name": "ca69",
         "label": "ca69 messages",
@@ -127,6 +165,19 @@
           "default": true,
           "scope": "resource",
           "description": "Open a .cfg file as an ld69 configuration when, after any comments, it starts with a MEMORY, SEGMENTS, FILES, SYMBOLS or FEATURES section. A files.associations entry always wins."
+        },
+        "ca69.toolsPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "The directory that holds cl69, which the cl69 build tasks run (absolute, or relative to the workspace folder). Empty: cl69 is looked for on PATH."
+        },
+        "ca69.buildArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "description": "Options given to cl69 by every cl69 build task, such as [\"--cpu\", \"6309\", \"-g\"]."
         },
         "ca69.includeDirs": {
           "type": "array",

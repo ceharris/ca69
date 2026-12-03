@@ -4721,7 +4721,8 @@ jobs never need Node. Its contents:
     for the `.export` among the workspace's ca69 sources. In a
     configuration file, it goes from a segment's `load` or `run` to
     its memory area.
-- **Build tasks** (task 5): a `cl69` task type and the tasks it
+- **Build tasks** (task 5; as built, under "The build tasks as built
+  (milestone 13, task 5)"): a `cl69` task type and the tasks it
   detects, as the ca65 extension's run `cl65`. The tasks are
   `cl69 file` for the file being edited, and `cl69 -C cfg file` for
   each ld69 configuration in the workspace. The settings
@@ -4877,6 +4878,39 @@ As planned, with these differences and findings:
   the configuration grammar 102, the word lists 76, TypeScript and
   scripts 107; estimate 250 and 700), 120 lines of the CMake check,
   and 135 of Markdown (estimate 120).
+
+### The build tasks as built (milestone 13, task 5)
+
+As planned, with these differences:
+
+- **The task for the file being edited is `cl69 -c file`**, "assemble
+  *file*", not `cl69 file`: as built (task 4), cl69 needs `-C` to
+  link, having no target's configuration to fall back on as cl65
+  has. The others are `cl69 -C cfg file`, "build *file* with *cfg*",
+  for each `.ld69` file of the workspace folder, and each `.cfg` file
+  that is a configuration (read as the detection reads it, and only
+  while `ca69.detectLinkerConfigs` is on).
+- **A problem matcher of its own, `$cl69`.** The plan gave the tasks
+  `$ca69` and `$ld69`; but the matchers have the same pattern, and
+  VS Code runs each of a task's matchers on every line, so each
+  message would be listed twice. That holds for task 1's example
+  task (`make`, with both), which the chapter and the README now
+  give `$cl69` alone, saying why.
+- **The task type** `cl69` has `file` (needed), `config` (without
+  one, the source is only assembled) and `args` (more of cl69's
+  options, before `ca69.buildArgs`), so `tasks.json` can build a
+  program of several sources (the others in `args`, since cl69 takes
+  options and files in any order). `ca69.toolsPath` may be relative
+  to the workspace folder; cl69 runs there, with the paths relative
+  to it, so the matchers' `autoDetect` finds the files.
+- `src/tasks.ts` makes each task's command, arguments and name, and
+  the detected tasks, without VS Code's API (unit tests); the
+  provider in `extension.ts` (activated by `onTaskType:cl69`) finds
+  the configurations and makes the `vscode.Task`s. No test runs VS
+  Code itself.
+- Size: about 50 lines of TypeScript in `tasks.ts`, 65 in the
+  provider, 60 of `package.json` (estimate 250), and 70 of Markdown
+  (estimate 60).
 
 ### cl69 as built (milestone 13, task 4)
 
@@ -5173,7 +5207,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#92, milestone 13, task 3, merged; #88, #90 and #93 open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#93, milestone 13, task 4, merged; #88, #90 and #94 open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5530,12 +5564,13 @@ by the user, as proposed, after #86 merged.
 | 1 | The extension: both languages and grammars, `.cfg` detection, folding, problem matchers, their tests and CI; the manual's chapter. | merged (#87) |
 | 2 | Editor help for sources: hover, completion, outline, go-to-definition. | merged (#91) |
 | 3 | Editor help for configurations (split from task 2). | merged (#92) |
-| 4 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | PR open (#93) |
-| 5 | The extension's build tasks, run by cl69. Milestone 13 done. | |
+| 4 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | merged (#93) |
+| 5 | The extension's build tasks, run by cl69. Milestone 13 done. | PR open (#94) |
 
 **Open PRs** (2026-12-03):
 
-- #93, milestone 13, task 4 (`cl69`).
+- #94, milestone 13, task 5 (the extension's build tasks). No test runs VS
+  Code itself, so the tasks are for the user to try by hand.
 - #88 (CI passed), a fix: two warnings GCC (13 to 15) gives tr69 only in optimized
   builds, one of them a hang on a09 names of 256 characters or more.
   It also records issue #89 under "Fixes to make".
@@ -5544,7 +5579,8 @@ by the user, as proposed, after #86 merged.
   a "Releasing" section in `CLAUDE.md`. Its workflow can first run
   once it is on `main`.
 
-**Next:** once task 4 merges, milestone 13, task 5 (the extension's build tasks, run by cl69). Then milestone 12, task 4 (macros, expanded by tr69).
+**Next:** once task 5 merges, milestone 13 is done: mark it so here
+and in the milestones' table. Then milestone 12, task 4 (macros, expanded by tr69).
 Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
 started on the CoCo) wait, as does the fix under "Fixes to make",
 until the user picks them.

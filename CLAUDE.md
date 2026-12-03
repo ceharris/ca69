@@ -367,7 +367,8 @@ cmake --build build-manual --target manual
   read from its text, and what a name refers to), `src/workspace.ts`
   (included files, found as ca69 finds them), `src/config.ts` (an
   ld69 configuration's sections, entries and attributes, and what
-  goes where the cursor is) and `src/help.ts` (the hovers' text). The
+  goes where the cursor is), `src/help.ts` (the hovers' text) and
+  `src/tasks.ts` (the `cl69` build tasks' commands). The
   help's data, `out/data.json`, is made by `scripts/build-data.mjs`
   from the manual's directive reference and chapter on configurations,
   the opcode table and `data/mnemonics.json` (a description of each
