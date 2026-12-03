@@ -5115,7 +5115,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#91, milestone 13, task 2, merged; #88, #90 and task 3's PR open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#91, milestone 13, task 2, merged; #88, #90 and #92 open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5471,13 +5471,13 @@ by the user, as proposed, after #86 merged.
 |---|---|---|
 | 1 | The extension: both languages and grammars, `.cfg` detection, folding, problem matchers, their tests and CI; the manual's chapter. | merged (#87) |
 | 2 | Editor help for sources: hover, completion, outline, go-to-definition. | merged (#91) |
-| 3 | Editor help for configurations (split from task 2). | PR open |
+| 3 | Editor help for configurations (split from task 2). | PR open (#92) |
 | 4 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | |
 | 5 | The extension's build tasks, run by cl69. Milestone 13 done. | |
 
 **Open PRs** (2026-12-03):
 
-- Milestone 13, task 3 (editor help for configurations). No test runs
+- #92, milestone 13, task 3 (editor help for configurations). No test runs
   VS Code itself, so the providers are for the user to try by hand.
 - #88 (CI passed), a fix: two warnings GCC (13 to 15) gives tr69 only in optimized
   builds, one of them a hang on a09 names of 256 characters or more.
