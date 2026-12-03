@@ -98,7 +98,8 @@ Claude's per-machine memory directory:
 - When the repository is made public, add a ruleset for `main` with
   `gh api`: require a pull request (0 approvals, since the owner can't
   approve their own PRs), require the four CI jobs that run on PRs
-  (Linux and the developer tools; not macOS or Windows) to pass, and block
+  (Linux and the developer tools; not macOS or Windows, and not the
+  VS Code extension's, which runs only when the extension changes) to pass, and block
   force-pushes and deletion. If CI job names change, update the ruleset.
   Also add a workflow that builds the user's manual and deploys it to
   GitHub Pages, as emma65's `pages.yml` does (`docs/PLAN.md`,
@@ -168,6 +169,15 @@ Milestone 7's acceptance checks on the two BASIC sources (needs as9,
 
 ```
 tools/tr69check.py [-v] [exbasrom comments msbasic mk2]   # all four by default
+```
+
+The VS Code extension (needs Node.js 20 or later; never needed by the
+build, though ctest's `vscode_grammar_words` checks its word lists):
+
+```
+cd editors/vscode && npm install         # once, and after package.json changes
+npm test                                 # build, unit tests, grammar tests
+npm run package                          # ca69-VERSION.vsix
 ```
 
 CI's Linux jobs, run locally in Docker on a commit, for when GitHub's CI
@@ -339,11 +349,27 @@ cmake --build build-manual --target manual
   `check-links` checks the links of the built book, and `pdf` prints
   it with headless Chrome to a PDF whose bookmarks follow
   `SUMMARY.md`'s parts and chapters.
+- `editors/vscode/` — the VS Code extension (milestone 13), in
+  TypeScript: the languages `ca69` and `ld69-config`, their grammars
+  and language configurations, the problem matchers (all in
+  `package.json`), and `src/extension.ts`, which opens a `.cfg` that
+  is an ld69 configuration as one (`src/detect.ts`). The ca69 grammar
+  is made by `scripts/build-grammar.mjs` from
+  `syntaxes/ca69.template.json` and the word lists in
+  `syntaxes/words.json`, which `tests/vscode_words.cmake` checks
+  against the scanner's keywords and the opcode table, with the
+  extension's version against the project's. `test/grammar/` has the
+  grammar tests (`vscode-tmgrammar-test`: a source line, then lines
+  of `^` marking the scopes its tokens must have), `test/` the unit
+  tests (`node --test`). Its CI is `.github/workflows/vscode.yml`,
+  which runs only when it changes. Its user's guide is the manual's
+  chapter "Editing in VS Code" (`docs/manual/src/vscode.md`).
 - `tools/linux-ci/` — developer tool: `check.sh` runs CI's Linux jobs
-  (GCC, Clang, Clang with ASan/UBSan, and the developer tools' check) on
+  (GCC, Clang, Clang with ASan/UBSan, the developer tools' check, and
+  the VS Code extension's) on
   a commit in a Docker container made from its `Dockerfile` (Ubuntu
-  24.04, as on GitHub's runners). Keep it in step with
-  `.github/workflows/ci.yml`.
+  24.04, as on GitHub's runners, with Node.js 22). Keep it in step with
+  `.github/workflows/ci.yml` and `vscode.yml`.
 
 ## Conventions
 

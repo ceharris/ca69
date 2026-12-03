@@ -1,0 +1,317 @@
+{
+  "comment": "The grammar of ca69 sources. scripts/build-grammar.mjs makes ca69.tmLanguage.json of it: each {{name}} becomes a variable below, or a list of words.json joined by |, and the variables are left out.",
+  "variables": {
+    "name": "[A-Za-z_][A-Za-z0-9_]*",
+    "end": "(?=\\s|;|$)",
+    "labeldef": "(?:((?:::)?{{name}}(?:::{{name}})*|@[A-Za-z0-9_]+)?(:)(?![:=+\\-])\\s*)",
+    "start": "^\\s*{{labeldef}}?"
+  },
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "ca69",
+  "scopeName": "source.ca69",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#instruction" },
+    { "include": "#scope-definition" },
+    { "include": "#type-definition" },
+    { "include": "#macro-definition" },
+    { "include": "#define" },
+    { "include": "#directive" },
+    { "include": "#constant" },
+    { "include": "#member" },
+    { "include": "#macro-call" },
+    { "include": "#label" },
+    { "include": "#expression" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.semicolon.ca69",
+          "match": ";.*$"
+        },
+        {
+          "comment": "With .feature c_comments.",
+          "name": "comment.block.ca69",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "instruction": {
+      "begin": "{{start}}(?i:\\b({{mnemonics6809}})|\\b({{mnemonics6309}})){{end}}",
+      "beginCaptures": {
+        "1": { "name": "entity.name.function.label.ca69" },
+        "2": { "name": "punctuation.separator.label.ca69" },
+        "3": { "name": "keyword.other.opcode.6809.ca69" },
+        "4": { "name": "keyword.other.opcode.6309.ca69" }
+      },
+      "end": "$",
+      "patterns": [
+        { "include": "#operand-size" },
+        { "include": "#comments" },
+        { "include": "#register" },
+        {
+          "name": "keyword.operator.immediate.ca69",
+          "match": "#"
+        },
+        { "include": "#expression" }
+      ]
+    },
+    "operand-size": {
+      "comment": "At the start of an operand, or just inside [: <, >, << or a prefix (dp:, ext:, b5:, b8:, b16:), which force its size.",
+      "match": "\\G\\s+(\\[)?\\s*(?:(<<|<|>)|(?i:\\b(dp|ext|b5|b8|b16))(:)(?!:))",
+      "captures": {
+        "1": { "name": "punctuation.bracket.ca69" },
+        "2": { "name": "storage.modifier.size.ca69" },
+        "3": { "name": "storage.modifier.size.ca69" },
+        "4": { "name": "punctuation.separator.size.ca69" }
+      }
+    },
+    "register": {
+      "comment": "A register where an instruction's operand names one: before a comma or ], or at the end, after a comma, [, a blank or the - of ,-R; with the + of ,R+.",
+      "match": "(?<=[,\\[\\s])(-{1,2})?(?i:\\b(pcr|pc|cc|dp|[abdefwqvxyus]))\\b(\\+{1,2})?(?=\\s*(?:[,\\]]|;|$))",
+      "captures": {
+        "1": { "name": "keyword.operator.decrement.ca69" },
+        "2": { "name": "variable.language.register.ca69" },
+        "3": { "name": "keyword.operator.increment.ca69" }
+      }
+    },
+    "scope-definition": {
+      "begin": "{{start}}(?i:(\\.(?:proc|scope)))\\b(?:\\s+({{name}}))?",
+      "beginCaptures": {
+        "1": { "name": "entity.name.function.label.ca69" },
+        "2": { "name": "punctuation.separator.label.ca69" },
+        "3": { "name": "keyword.control.block.ca69" },
+        "4": { "name": "entity.name.namespace.ca69" }
+      },
+      "end": "$",
+      "patterns": [{ "include": "#arguments" }]
+    },
+    "type-definition": {
+      "begin": "{{start}}(?i:(\\.(?:struct|union|enum))|(\\.tag))\\b(?:\\s+({{name}}(?:::{{name}})*))?",
+      "beginCaptures": {
+        "1": { "name": "entity.name.function.label.ca69" },
+        "2": { "name": "punctuation.separator.label.ca69" },
+        "3": { "name": "keyword.control.block.ca69" },
+        "4": { "name": "keyword.other.directive.ca69" },
+        "5": { "name": "entity.name.type.ca69" }
+      },
+      "end": "$",
+      "patterns": [{ "include": "#arguments" }]
+    },
+    "macro-definition": {
+      "begin": "{{start}}(?i:(\\.(?:macro|mac)))\\b(?:\\s+({{name}}))?",
+      "beginCaptures": {
+        "1": { "name": "entity.name.function.label.ca69" },
+        "2": { "name": "punctuation.separator.label.ca69" },
+        "3": { "name": "keyword.control.block.ca69" },
+        "4": { "name": "entity.name.function.macro.ca69" }
+      },
+      "end": "$",
+      "patterns": [
+        { "include": "#comments" },
+        {
+          "name": "variable.parameter.ca69",
+          "match": "{{name}}"
+        },
+        {
+          "name": "punctuation.separator.ca69",
+          "match": ","
+        }
+      ]
+    },
+    "define": {
+      "begin": "{{start}}(?i:(\\.define))\\b(?:\\s+({{name}}))?",
+      "beginCaptures": {
+        "1": { "name": "entity.name.function.label.ca69" },
+        "2": { "name": "punctuation.separator.label.ca69" },
+        "3": { "name": "keyword.other.directive.ca69" },
+        "4": { "name": "entity.name.function.preprocessor.ca69" }
+      },
+      "end": "$",
+      "patterns": [{ "include": "#arguments" }]
+    },
+    "directive": {
+      "begin": "{{start}}(\\.{{name}})",
+      "beginCaptures": {
+        "1": { "name": "entity.name.function.label.ca69" },
+        "2": { "name": "punctuation.separator.label.ca69" },
+        "3": { "patterns": [{ "include": "#statement-keyword" }] }
+      },
+      "end": "$",
+      "patterns": [{ "include": "#arguments" }]
+    },
+    "statement-keyword": {
+      "patterns": [
+        {
+          "name": "keyword.control.block.ca69",
+          "match": "(?i:\\.(?:{{blocks}}))\\b"
+        },
+        {
+          "name": "keyword.control.conditional.ca69",
+          "match": "(?i:\\.(?:{{conditionals}}))\\b"
+        },
+        {
+          "name": "keyword.other.directive.ca69",
+          "match": "(?i:\\.(?:{{directives}}))\\b"
+        },
+        {
+          "name": "invalid.illegal.unsupported.ca69",
+          "match": "(?i:\\.(?:{{unsupported}}))\\b"
+        },
+        {
+          "comment": "A function may start a statement where it makes a name (.ident(\"n\") = 1) or tokens (.left).",
+          "name": "support.function.ca69",
+          "match": "(?i:\\.(?:{{functions}}))\\b"
+        },
+        {
+          "comment": "A variable or operator can't start a statement; anything else is a macro's name, with .feature leading_dot_in_identifiers.",
+          "name": "invalid.illegal.statement.ca69",
+          "match": "(?i:\\.(?:{{variables}}|{{operators}}))\\b"
+        },
+        {
+          "name": "entity.name.function.macro.ca69",
+          "match": "\\.{{name}}"
+        }
+      ]
+    },
+    "constant": {
+      "begin": "^\\s*({{name}}(?:::{{name}})*)\\s*(?:(:?=)|(?i:(\\.set))\\b)",
+      "beginCaptures": {
+        "1": { "name": "variable.other.constant.ca69" },
+        "2": { "name": "keyword.operator.assignment.ca69" },
+        "3": { "name": "keyword.other.directive.ca69" }
+      },
+      "end": "$",
+      "patterns": [{ "include": "#arguments" }]
+    },
+    "member": {
+      "comment": "A member of a .struct or .union: a name, then its directive (count .byte, pos .tag Point).",
+      "begin": "^\\s*({{name}})\\s+(\\.{{name}})",
+      "beginCaptures": {
+        "1": { "name": "variable.other.member.ca69" },
+        "2": { "patterns": [{ "include": "#statement-keyword" }] }
+      },
+      "end": "$",
+      "patterns": [{ "include": "#arguments" }]
+    },
+    "macro-call": {
+      "begin": "{{start}}({{name}}){{end}}",
+      "beginCaptures": {
+        "1": { "name": "entity.name.function.label.ca69" },
+        "2": { "name": "punctuation.separator.label.ca69" },
+        "3": { "name": "entity.name.function.macro.ca69" }
+      },
+      "end": "$",
+      "patterns": [{ "include": "#arguments" }]
+    },
+    "label": {
+      "match": "^\\s*{{labeldef}}",
+      "captures": {
+        "1": { "name": "entity.name.function.label.ca69" },
+        "2": { "name": "punctuation.separator.label.ca69" }
+      }
+    },
+    "arguments": {
+      "patterns": [
+        { "include": "#comments" },
+        { "include": "#expression" }
+      ]
+    },
+    "expression": {
+      "patterns": [
+        { "include": "#string" },
+        { "include": "#character" },
+        { "include": "#number" },
+        {
+          "name": "variable.other.label.unnamed.ca69",
+          "match": ":(?:\\++|-+)"
+        },
+        {
+          "name": "punctuation.accessor.scope.ca69",
+          "match": "::"
+        },
+        { "include": "#expression-keyword" },
+        {
+          "name": "keyword.operator.ca69",
+          "match": "<>|<=|>=|<<|>>|&&|\\|\\||[-+*/&|^~!<>=]"
+        },
+        {
+          "name": "punctuation.separator.ca69",
+          "match": ","
+        },
+        {
+          "name": "punctuation.parenthesis.ca69",
+          "match": "[()]"
+        },
+        {
+          "name": "punctuation.bracket.ca69",
+          "match": "[\\[\\]{}]"
+        }
+      ]
+    },
+    "expression-keyword": {
+      "patterns": [
+        {
+          "name": "support.function.ca69",
+          "match": "(?i:\\.(?:{{functions}}))\\b"
+        },
+        {
+          "name": "variable.language.ca69",
+          "match": "(?i:\\.(?:{{variables}}))\\b"
+        },
+        {
+          "name": "keyword.operator.word.ca69",
+          "match": "(?i:\\.(?:{{operators}}))\\b"
+        },
+        {
+          "name": "invalid.illegal.unsupported.ca69",
+          "match": "(?i:\\.(?:{{unsupported}}))\\b"
+        },
+        {
+          "name": "keyword.other.directive.ca69",
+          "match": "(?i:\\.(?:{{directives}}|{{blocks}}|{{conditionals}}))\\b"
+        }
+      ]
+    },
+    "number": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.ca69",
+          "match": "\\$[0-9A-Fa-f][0-9A-Fa-f_]*"
+        },
+        {
+          "name": "constant.numeric.binary.ca69",
+          "match": "%[01][01_]*"
+        },
+        {
+          "name": "constant.numeric.hex.ca69",
+          "match": "\\b[0-9][0-9A-Fa-f_]*[Hh]\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.ca69",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.ca69",
+      "begin": "\"",
+      "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.ca69" } },
+      "end": "(\")|$",
+      "endCaptures": { "1": { "name": "punctuation.definition.string.end.ca69" } },
+      "patterns": [
+        {
+          "comment": "With .feature string_escapes.",
+          "name": "constant.character.escape.ca69",
+          "match": "\\\\(?:x[0-9A-Fa-f]{2}|.)"
+        }
+      ]
+    },
+    "character": {
+      "name": "string.quoted.single.ca69",
+      "match": "'(?:\\\\(?:x[0-9A-Fa-f]{2}|.)|[^'\\\\])'"
+    }
+  }
+}

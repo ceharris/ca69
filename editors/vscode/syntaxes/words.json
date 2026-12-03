@@ -1,0 +1,76 @@
+{
+  "comment": "The words of the ca69 grammar, by kind: build-grammar.mjs puts them into ca69.template.json's {{name}}s, and ctest's vscode_grammar_words checks them against src/ca69/scanner.c and src/common/opcodes.c. Keywords are without their dot; each list is in alphabetical order.",
+  "mnemonics6809": [
+    "abx", "adca", "adcb", "adda", "addb", "addd", "anda", "andb", "andcc",
+    "asl", "asla", "aslb", "asr", "asra", "asrb", "bcc", "bcs", "beq",
+    "bge", "bgt", "bhi", "bhs", "bita", "bitb", "ble", "blo", "bls", "blt",
+    "bmi", "bne", "bpl", "bra", "brn", "bsr", "bvc", "bvs", "clr", "clra",
+    "clrb", "cmpa", "cmpb", "cmpd", "cmps", "cmpu", "cmpx", "cmpy", "com",
+    "coma", "comb", "cwai", "daa", "dec", "deca", "decb", "eora", "eorb",
+    "exg", "inc", "inca", "incb", "jmp", "jsr", "lbcc", "lbcs", "lbeq",
+    "lbge", "lbgt", "lbhi", "lbhs", "lble", "lblo", "lbls", "lblt", "lbmi",
+    "lbne", "lbpl", "lbra", "lbrn", "lbsr", "lbvc", "lbvs", "lda", "ldb",
+    "ldd", "lds", "ldu", "ldx", "ldy", "leas", "leau", "leax", "leay",
+    "lsl", "lsla", "lslb", "lsr", "lsra", "lsrb", "mul", "neg", "nega",
+    "negb", "nop", "ora", "orb", "orcc", "pshs", "pshu", "puls", "pulu",
+    "rol", "rola", "rolb", "ror", "rora", "rorb", "rti", "rts", "sbca",
+    "sbcb", "sex", "sta", "stb", "std", "sts", "stu", "stx", "sty", "suba",
+    "subb", "subd", "swi", "swi2", "swi3", "sync", "tfr", "tst", "tsta",
+    "tstb"
+  ],
+  "mnemonics6309": [
+    "adcd", "adcr", "adde", "addf", "addr", "addw", "aim", "andd", "andr",
+    "asld", "asrd", "band", "beor", "biand", "bieor", "bior", "bitd",
+    "bitmd", "bor", "clrd", "clre", "clrf", "clrw", "cmpe", "cmpf", "cmpr",
+    "cmpw", "comd", "come", "comf", "comw", "decd", "dece", "decf", "decw",
+    "divd", "divq", "eim", "eord", "eorr", "incd", "ince", "incf", "incw",
+    "ldbt", "lde", "ldf", "ldmd", "ldq", "ldw", "lsld", "lsrd", "lsrw",
+    "muld", "negd", "oim", "ord", "orr", "pshsw", "pshuw", "pulsw", "puluw",
+    "rold", "rolw", "rord", "rorw", "sbcd", "sbcr", "sexw", "stbt", "ste",
+    "stf", "stq", "stw", "sube", "subf", "subr", "subw", "tfm", "tim",
+    "tstd", "tste", "tstf", "tstw"
+  ],
+  "directives": [
+    "addr", "align", "asciiz", "assert", "bss", "byt", "byte", "case",
+    "charmap", "code", "data", "dbyt", "debuginfo", "define", "delmac",
+    "delmacro", "dword", "end", "error", "exitmac", "exitmacro", "export",
+    "exportdp", "fatal", "feature", "forceimport", "global", "globaldp",
+    "hibytes", "import", "importdp", "incbin", "include", "linecont",
+    "list", "listbytes", "literal", "lobytes", "local", "localchar", "org",
+    "out", "pagelen", "pagelength", "popcharmap", "popcpu", "popseg",
+    "pushcharmap", "pushcpu", "pushseg", "referto", "refto", "reloc", "res",
+    "rodata", "segment", "set", "setcpu", "setdp", "tag", "undef",
+    "undefine", "warning", "word"
+  ],
+  "blocks": [
+    "endenum", "endmac", "endmacro", "endproc", "endrep", "endrepeat",
+    "endscope", "endstruct", "endunion", "enum", "mac", "macro", "proc",
+    "repeat", "scope", "struct", "union"
+  ],
+  "conditionals": [
+    "else", "elseif", "endif", "if", "ifblank", "ifconst", "ifdef",
+    "ifnblank", "ifnconst", "ifndef", "ifnref", "ifref"
+  ],
+  "functions": [
+    "addrsize", "bankbyte", "blank", "concat", "const", "def", "defined",
+    "definedmacro", "hibyte", "hiword", "ident", "ismnem", "ismnemonic",
+    "left", "lobyte", "loword", "match", "max", "mid", "min", "ref",
+    "referenced", "right", "sizeof", "sprintf", "strat", "string", "strlen",
+    "tcount", "xmatch"
+  ],
+  "variables": [
+    "paramcount", "time", "version"
+  ],
+  "operators": [
+    "and", "bitand", "bitnot", "bitor", "bitxor", "mod", "not", "or", "shl",
+    "shr", "xor"
+  ],
+  "unsupported": [
+    "a16", "a8", "asize", "autoimport", "bank", "bankbytes", "condes",
+    "constructor", "cpu", "dbg", "destructor", "exportzp", "faraddr",
+    "fileopt", "fopt", "forceword", "globalzp", "i16", "i8", "ifp02",
+    "ifp4510", "ifp816", "ifpc02", "ifpdtv", "ifpsc02", "importzp",
+    "interruptor", "isize", "macpack", "null", "p02", "p4510", "p816",
+    "pc02", "pdtv", "psc02", "smart", "zeropage"
+  ]
+}

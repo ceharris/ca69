@@ -1,0 +1,56 @@
+# SYNTAX TEST "source.ld69-config" "configuration"
+
+# The board's memory
+# <------------------- comment.line.number-sign.ld69-config
+
+MEMORY {
+# <------ keyword.other.section.ld69-config
+    ROM: start = $E000, size = $2000, type = ro, file = %O, fill = yes;
+#   ^^^ entity.name.type.ld69-config
+#      ^ punctuation.separator.key-value.ld69-config
+#        ^^^^^ support.type.property-name.ld69-config
+#                ^^^^^ constant.numeric.hex.ld69-config
+#                                            ^^ constant.language.ld69-config
+#                                                       ^^ variable.language.ld69-config
+#                                                                  ^^^ constant.language.ld69-config
+    RAM: start = %S, size = __STACK_TOP__ - %S;
+#                ^^ variable.language.ld69-config
+}
+
+segments {
+# <-------- keyword.other.section.ld69-config
+    CODE: load = ROM, run = RAM, type = RO, define = yes, align = %100;
+#   ^^^^ entity.name.type.ld69-config
+#         ^^^^ support.type.property-name.ld69-config
+#                ^^^ - constant.language.ld69-config
+#                                       ^^ constant.language.ld69-config
+#                                                                 ^^^^ constant.numeric.binary.ld69-config
+}
+
+FILES {
+    %O: format = srec;
+#   ^^ variable.language.ld69-config
+#                ^^^^ constant.language.ld69-config
+    "rom.bin": format = flex;
+#   ^^^^^^^^^ string.quoted.double.ld69-config
+#                       ^^^^ constant.language.ld69-config
+}
+
+SYMBOLS { __STACK_TOP__: type = export, value = $8000; }
+#         ^^^^^^^^^^^^^ entity.name.type.ld69-config
+#                               ^^^^^^ constant.language.ld69-config
+
+FEATURES {
+    CONDES: type = constructor;
+#   ^^^^^^ invalid.illegal.unsupported.ld69-config
+    STARTADDRESS: default = $1000;
+#   ^^^^^^^^^^^^ entity.name.type.ld69-config
+#                 ^^^^^^^ support.type.property-name.ld69-config
+}
+
+MEMORY { RAM: start = 0, size = $100, bank = 1; }
+#                                     ^^^^ invalid.illegal.unsupported.ld69-config
+
+FORMATS {
+# <------- invalid.illegal.unsupported.ld69-config
+}

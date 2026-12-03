@@ -1,0 +1,154 @@
+{
+  "name": "ca69",
+  "displayName": "ca69 Assembler Language Support (6809/6309)",
+  "description": "Syntax highlighting and problem matchers for ca69, the 6809/6309 assembler, and ld69's configuration files.",
+  "version": "0.1.0",
+  "publisher": "ceharris",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ceharris/ca69",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "6809",
+    "6309",
+    "assembly",
+    "ca69",
+    "ld69"
+  ],
+  "activationEvents": [
+    "onLanguage:properties",
+    "onLanguage:plaintext"
+  ],
+  "main": "./out/src/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "ca69",
+        "aliases": [
+          "ca69",
+          "6809/6309 Assembly"
+        ],
+        "extensions": [
+          ".s",
+          ".s69",
+          ".inc"
+        ],
+        "configuration": "./language-configuration/ca69.json"
+      },
+      {
+        "id": "ld69-config",
+        "aliases": [
+          "ld69 configuration",
+          "ld69-config"
+        ],
+        "extensions": [
+          ".ld69"
+        ],
+        "configuration": "./language-configuration/ld69-config.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ca69",
+        "scopeName": "source.ca69",
+        "path": "./syntaxes/ca69.tmLanguage.json"
+      },
+      {
+        "language": "ld69-config",
+        "scopeName": "source.ld69-config",
+        "path": "./syntaxes/ld69-config.tmLanguage.json"
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "ca69",
+        "label": "ca69 messages",
+        "owner": "ca69",
+        "source": "ca69",
+        "fileLocation": "autoDetect",
+        "severity": "error",
+        "pattern": {
+          "regexp": "^(.*?):(\\d+)(?::(\\d+))?: (error|warning|fatal error|note): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      },
+      {
+        "name": "ld69",
+        "label": "ld69 messages",
+        "owner": "ld69",
+        "source": "ld69",
+        "fileLocation": "autoDetect",
+        "severity": "error",
+        "pattern": {
+          "regexp": "^(.*?):(\\d+)(?::(\\d+))?: (error|warning|fatal error|note): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      },
+      {
+        "name": "tr69",
+        "label": "tr69 messages",
+        "owner": "tr69",
+        "source": "tr69",
+        "fileLocation": "autoDetect",
+        "severity": "error",
+        "pattern": {
+          "regexp": "^(.*?):(\\d+)(?::(\\d+))?: (error|warning|fatal error|note): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      }
+    ],
+    "configuration": {
+      "title": "ca69",
+      "properties": {
+        "ca69.detectLinkerConfigs": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Open a .cfg file as an ld69 configuration when, after any comments, it starts with a MEMORY, SEGMENTS, FILES, SYMBOLS or FEATURES section. A files.associations entry always wins."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[ca69]": {
+        "editor.colorDecorators": false
+      },
+      "[ld69-config]": {
+        "editor.colorDecorators": false
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build-grammar.mjs && tsc -p ./",
+    "test": "npm run build && node --test \"out/test/**/*.test.js\" && npm run test:grammar",
+    "test:grammar": "vscode-tmgrammar-test -g syntaxes/ca69.tmLanguage.json -g syntaxes/ld69-config.tmLanguage.json \"test/grammar/*.test.*\"",
+    "vscode:prepublish": "node scripts/prepublish.mjs && npm run build",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.85.0",
+    "@vscode/vsce": "^3.9.0",
+    "typescript": "^5.9.0",
+    "vscode-tmgrammar-test": "^0.1.3"
+  }
+}

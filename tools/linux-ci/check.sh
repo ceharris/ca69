@@ -1,7 +1,9 @@
 #!/bin/sh
 # Run CI's Linux jobs (.github/workflows/ci.yml) on a commit, in Docker:
 # GCC, Clang, and Clang with ASan and UBSan, each configured with
-# -DCA69_WERROR=ON, built and tested; and the developer tools' check.
+# -DCA69_WERROR=ON, built and tested; the developer tools' check; and
+# the VS Code extension's job (.github/workflows/vscode.yml), whose
+# packages npm fetches, so it needs the network.
 # For when GitHub's CI can't run (its budget spent, say).
 #
 #     tools/linux-ci/check.sh [REF]      (default: HEAD)
@@ -50,6 +52,14 @@ if python3 -m py_compile tools/golden.py && python3 tools/golden.py --help >/dev
     echo "ok"
 else
     status=1
+fi
+echo "== VS Code extension"
+if (cd editors/vscode && npm ci --no-audit --no-fund >npm.log 2>&1 &&
+    npm test >>npm.log 2>&1 && npm run package >>npm.log 2>&1); then
+    echo "ok"
+else
+    status=1
+    tail -n 40 editors/vscode/npm.log
 fi
 exit $status
 '

@@ -1,0 +1,10 @@
+.gitignore
+node_modules/**
+out/test/**
+out/**/*.map
+scripts/**
+src/**
+test/**
+tsconfig.json
+syntaxes/ca69.template.json
+syntaxes/words.json
