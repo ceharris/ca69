@@ -5349,7 +5349,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#99, milestone 11, task 4, merged; milestone 11 done; #100, milestone 12, task 4, open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#100, milestone 12, task 4, merged; no PR open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5691,7 +5691,7 @@ definition is spelled, with a warning).
 | 1 | ld69's FLEX binaries (`format = flex`), `image_compare`, `tools/asmbref.py` (ASMB in flexemu), the first `tests/asmb/`; ASMB's behavior checked. | merged (#81) |
 | 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, `RPT`, conditionals, `&A`–`&C`, `END`'s transfer address. | merged (#82) |
 | 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics. | merged (#83) |
-| 4 | Macros, expanded by tr69. | open (#100) |
+| 4 | Macros, expanded by tr69. | merged (#100) |
 | 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | |
 
 **Milestone 13 — done.** A VS Code extension for ca69 sources and
@@ -5711,12 +5711,11 @@ by the user, as proposed, after #86 merged.
 
 **Open PRs** (2026-12-03):
 
-- #100, milestone 12, task 4 (the asmb dialect's macros). It asks the
-  user to confirm one decision: a parameter a call leaves out is empty,
-  with a warning (ASMB puts in leftover text; see "The asmb dialect's
-  macros as built").
-
-The last to merge, #99, was milestone 11, task 4 (getting
+None. The last to merge, #100, was milestone 12, task 4 (the asmb
+dialect's macros). Its one open decision, that a parameter a call
+leaves out is empty with a warning (ASMB puts in leftover text; see
+"The asmb dialect's macros as built"), stands: the user merged it
+without comment. Before it, #99 was milestone 11, task 4 (getting
 started on the CoCo), which finished the milestone; before it, #98,
 task 3 (`tools/cocorom_check.py`, the acceptance check). Before them,
 #96 and #97 (under "Fixes made"), and before them #95, which made `ld69 -D` take its definition
@@ -5728,8 +5727,8 @@ RelWithDebInfo, started by hand) and `tools/linux-ci/check.sh
 `CLAUDE.md`. Its workflow hasn't run yet; it runs at the user's word,
 before a release.
 
-**Next:** #100's review; then milestone 12, task 5 (`ca69 --dialect
-asmb`, the manual, `tools/flexcheck.py`).
+**Next:** milestone 12, task 5 (`ca69 --dialect asmb`, the manual,
+`tools/flexcheck.py`, the acceptance), which finishes the milestone.
 
 **Fixes made** (outside the milestone's tasks):
 
