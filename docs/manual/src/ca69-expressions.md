@@ -94,7 +94,7 @@ These functions give values. Their names may be written in any case.
 | `.xmatch(a, b)` | 1 if they are the same tokens |
 | `.paramcount` | in a macro, the number of arguments it was called with |
 | `.time` | the time of assembly, in seconds since the start of 1970 |
-| `.version` | ca69's version, as major × $100 + minor: `$0001` for 0.1 |
+| `.version` | ca69's version, as major × $100 + minor: `$0100` for 1.0 |
 
 The chapters [Symbols and scopes](ca69-symbols.md), [Macros and .repeat](ca69-macros.md), [Structures,
 unions and enums](ca69-structures.md) and [Text and tokens](ca69-text.md) say more about the functions

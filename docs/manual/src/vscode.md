@@ -17,7 +17,7 @@ VS Code installs:
 cd editors/vscode
 npm install
 npm run package
-code --install-extension ca69-0.1.0.vsix
+code --install-extension ca69-1.0.0.vsix
 ```
 
 (`code` is VS Code's command; on macOS, its command palette's

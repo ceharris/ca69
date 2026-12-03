@@ -2416,7 +2416,7 @@ static void test_small_directives(void)
     snprintf(version, sizeof version, "%02x %02x", CA69_VERSION_MAJOR, CA69_VERSION_MINOR);
     CHECK_ASM(".dbyt .version", version);
     CHECK_ASM(".byte .time > 1700000000, .time - .time", "01 00");
-    CHECK_ASM(".byte .version()", "error: expected end of line, found '('");
+    CHECK_ASM(".word .version()", "error: expected end of line, found '('");
 
     /* .addrsize: 1 for direct, 2 for absolute, 0 (and a warning) if not known yet. */
     AsmOptions r;
