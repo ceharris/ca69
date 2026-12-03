@@ -5382,7 +5382,7 @@ to load and run (in usim, as an SB 6809 Mk2: see "Milestone 4 outputs").
 | 9 | Linker features and debug information: configuration expressions, `SYMBOLS` and `ld69 -D`, `%S` and `-S`, memory areas' symbols, `run`/`offset`/`align_load`/segment `fillval`, an entry point, `--dbgfile` with line tables, VICE's label-file format | Each as ld65 2.19, where ld65 has it (**done**) |
 | 10 | Documentation: a user's manual for every tool, how to build and install, and getting started, in Markdown with mdBook; HTML (on GitHub Pages once the repository is public), one PDF and man pages | The manual builds as HTML and a PDF with bookmarks, covers every option and keyword (tests), and its getting-started project builds (see "Current status") (**done**) |
 | 11 | The `a09` dialect for `tr69` and `ca69 --dialect`, for the CoCo's ROM sources; getting started on the CoCo | Each of `coco_roms`' 14 ROM images builds to its original's SHA-1, and Extended Color BASIC runs under XRoar as the chapter says (**done**) |
-| 12 | The `asmb` dialect for `tr69` and `ca69 --dialect`, for sources written for TSC's FLEX assembler, with its macros; FLEX binaries from `ld69` | `cputest.txt` and flexemu's `source.dsk` sources build to the FLEX binaries ASMB makes from them (planned) |
+| 12 | The `asmb` dialect for `tr69` and `ca69 --dialect`, for sources written for TSC's FLEX assembler, with its macros; FLEX binaries from `ld69` | `cputest.txt` and flexemu's `source.dsk` sources build to the FLEX binaries ASMB makes from them (**done**) |
 | 13 | A VS Code extension for ca69 sources and ld69's configuration files; `cl69`, a driver for ca69 and ld69, as `cl65` is for cc65's tools | The extension highlights, explains (hover, outline, go-to-definition) and builds sources, and is checked against ca69's keywords and mnemonics; `cl69` builds a program in one command (**done**) |
 
 Decisions for milestone 10 are under "Documentation (milestone 10)";
@@ -5396,7 +5396,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#101, milestone 12, task 5, open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#101, milestone 12, task 5, merged; milestone 12 done). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5726,7 +5726,7 @@ were settled by the user, as proposed, after #76 merged.
 | 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | merged (#98) |
 | 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | merged (#99) |
 
-**Milestone 12 — in progress.** The `asmb` dialect, for TSC's FLEX
+**Milestone 12 — done.** The `asmb` dialect, for TSC's FLEX
 assembler, and FLEX binaries from `ld69`. Planned in #80 as these
 tasks (decisions under "The asmb dialect (milestone 12)"); its five
 questions were settled by the user, all as proposed but long names,
@@ -5739,7 +5739,7 @@ definition is spelled, with a warning).
 | 2 | The dialect's text: lines, names, numbers, expressions, directives, `LIB`, `RPT`, conditionals, `&A`–`&C`, `END`'s transfer address. | merged (#82) |
 | 3 | Instructions and sizes as ASMB makes them, the 6800/6801 and convenience mnemonics. | merged (#83) |
 | 4 | Macros, expanded by tr69. | merged (#100) |
-| 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | open (#101) |
+| 5 | `ca69 --dialect asmb`, the manual, and `tools/flexcheck.py`, the acceptance. Milestone 12 done. | merged (#101) |
 
 **Milestone 13 — done.** A VS Code extension for ca69 sources and
 ld69's configuration files, and `cl69`, a driver for ca69 and ld69.
@@ -5758,13 +5758,13 @@ by the user, as proposed, after #86 merged.
 
 **Open PRs** (2026-12-03):
 
-- #101, milestone 12, task 5 (`ca69 --dialect asmb`, the manual,
-  `tools/flexcheck.py`): the acceptance passes locally, all 31 sources
-  ASMB assembles giving its binaries, and ld69's `CPUTEST.CMD`
-  passing in flexemu. Merging it finishes milestone 12.
+- #102, the VS Code extension's icon (the user's own).
 
-The last to merge, #100, was milestone 12, task 4 (the asmb
-dialect's macros). Its one open decision, that a parameter a call
+The last to merge, #101, was milestone 12, task 5 (`ca69 --dialect
+asmb`, the manual, `tools/flexcheck.py`), which finished the
+milestone: all 31 sources ASMB assembles give its binaries, and ld69's
+`CPUTEST.CMD` passes in flexemu. Before it, #100 was milestone 12,
+task 4 (the asmb dialect's macros). Its one open decision, that a parameter a call
 leaves out is empty with a warning (ASMB puts in leftover text; see
 "The asmb dialect's macros as built"), stands: the user merged it
 without comment. Before it, #99 was milestone 11, task 4 (getting
@@ -5779,8 +5779,9 @@ RelWithDebInfo, started by hand) and `tools/linux-ci/check.sh
 `CLAUDE.md`. Its workflow hasn't run yet; it runs at the user's word,
 before a release.
 
-**Next:** review and merge #101, which finishes milestone 12. No
-milestone after it is planned.
+**Next:** no milestone is planned after 13 and 12, both done. Open
+work is #102; what comes next is the user's to choose (a release, see
+"Releasing" in `CLAUDE.md`, or a new milestone).
 
 **Fixes made** (outside the milestone's tasks):
 
