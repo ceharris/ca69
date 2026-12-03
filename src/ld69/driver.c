@@ -44,8 +44,9 @@ static void usage(FILE *out)
           "  -u, --force-import SYM[:SIZE]\n"
           "                     Import SYM (SIZE absolute or direct), as if an\n"
           "                     object did\n"
-          "  -D, --define SYM=VALUE\n"
-          "                     Define SYM (VALUE $hex, 0xhex, 0octal or decimal)\n"
+          "  -D, --define SYM[=VALUE]\n"
+          "                     Define SYM (VALUE $hex, 0xhex, 0octal or decimal;\n"
+          "                     default 0)\n"
           "  -S, --start-addr ADDR\n"
           "                     Set %S in the configuration (default $200, or\n"
           "                     its FEATURES STARTADDRESS)\n"
@@ -139,7 +140,7 @@ typedef struct Options {
     SearchPath obj_path;
     const char **forced;
     size_t nforced;
-    const char **defines;  /* SYM=VALUE */
+    const char **defines;  /* SYM or SYM=VALUE */
     size_t ndefines;
     bool has_start;        /* -S */
     uint32_t start;
@@ -213,16 +214,20 @@ static bool is_symbol_name(const char *name, size_t len)
     return len > 0;
 }
 
-/* Define -D's SYM=VALUE in the configuration; false after reporting an error. */
+/*
+ * Define -D's SYM=VALUE, or SYM alone (the value 0), in the configuration;
+ * false after reporting an error.
+ */
 static bool define_symbol(Config *cfg, const char *arg)
 {
     const char *eq = strchr(arg, '=');
-    int32_t value;
-    if (!eq || !is_symbol_name(arg, (size_t)(eq - arg)) || !parse_number(eq + 1, &value)) {
-        diag_error(NULL, "invalid symbol definition '%s' (use -D SYM=VALUE)", arg);
+    size_t len = eq ? (size_t)(eq - arg) : strlen(arg);
+    int32_t value = 0;
+    if (!is_symbol_name(arg, len) || (eq && !parse_number(eq + 1, &value))) {
+        diag_error(NULL, "invalid symbol definition '%s' (use -D SYM or SYM=VALUE)", arg);
         return false;
     }
-    char *name = xstrndup(arg, (size_t)(eq - arg));
+    char *name = xstrndup(arg, len);
     config_define(cfg, name, value);
     free(name);
     return true;
@@ -358,8 +363,10 @@ int ld69_main(int argc, char **argv)
         } else if (strcmp(arg, "-u") == 0 || strcmp(arg, "--force-import") == 0) {
             if ((v = option_arg(argc, argv, &i, "a symbol name")))
                 o.forced[o.nforced++] = v;
+        } else if (strncmp(arg, "-D", 2) == 0 && arg[2] != '\0') {
+            o.defines[o.ndefines++] = arg + 2;  /* -DSYM[=VALUE], as ld65's -D */
         } else if (strcmp(arg, "-D") == 0 || strcmp(arg, "--define") == 0) {
-            if ((v = option_arg(argc, argv, &i, "SYM=VALUE")))
+            if ((v = option_arg(argc, argv, &i, "SYM or SYM=VALUE")))
                 o.defines[o.ndefines++] = v;
         } else if (strcmp(arg, "-S") == 0 || strcmp(arg, "--start-addr") == 0) {
             int32_t a;
