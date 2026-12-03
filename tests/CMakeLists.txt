@@ -99,6 +99,15 @@ add_test(NAME manual_ca69_keywords
     COMMAND ${CMAKE_COMMAND} -DSCANNER=${PROJECT_SOURCE_DIR}/src/ca69/scanner.c
             -DCHAPTER=${MANUAL_DIR}/src/ca69-directives.md
             -P ${CMAKE_CURRENT_SOURCE_DIR}/manual_keywords.cmake)
+# The VS Code extension's grammar words and version (editors/vscode).
+add_test(NAME vscode_grammar_words
+    COMMAND ${CMAKE_COMMAND}
+            -DWORDS=${PROJECT_SOURCE_DIR}/editors/vscode/syntaxes/words.json
+            -DPACKAGE=${PROJECT_SOURCE_DIR}/editors/vscode/package.json
+            -DSCANNER=${PROJECT_SOURCE_DIR}/src/ca69/scanner.c
+            -DOPCODES=${PROJECT_SOURCE_DIR}/src/common/opcodes.c
+            -DVERSION=${PROJECT_VERSION}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/vscode_words.cmake)
 add_test(NAME manual_ca69_example_dump
     COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
             ${MANUAL_DIR}/examples/ca69/example.dump
