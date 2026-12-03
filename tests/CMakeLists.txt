@@ -248,6 +248,21 @@ add_test(NAME manual_start_wrong_order
 set_tests_properties(manual_start_hello.s19 manual_start_hello.map
     manual_start_library manual_start_od69 manual_start_wrong_order
     PROPERTIES FIXTURES_REQUIRED manual_start)
+
+# The CoCo's chapter (start-coco.md): its coco.cfg links a stand-in for
+# the ROMs' sources, which aren't in ca69's source, with the same ORG
+# blocks, to two 8K images. (tools/cocorom_check.py builds the real ones.)
+set(coco_dir ${CMAKE_CURRENT_BINARY_DIR}/manual-coco)
+file(MAKE_DIRECTORY ${coco_dir})
+add_test(NAME manual_start_coco
+    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/coco/roms.sha1
+            $<TARGET_FILE:tr69> --dialect a09 -o basic.s
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/coco/standin.asm
+            THEN $<TARGET_FILE:ca69> basic.s
+            THEN $<TARGET_FILE:ld69> --config ${MANUAL_DIR}/examples/coco/coco.cfg basic.o
+            THEN ${CMAKE_COMMAND} -E sha1sum bas13.rom extbas11.rom
+    WORKING_DIRECTORY ${coco_dir})
 set_tests_properties(manual_start_wrong_order PROPERTIES
     PASS_REGULAR_EXPRESSION "hello.s:3:17: error: 'serial_init' is imported, but nothing exports it")
 add_test(NAME manual_start_listing

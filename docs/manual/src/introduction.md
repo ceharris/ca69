@@ -80,7 +80,9 @@ directly.
   small program for a 6809 board through
   every step: writing the source and the linker configuration,
   assembling, linking, reading the listing and the map, making a
-  library, and looking inside an object file.
+  library, and looking inside an object file. [Extended BASIC on the
+  CoCo](start-coco.md) builds the Tandy Color Computer's BASIC ROMs
+  from their a09 sources with `tr69`, and runs them in an emulator.
 - **ca69, the assembler** and **ld69, the linker** describe each tool
   in full: how to run it, what it reads, and what it writes. The
   chapter [Directives](ca69-directives.md) lists every directive ca69 knows.
