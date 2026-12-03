@@ -1,0 +1,83 @@
+name: Manual
+
+# Builds the user's manual (the `manual` target: the HTML, with its links
+# checked, and the PDF) and deploys it to GitHub Pages, at
+# https://ceharris.github.io/ca69/, with the PDF beside the pages as
+# ca69-manual.pdf. Runs when main's manual, or what goes into it,
+# changes; or by hand: `gh workflow run pages.yml`. A pull request that
+# changes them builds the manual (checking its links) but deploys nothing.
+on:
+  push:
+    branches: [main]
+    paths: &manual-paths
+      - 'docs/manual/**'
+      - 'docs/OBJECT.md'
+      - 'docs/LIBRARY.md'
+      - 'docs/man/**'
+      - 'tools/manual-pdf.py'
+      - 'CMakeLists.txt'
+      - '.github/workflows/pages.yml'
+  pull_request:
+    paths: *manual-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time (main's runs share a group), and a deployment
+# in progress is not cut short.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  MDBOOK_VERSION: 0.5.4
+
+jobs:
+  build:
+    name: Build the manual
+    # x64, not ARM64 as in ci.yml: the x64 image has Google Chrome, which
+    # makes the PDF.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install mdBook and pandoc
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -sSfL "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y pandoc
+
+      - name: Configure
+        run: cmake -S . -B build -DCA69_MANUAL=ON
+
+      - name: Build the manual
+        run: cmake --build build --target manual
+
+      - name: Assemble the site
+        run: |
+          mkdir site
+          cp -R build/manual/html/. site/
+          cp build/manual/ca69-manual.pdf site/
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5

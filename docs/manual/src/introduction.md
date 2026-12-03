@@ -91,6 +91,9 @@ directly.
 - The **Appendices** give the formats of the object files and the
   libraries.
 
+This manual is online at <https://ceharris.github.io/ca69/>, and
+there as a PDF, <https://ceharris.github.io/ca69/ca69-manual.pdf>.
+
 In the examples, a number written `$FF` is hexadecimal, as in the
 sources, and `%1010` is binary. Commands are shown as typed at a
 shell, with the files they write in comments.
