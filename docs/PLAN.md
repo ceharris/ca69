@@ -5281,7 +5281,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#98, milestone 11's acceptance check, merged; #99, milestone 11, task 4, open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#99, milestone 11, task 4, merged; milestone 11 done; no PR open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5598,7 +5598,7 @@ point to what the parts before it had said. Building it turned up a
 fix to make in `ld69` (`-D`, made in #95; under "Fixes made" below) and a
 chapter's example that had gone out of date (`tr69`'s `hello.cfg`).
 
-**Milestone 11 — done when #99 merges.** An `a09` dialect for `tr69` and `ca69
+**Milestone 11 — done.** An `a09` dialect for `tr69` and `ca69
 --dialect`, for the CoCo's ROM sources, with the CoCo's
 getting-started chapter. Planned in #76 as these tasks (decisions and
 estimates under "The a09 dialect (milestone 11)"); its four questions
@@ -5609,7 +5609,7 @@ were settled by the user, as proposed, after #76 merged.
 | 1 | The dialect's text: lines, names, numbers, expressions, directives, `-D` and conditionals, several files and `END`; `tests/a09/`. With the sizes, which reach all 14 images. | merged (#77) |
 | 2 | `ca69 --dialect a09` with `-D`; the `tr69` chapter's description of the dialect, with its gaps, and the man pages. | merged (#78) |
 | 3 | Acceptance: `tools/cocorom_check.py`, the 14 images against their SHA-1s. | merged (#98) |
-| 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | open (#99) |
+| 4 | Getting started: Extended BASIC on the CoCo, under XRoar. Milestone 11 done. | merged (#99) |
 
 **Milestone 12 — in progress.** The `asmb` dialect, for TSC's FLEX
 assembler, and FLEX binaries from `ld69`. Planned in #80 as these
@@ -5643,12 +5643,10 @@ by the user, as proposed, after #86 merged.
 
 **Open PRs** (2026-12-03):
 
-- #99: milestone 11, task 4 (getting started on the CoCo), which
-  finishes the milestone.
-
-The last to merge, #98, was milestone 11, task 3
-(`tools/cocorom_check.py`, the acceptance check). Before it, #96 and
-#97 (under "Fixes made"), and before them #95, which made `ld69 -D` take its definition
+None. The last to merge, #99, was milestone 11, task 4 (getting
+started on the CoCo), which finished the milestone; before it, #98,
+task 3 (`tools/cocorom_check.py`, the acceptance check). Before them,
+#96 and #97 (under "Fixes made"), and before them #95, which made `ld69 -D` take its definition
 in the same word and a name alone (issue #85; under "Fixes made").
 Before it, #90 added the release check:
 `.github/workflows/release-check.yml` (GCC and Clang, Release and
@@ -5657,8 +5655,7 @@ RelWithDebInfo, started by hand) and `tools/linux-ci/check.sh
 `CLAUDE.md`. Its workflow hasn't run yet; it runs at the user's word,
 before a release.
 
-**Next:** milestone 12, task 4 (macros, expanded by tr69), once #99
-merges.
+**Next:** milestone 12, task 4 (macros, expanded by tr69).
 
 **Fixes made** (outside the milestone's tasks):
 
