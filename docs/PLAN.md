@@ -4691,7 +4691,8 @@ jobs never need Node. Its contents:
   directive to its end (`.proc`/`.endproc`, `.scope`, `.macro`,
   `.repeat`, `.struct`, `.union`, `.enum`, and `.if...`/`.endif`).
   Braces fold in configuration files.
-- **Editor help** (task 2): all done from the text of the open file
+- **Editor help** (tasks 2 and 3, for sources and then for
+  configurations; split in two as built): all done from the text of the open file
   and the files it includes. Nothing is assembled.
   - *Hover* over a directive shows its form and description, taken
     from the manual's directive reference
@@ -4720,7 +4721,7 @@ jobs never need Node. Its contents:
     for the `.export` among the workspace's ca69 sources. In a
     configuration file, it goes from a segment's `load` or `run` to
     its memory area.
-- **Build tasks** (task 4): a `cl69` task type and the tasks it
+- **Build tasks** (task 5): a `cl69` task type and the tasks it
   detects, as the ca65 extension's run `cl65`. The tasks are
   `cl69 file` for the file being edited, and `cl69 -C cfg file` for
   each ld69 configuration in the workspace. The settings
@@ -4752,10 +4753,10 @@ jobs never need Node. Its contents:
   `ca69-VERSION.vsix`, and `code --install-extension` installs it.
   The manual gets a chapter, "Editing in VS Code", under a new part
   for editors (or under "The other tools"), on installing it and
-  what it does. It is written in task 1 and extended in tasks 2 and
-  4.
+  what it does. It is written in task 1 and extended in tasks 2, 3
+  and 5.
 
-**cl69** (task 3), a driver for ca69 and ld69, which follows `cl65`
+**cl69** (task 4), a driver for ca69 and ld69, which follows `cl65`
 as ca69 follows ca65. That is: `cl69 [options] file...` assembles
 each source (`.s`, `.s69`, `.asm`), then links all the objects with
 the `.o`, `.obj`, `.lib` and `.a` files given, in the order given. It
@@ -4788,6 +4789,13 @@ other tools.
 | 2 | Editor help: hover (the data script, `mnemonics.json`), completion, outline, go-to-definition, for sources and configurations | 700 of TypeScript, 230 lines of descriptions |
 | 3 | `cl69`, with ca69 and ld69 as library calls; its chapter, man page and tests | 450 of C, 150 of Markdown |
 | 4 | Build tasks in the extension, run by cl69; settings; the chapter finished. Milestone 13 done. | 250 of TypeScript, 60 of Markdown |
+
+Task 2 came to about 1,290 lines of code and was split in two, at
+the user's choice, as PRs not stacked: the help for sources stayed
+task 2, the help for configurations became task 3, and cl69 and the
+build tasks became tasks 4 and 5 (see "The editor help as built
+(milestone 13, tasks 2 and 3)"). The table above is the plan as it
+was made.
 
 **Questions for the user** (each settled by the user, as proposed,
 after the plan's PR, #86, merged, 2026-12-03):
@@ -4868,6 +4876,70 @@ As planned, with these differences and findings:
   the configuration grammar 102, the word lists 76, TypeScript and
   scripts 107; estimate 250 and 700), 120 lines of the CMake check,
   and 135 of Markdown (estimate 120).
+
+### The editor help as built (milestone 13, tasks 2 and 3)
+
+As planned, with these differences and findings:
+
+- **Split in two.** As written, the help came to about 1,290 lines
+  of TypeScript and script (estimate 700), and 225 lines of
+  descriptions (estimate 230). At the user's choice it went up as
+  two PRs, not stacked: task 2, the help for sources (about 960
+  lines: the scanner 510, the VS Code providers 210, the data
+  script 120, the help text 70, the lookup across files 50), then
+  task 3, the help for configurations (about 330 more: reading a
+  configuration and what goes where the cursor is, its providers,
+  and the attributes' descriptions from the manual's chapter on
+  configurations, `ld69-config.md`). The whole is kept on the branch
+  `m13-config-help-full-wip` (pushed, with no PR), from which task 3
+  is taken.
+- **The modules**: `src/source.ts` reads a source a line at a time
+  into scopes and symbols (labels, constants, `.set` variables,
+  members of structures, unions and enums, cheap locals, macros and
+  their parameters, `.local` names, `.define`s, imports, exports),
+  includes and segment changes, and finds what a name refers to, as
+  ca69 does: from the scope outwards, `::` as written, a cheap local
+  in its set (from one ordinary label or constant, `.proc` or
+  scope's end to the next). `src/workspace.ts` finds included files
+  as `input_find` does (beside the including file, then beside each
+  file around it, then the include directories) through a `Loader`,
+  which gives the extension's open editors' text, or the unit tests'
+  files. `src/help.ts` makes the hovers' Markdown. None of them uses
+  VS Code's API; `src/extension.ts` is the providers around them.
+- **The data**: `scripts/build-data.mjs` (in `npm run build`) makes
+  `out/data.json` from the directive reference (an entry per `###`
+  heading; its first paragraph is the form when it is only code,
+  `.if expr` ... [`.else` ...] `.endif` included; links become their
+  text, in italics; the operators' and the words not supported come
+  from their tables) and from the opcode table (each entry's macro
+  gives its addressing modes, its arguments the opcodes; `tfm`'s four
+  forms follow its base opcode). It fails if a mnemonic has no
+  description. ctest's `vscode_grammar_words` checks that
+  `data/mnemonics.json` describes the opcode table's mnemonics and
+  nothing else, without Node.
+- **`.repeat`'s counter** (`.repeat 4, i`) is a name, which the plan
+  didn't list: it is known to the lines repeated, in a scope of its
+  own around which those lines' labels stay in the scope around.
+  Found by resolving every name of an operand in the project's 140
+  ca69 sources (`tests/`, the manual's examples): 125 of 1,072 didn't
+  resolve at first. After the counter and a fix to scopes opened
+  inside a `.repeat`, 112 are left: artifacts of that check (it didn't
+  skip C comments or `.macro` lines), one name that needs `-i`, and
+  one that no line defines. All 83 uses of imported names in the Mk2
+  ROM's modules (`tests/link/mk2/`) find their exports.
+- **A `.local` name** is found at its label, not its `.local`, when
+  both are in a macro; an import is found at its definition when the
+  same source defines it (`.global`).
+- **C comments** (`/* */`, which `.feature c_comments` allows) are
+  skipped whether or not the feature is on, and so is anything else
+  a feature changes; `.case` and `-i` are not followed.
+- **The `.vsix`** gets `out/data.json`; `data/` and the scripts stay
+  out of it.
+- **CI**: `vscode.yml` also runs when the opcode table or the
+  directive reference changes, since `out/data.json` is made from
+  them.
+- No test runs VS Code itself: the providers' code is for the user
+  to check by hand in review, as task 1's was.
 
 ## Architecture
 
@@ -5030,7 +5102,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#86, milestone 13's plan, merged; #87, #88 and #90 open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#87, milestone 13, task 1, merged; task 2's PR, #88 and #90 open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5384,27 +5456,30 @@ by the user, as proposed, after #86 merged.
 
 | Task | Work | Status |
 |---|---|---|
-| 1 | The extension: both languages and grammars, `.cfg` detection, folding, problem matchers, their tests and CI; the manual's chapter. | PR open |
-| 2 | Editor help: hover, completion, outline, go-to-definition. | |
-| 3 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | |
-| 4 | The extension's build tasks, run by cl69. Milestone 13 done. | |
+| 1 | The extension: both languages and grammars, `.cfg` detection, folding, problem matchers, their tests and CI; the manual's chapter. | merged (#87) |
+| 2 | Editor help for sources: hover, completion, outline, go-to-definition. | PR open |
+| 3 | Editor help for configurations (split from task 2). | |
+| 4 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | |
+| 5 | The extension's build tasks, run by cl69. Milestone 13 done. | |
 
-**Open PRs** (2026-12-03), each with CI passed:
+**Open PRs** (2026-12-03):
 
-- #87, milestone 13, task 1 (the extension). The user is reviewing it
-  and trying the extension by hand in VS Code, on another workstation;
-  no test runs VS Code itself (its notes, under "The extension as
-  built (milestone 13, task 1)", are on its branch).
-- #88, a fix: two warnings GCC (13 to 15) gives tr69 only in optimized
+- Milestone 13, task 2 (editor help for sources). No test runs VS
+  Code itself, so the providers are for the user to try by hand.
+  Task 3 is taken from the branch `m13-config-help-full-wip`
+  (pushed, with no PR; the whole of tasks 2 and 3 as first written)
+  once it merges; that branch is then deleted.
+- #88 (CI passed), a fix: two warnings GCC (13 to 15) gives tr69 only in optimized
   builds, one of them a hang on a09 names of 256 characters or more.
   It also records issue #89 under "Fixes to make".
-- #90, the release check: `.github/workflows/release-check.yml`
+- #90 (CI passed), the release check: `.github/workflows/release-check.yml`
   (optimized builds, started by hand) and `check.sh --release`, with
   a "Releasing" section in `CLAUDE.md`. Its workflow can first run
   once it is on `main`.
 
-**Next:** once #87 merges, milestone 13, task 2 (editor help: hover,
-completion, outline, go-to-definition). Then milestone 12, task 4 (macros, expanded by tr69).
+**Next:** once task 2 merges, milestone 13, task 3 (editor help for
+configurations), from main, with the configuration parts of
+`m13-config-help-full-wip`. Then milestone 12, task 4 (macros, expanded by tr69).
 Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
 started on the CoCo) wait, as does the fix under "Fixes to make",
 until the user picks them.

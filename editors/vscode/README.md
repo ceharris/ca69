@@ -20,6 +20,16 @@ configuration files of its linker, ld69.
 - Comment toggling (`;` in sources, `#` in configurations), bracket
   matching, and folding of `.proc`, `.scope`, `.macro`, `.repeat`,
   `.struct`, `.union`, `.enum` and `.if` blocks.
+- Hover: a directive's form and description, a mnemonic's addressing
+  modes and opcodes, and the line that defines a symbol.
+- Completion of directives, mnemonics, macros and the source's
+  symbols.
+- An outline of the labels, constants, scopes, structures, macros and
+  segment changes of a source.
+- Go to definition of a symbol, in the source, the files it includes
+  (found beside it, or in the directories of `ca69.includeDirs`) or,
+  for an imported name, the workspace's source that exports it; and
+  of an `.include`'s file.
 - Problem matchers, `$ca69`, `$ld69` and `$tr69`, that put the
   tools' errors and warnings in the Problems view.
 

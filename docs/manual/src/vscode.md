@@ -2,8 +2,9 @@
 
 ca69's source has an extension for [Visual Studio
 Code](https://code.visualstudio.com/) in `editors/vscode`. It
-highlights ca69 sources and ld69's configuration files, and turns the
-tools' messages into the editor's list of problems.
+highlights ca69 sources and ld69's configuration files, explains and
+completes what is written in them, finds where names are defined, and
+turns the tools' messages into the editor's list of problems.
 
 ## Installing
 
@@ -105,6 +106,59 @@ configurations; **Toggle Block Comment** uses `/* */`, which
 are typed. In a source, `.proc`, `.scope`, `.macro`, `.repeat`,
 `.struct`, `.union`, `.enum` and `.if` fold to their ends; in a
 configuration, the sections fold.
+
+## Help while editing
+
+In a source, the extension reads it, and the files it includes, for
+the help below. It reads them as text, without
+assembling them, so what it knows is what the lines say: a name that
+a macro's expansion or a `.define` makes isn't known to it, and
+neither are the effects of `-D`, `-i` or `.case`.
+
+**Hover.** Holding the pointer over a word explains it:
+
+- a directive or function: its form and what it does, from
+  [Directives](ca69-directives.md);
+- a mnemonic: what the instruction does, whether it is the 6309's,
+  and its addressing modes, each with its opcode;
+- a name: the line that defines it, and the file that line is in if
+  it is another.
+
+**Completion.** Typing offers, where a statement starts, the
+directives, the mnemonics and the macros, and in an operand, the
+functions and the names that can be used there without `::`: those of
+the scope and the scopes around it, the cheap locals since the last
+ordinary label, and the names of the files included.
+
+**Outline.** The Outline view, the breadcrumbs above the editor and
+**Go to Symbol in Editor** (Shift+Cmd+O or Ctrl+Shift+O) list a
+source's labels, constants and variables, with those of each `.proc`,
+`.scope`, `.struct`, `.union`, `.enum` and `.macro` under it, and each
+`.segment` (or `.code`, `.data`, ...) where it changes the segment.
+Cheap locals and unnamed labels aren't listed.
+
+**Go to definition.** **Go to Definition** (F12, or Cmd or Ctrl and a
+click) on a name goes to where it is defined, as ca69 looks for it:
+
+- `name` in the current scope, then in each scope around it;
+  `scope::name` and `::name` as written; a cheap local among those
+  since the last ordinary label;
+- then in the files the source includes, found as ca69 finds them:
+  beside the source, then in the directories of the setting
+  **ca69.includeDirs**, which takes the directories that `-I` gives
+  ca69, relative to the workspace's folder:
+
+  ```json
+  {
+      "ca69.includeDirs": ["include", "../common"]
+  }
+  ```
+
+- and for a name the source imports (`.import`, or `.global` without
+  defining it), in the source of the workspace that defines and
+  exports it. Sources are the files named `.s`, `.s69` and `.inc`.
+
+On an `.include`'s file name, it opens the file.
 
 ## Problems
 
