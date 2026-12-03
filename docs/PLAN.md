@@ -5207,7 +5207,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#94, milestone 13, task 5, merged: milestone 13 done; #88 and #90 open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#88, a fix, merged; #90 open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5569,9 +5569,6 @@ by the user, as proposed, after #86 merged.
 
 **Open PRs** (2026-12-03):
 
-- #88 (CI passed), a fix: two warnings GCC (13 to 15) gives tr69 only in optimized
-  builds, one of them a hang on a09 names of 256 characters or more.
-  It also records issue #89 under "Fixes to make".
 - #90 (CI passed), the release check: `.github/workflows/release-check.yml`
   (optimized builds, started by hand) and `check.sh --release`, with
   a "Releasing" section in `CLAUDE.md`. Its workflow can first run
@@ -5591,6 +5588,11 @@ until the user picks them.
   which takes only an operand with a comma for an LEA), so
   `cputest.txt`'s `LEAY [REG161]` builds with the a09 and asmb
   dialects but not as9's.
+- **Warnings of optimized GCC builds, and a hang on long a09 names**
+  (merged in #88). GCC 13 to 15 warn about two places in tr69 only
+  when optimizing, which CI's Debug builds don't show; one of them
+  was a real hang, on a09 names of 256 characters or more. It led to
+  issue #89, under "Fixes to make", and to the release check (#90).
 
 **Fixes to make** (outside the milestone's tasks; each a small PR of
 its own, when the user says):
@@ -5601,7 +5603,7 @@ its own, when the user says):
   and a name alone, `-DNAME` or `-D NAME`, as the value 0, as `ca69`
   does; ld65 rejects that ("Invalid definition: 'S'"), so it is ld69's
   own. Today `ld69` takes only `-D NAME=VALUE`, with the definition in
-  the next word. The fix changes `src/ld69/main.c` (and its `--help`),
+  the next word. The fix changes `src/ld69/driver.c` (and its `--help`),
   the manual's "Running ld69", and the tests of `-D`.
 - **a09's names are their first 32 characters** (decided by the user,
   2026-12-03; issue #89). a09 1.68 counts only a name's first 32
