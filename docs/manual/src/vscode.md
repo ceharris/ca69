@@ -10,7 +10,7 @@ editor's list of problems.
 ## Installing
 
 The extension is built from ca69's source, with
-[Node.js](https://nodejs.org/) 20 or later, into a `.vsix` file that
+[Node.js](https://nodejs.org/) 22 or later, into a `.vsix` file that
 VS Code installs:
 
 ```

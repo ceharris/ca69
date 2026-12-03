@@ -172,7 +172,7 @@ Milestone 7's acceptance checks on the two BASIC sources (needs as9,
 tools/tr69check.py [-v] [exbasrom comments msbasic mk2]   # all four by default
 ```
 
-The VS Code extension (needs Node.js 20 or later; never needed by the
+The VS Code extension (needs Node.js 22 or later; never needed by the
 build, though ctest's `vscode_grammar_words` checks its word lists):
 
 ```

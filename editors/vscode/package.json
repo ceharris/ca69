@@ -207,7 +207,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "~1.85.0",
-    "@vscode/vsce": "^3.9.0",
+    "@vscode/vsce": "^4.1.1",
     "typescript": "^5.9.0",
     "vscode-tmgrammar-test": "^0.1.3"
   }
