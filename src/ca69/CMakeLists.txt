@@ -18,5 +18,9 @@ add_library(ca69asm STATIC
     tokreader.c)
 target_link_libraries(ca69asm PUBLIC ca69common PRIVATE ca69_warnings)
 
+# The ca69 command as a function, ca69_main(), which cl69 calls too.
+add_library(ca69driver STATIC driver.c)
+target_link_libraries(ca69driver PUBLIC ca69asm tr69lib PRIVATE ca69_warnings)
+
 add_executable(ca69 main.c)
-target_link_libraries(ca69 PRIVATE ca69asm tr69lib ca69_warnings)
+target_link_libraries(ca69 PRIVATE ca69driver ca69_warnings)
