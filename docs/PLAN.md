@@ -4756,7 +4756,8 @@ jobs never need Node. Its contents:
   what it does. It is written in task 1 and extended in tasks 2, 3
   and 5.
 
-**cl69** (task 4), a driver for ca69 and ld69, which follows `cl65`
+**cl69** (task 4; as built, under "cl69 as built (milestone 13,
+task 4)"), a driver for ca69 and ld69, which follows `cl65`
 as ca69 follows ca65. That is: `cl69 [options] file...` assembles
 each source (`.s`, `.s69`, `.asm`), then links all the objects with
 the `.o`, `.obj`, `.lib` and `.a` files given, in the order given. It
@@ -4876,6 +4877,63 @@ As planned, with these differences and findings:
   the configuration grammar 102, the word lists 76, TypeScript and
   scripts 107; estimate 250 and 700), 120 lines of the CMake check,
   and 135 of Markdown (estimate 120).
+
+### cl69 as built (milestone 13, task 4)
+
+**cl65 2.19, checked** (probes and `src/cl65/main.c`), and **decided by
+the user** (2026-12-03) where it does something the plan didn't cover:
+
+- cl65 assembles each source when it reaches it on the command line,
+  so an assembler option applies only to the sources after it
+  (`cl65 -c a.s -l x.lst` writes no listing). **Decided**: in cl69,
+  options apply to every file, wherever they are written.
+- With several sources, cl65 gives `-c -o FILE` and `-l FILE` to each
+  assembly, so each writes the same file and the last wins.
+  **Decided**: both are errors in cl69 with more than one source ("-o
+  names one object, but there are 2 sources").
+- cl65 deletes the objects it made only after a link that worked;
+  after a failure they stay beside their sources. **Decided**: cl69
+  deletes the objects it made to link whether or not the build worked
+  (with `-c`, those made before a failure stay).
+- **Followed, as the user agreed**: each object beside its source
+  (`sub/a.s` makes `sub/a.o`); the output named after the first file,
+  its directory kept and its extension dropped (none if it has no
+  extension, leaving ld69's `a.out`); stopping at the first step that
+  fails, with status 1; "don't know what to do with" a file of another
+  kind (extensions in lower or upper case, as cl65's table has them);
+  no files a warning, with status 0; `-Wa` and `-Wl` taking their list
+  as the next argument and splitting it at commas.
+- cl65's `--obj` files come before all the others on ld65's command
+  line; cl69 links them where they are given, with the rest.
+  `--cfg-path` is cl69's own search (ld69 has no such option): the
+  configuration as `-C` names it, else in each directory in turn.
+  `-v`, `-t`, `-D` (cl65's, for its C compiler) and the C compiler's
+  other options aren't taken; ld69's `--dbgfile`, `-e` and the like go
+  through `-Wl`.
+
+**How it runs the tools.** ca69's and ld69's `main.c` became
+`driver.c`, with `ca69_main()` and `ld69_main()`, in the libraries
+`ca69driver` and `ld69driver`; the commands' `main()` calls them.
+cl69 makes each step's command line and calls them in its process.
+Their only global state is the diagnostics' counters, which each
+`*_main()` resets, and the source-file table, which keeps growing
+harmlessly. No code calls `diag_fatal()`; the one early exit,
+`xmalloc` running out of memory, is covered by an `atexit()` handler
+that deletes the objects.
+
+**Tests**: `cl69_driver` (`tests/cl69_check.cmake`, on
+`tests/data/cl69/`) runs each case in a fresh copy of the data, and
+checks the files cl69 made and left, the images, and the messages:
+the naming, `-c`, options after the files, `-Wa`/`-Wl`, `--cfg-path`,
+`--obj`, objects and libraries linked in order, a failed assembly and
+a failed link (no objects left), and the command line's errors.
+`manual_cl69_options` and `manual_cl69_man_options` check the help
+against the chapter ("cl69, the driver", first under "The other
+tools") and the man page; `install` checks the installed `cl69`.
+
+Size: about 370 lines of C in `cl69`, 60 of them its help (estimate 450), the drivers'
+moves, 120 lines of the CMake test, and 230 of Markdown (the chapter
+and the man page; estimate 150).
 
 ### The editor help as built (milestone 13, tasks 2 and 3)
 
@@ -5115,7 +5173,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#91, milestone 13, task 2, merged; #88, #90 and #92 open). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#92, milestone 13, task 3, merged; #88, #90 and #93 open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5471,14 +5529,13 @@ by the user, as proposed, after #86 merged.
 |---|---|---|
 | 1 | The extension: both languages and grammars, `.cfg` detection, folding, problem matchers, their tests and CI; the manual's chapter. | merged (#87) |
 | 2 | Editor help for sources: hover, completion, outline, go-to-definition. | merged (#91) |
-| 3 | Editor help for configurations (split from task 2). | PR open (#92) |
-| 4 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | |
+| 3 | Editor help for configurations (split from task 2). | merged (#92) |
+| 4 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | PR open (#93) |
 | 5 | The extension's build tasks, run by cl69. Milestone 13 done. | |
 
 **Open PRs** (2026-12-03):
 
-- #92, milestone 13, task 3 (editor help for configurations). No test runs
-  VS Code itself, so the providers are for the user to try by hand.
+- #93, milestone 13, task 4 (`cl69`).
 - #88 (CI passed), a fix: two warnings GCC (13 to 15) gives tr69 only in optimized
   builds, one of them a hang on a09 names of 256 characters or more.
   It also records issue #89 under "Fixes to make".
@@ -5487,7 +5544,7 @@ by the user, as proposed, after #86 merged.
   a "Releasing" section in `CLAUDE.md`. Its workflow can first run
   once it is on `main`.
 
-**Next:** once task 3 merges, milestone 13, task 4 (`cl69`), then task 5 (the build tasks). Then milestone 12, task 4 (macros, expanded by tr69).
+**Next:** once task 4 merges, milestone 13, task 5 (the extension's build tasks, run by cl69). Then milestone 12, task 4 (macros, expanded by tr69).
 Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
 started on the CoCo) wait, as does the fix under "Fixes to make",
 until the user picks them.

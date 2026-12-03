@@ -10,6 +10,7 @@ memory.
 |---|---|
 | `ca69` | The assembler. It reads a source file and writes an object file, whose code is not yet at its final addresses. |
 | `ld69` | The linker. It reads object files and libraries, places their code in memory as a configuration file describes, and writes the program: a binary image, S-records or Intel HEX. It can also write a map file, a label file for an emulator or monitor, and a debug file. |
+| `cl69` | The driver. It assembles sources with `ca69` and links them with `ld69` in one command. |
 | `ar69` | The librarian. It collects object files into a library, from which `ld69` links only the modules a program needs. |
 | `od69` | The object file dumper. It prints what an object file or library holds, for when you need to see what the assembler made. |
 | `tr69` | The translator. It turns a source written for a legacy 6809 assembler into a ca69 source that makes the same bytes. |
@@ -83,7 +84,7 @@ directly.
 - **ca69, the assembler** and **ld69, the linker** describe each tool
   in full: how to run it, what it reads, and what it writes. The
   chapter [Directives](ca69-directives.md) lists every directive ca69 knows.
-- **The other tools** describes [`ar69`](ar69.md), [`od69`](od69.md) and [`tr69`](tr69.md).
+- **The other tools** describes [`cl69`](cl69.md), [`ar69`](ar69.md), [`od69`](od69.md) and [`tr69`](tr69.md).
 - The **Appendices** give the formats of the object files and the
   libraries.
 

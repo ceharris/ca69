@@ -110,7 +110,7 @@ Under the prefix, these are installed:
 
 | Directory | |
 |---|---|
-| `bin` | The tools: `ca69`, `ld69`, `ar69`, `od69` and `tr69`. |
+| `bin` | The tools: `ca69`, `cl69`, `ld69`, `ar69`, `od69` and `tr69`. |
 | `share/doc/ca69` | The license (`LICENSE`), and the source's `README.md`. |
 | `share/man/man1` | The man pages, `ca69.1` and the others, if you built them with the manual (below). |
 
