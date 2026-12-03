@@ -4979,7 +4979,7 @@ and 9"; for milestone 7, under "Translating legacy sources (milestone
 
 ## Current status
 
-*Updated 2026-12-03 (#86, milestone 13's plan, merged). Update this section whenever a PR merges.*
+*Updated 2026-12-03 (#86, milestone 13's plan, merged; #87, #88 and #90 open). Update this section whenever a PR merges.*
 
 **Milestone 0 — done.** PR #1 (skeleton, shared library, golden tooling),
 PRs #2/#3 (GitHub Actions CI); later, #55 (`tools/linux-ci/check.sh`,
@@ -5338,7 +5338,22 @@ by the user, as proposed, after #86 merged.
 | 3 | `cl69`, with ca69 and ld69 as library calls; its chapter and man page. | |
 | 4 | The extension's build tasks, run by cl69. Milestone 13 done. | |
 
-**Next:** milestone 13, task 1. Then milestone 12, task 4 (macros, expanded by tr69).
+**Open PRs** (2026-12-03), each with CI passed:
+
+- #87, milestone 13, task 1 (the extension). The user is reviewing it
+  and trying the extension by hand in VS Code, on another workstation;
+  no test runs VS Code itself (its notes, under "The extension as
+  built (milestone 13, task 1)", are on its branch).
+- #88, a fix: two warnings GCC (13 to 15) gives tr69 only in optimized
+  builds, one of them a hang on a09 names of 256 characters or more.
+  It also records issue #89 under "Fixes to make".
+- #90, the release check: `.github/workflows/release-check.yml`
+  (optimized builds, started by hand) and `check.sh --release`, with
+  a "Releasing" section in `CLAUDE.md`. Its workflow can first run
+  once it is on `main`.
+
+**Next:** once #87 merges, milestone 13, task 2 (editor help: hover,
+completion, outline, go-to-definition). Then milestone 12, task 4 (macros, expanded by tr69).
 Milestone 11's tasks 3 and 4 (`tools/cocorom_check.py`, and getting
 started on the CoCo) wait, as does the fix under "Fixes to make",
 until the user picks them.
