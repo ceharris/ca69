@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- The ca69 extension's icon: "69", the 9 being the 6 turned half a
+       turn, overlapping it slightly. The 6 is Space Grotesk Bold's
+       (SIL Open Font License), outlined at 78 units, centred on x=45,
+       baseline y=91. Rendered to icon.png (256x256) for the
+       Marketplace, which takes no SVG icons. -->
+  <rect width="128" height="128" rx="24" fill="#0b1f4b"/>
+  <circle cx="64" cy="64" r="50" fill="none" stroke="#1d3a7a" stroke-width="3"/>
+  <defs>
+    <path id="six" d="M45.23 92.09Q38.99 92.09 34.39 89.75Q29.79 87.41 27.29 83.28Q24.8 79.14 24.8 73.76V55.12Q24.8 48.49 27.49 44.08Q30.18 39.68 34.9 37.49Q39.62 35.31 45.7 35.31Q51.79 35.31 56.27 37.34Q60.76 39.36 63.21 43.19Q65.67 47.01 65.67 52.31H55.53Q55.53 49.04 53.27 46.62Q51.01 44.2 45.7 44.2Q40.48 44.2 37.63 46.93Q34.78 49.66 34.78 54.5V60.11H36.19Q37.51 58.55 40.24 57.15Q42.97 55.74 48.2 55.74Q52.96 55.74 56.97 57.77Q60.99 59.8 63.49 63.66Q65.98 67.52 65.98 72.98V73.92Q65.98 79.3 63.41 83.39Q60.83 87.49 56.15 89.79Q51.47 92.09 45.23 92.09ZM45.39 83.2Q50.3 83.2 53.15 80.63Q56 78.05 56 73.76V73.14Q56 70.25 54.71 68.15Q53.42 66.04 51.05 64.87Q48.67 63.7 45.39 63.7Q42.19 63.7 39.77 64.87Q37.36 66.04 36.07 68.15Q34.78 70.25 34.78 73.14V73.76Q34.78 78.05 37.63 80.63Q40.48 83.2 45.39 83.2Z"/>
+  </defs>
+  <use href="#six" fill="#ffffff"/>
+  <use href="#six" transform="rotate(180 64 64)" fill="#ff4f00"/>
+</svg>
