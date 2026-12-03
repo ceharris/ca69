@@ -109,8 +109,8 @@ configuration, the sections fold.
 
 ## Help while editing
 
-In a source, the extension reads it, and the files it includes, for
-the help below. It reads them as text, without
+The extension reads the source being edited, and the files it
+includes, for the help below. It reads them as text, without
 assembling them, so what it knows is what the lines say: a name that
 a macro's expansion or a `.define` makes isn't known to it, and
 neither are the effects of `-D`, `-i` or `.case`.
@@ -122,20 +122,27 @@ neither are the effects of `-D`, `-i` or `.case`.
 - a mnemonic: what the instruction does, whether it is the 6309's,
   and its addressing modes, each with its opcode;
 - a name: the line that defines it, and the file that line is in if
-  it is another.
+  it is another;
+- in a configuration, a section or an attribute: what it is, and the
+  words it takes; a segment's `load` or `run`: the memory area's
+  line.
 
 **Completion.** Typing offers, where a statement starts, the
 directives, the mnemonics and the macros, and in an operand, the
 functions and the names that can be used there without `::`: those of
 the scope and the scopes around it, the cheap locals since the last
-ordinary label, and the names of the files included.
+ordinary label, and the names of the files included. In a
+configuration, it offers the sections, each section's attributes, and
+the words an attribute takes (for a segment's `load` and `run`, the
+memory areas).
 
 **Outline.** The Outline view, the breadcrumbs above the editor and
 **Go to Symbol in Editor** (Shift+Cmd+O or Ctrl+Shift+O) list a
 source's labels, constants and variables, with those of each `.proc`,
 `.scope`, `.struct`, `.union`, `.enum` and `.macro` under it, and each
 `.segment` (or `.code`, `.data`, ...) where it changes the segment.
-Cheap locals and unnamed labels aren't listed.
+Cheap locals and unnamed labels aren't listed. A configuration's
+outline lists its sections and their entries.
 
 **Go to definition.** **Go to Definition** (F12, or Cmd or Ctrl and a
 click) on a name goes to where it is defined, as ca69 looks for it:
@@ -158,7 +165,9 @@ click) on a name goes to where it is defined, as ca69 looks for it:
   defining it), in the source of the workspace that defines and
   exports it. Sources are the files named `.s`, `.s69` and `.inc`.
 
-On an `.include`'s file name, it opens the file.
+On an `.include`'s file name, it opens the file. In a configuration,
+it goes from a segment's `load` or `run` to the memory area, and from
+a name in a value to its entry in `SYMBOLS`.
 
 ## Problems
 

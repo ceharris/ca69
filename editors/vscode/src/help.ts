@@ -19,9 +19,15 @@ export interface Mnemonic {
     description: string;
 }
 
+export interface ConfigSection {
+    doc: string;
+    attributes: Record<string, { values: string[]; doc: string }>;
+}
+
 export interface Data {
     keywords: Record<string, Keyword>;
     mnemonics: Record<string, Mnemonic>;
+    config: Record<string, ConfigSection>;
 }
 
 // The keyword a word is (`.byte`, in any case), without its dot.
@@ -82,4 +88,18 @@ export const KIND_NAMES: Record<SymbolKind, string> = {
 export function symbolHover(sym: Symbol, line: string, file?: string): string {
     const where = file ? ` in \`${file}\`` : '';
     return `${KIND_NAMES[sym.kind]}${where}, line ${sym.line + 1}\n\n\`\`\`ca69\n${line.trim()}\n\`\`\``;
+}
+
+export function sectionHover(data: Data, name: string): string | undefined {
+    const section = data.config[name.toUpperCase()];
+    return section && `**${name.toUpperCase()}**\n\n${section.doc}`;
+}
+
+export function attributeHover(data: Data, section: string, name: string): string | undefined {
+    const attr = data.config[section.toUpperCase()]?.attributes[name.toLowerCase()];
+    if (!attr) {
+        return undefined;
+    }
+    const values = attr.values.length ? `\n\nValues: ${attr.values.map((v) => `\`${v}\``).join(', ')}` : '';
+    return `**${name.toLowerCase()}**, in ${section.toUpperCase()}\n\n${attr.doc}${values}`;
 }

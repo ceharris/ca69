@@ -1,15 +1,20 @@
 // The ca69 extension's entry point. Languages, grammars and problem
 // matchers are contributed by package.json. This code switches `.cfg`
 // files that are ld69 configurations to the ld69-config language, and
-// gives the editor help for sources (hover, completion, outline and go
-// to definition), from source.ts, workspace.ts and help.ts, which don't
-// use VS Code's API.
+// gives the editor help (hover, completion, outline and go to
+// definition) for sources and configurations, from source.ts,
+// workspace.ts, config.ts and help.ts, which don't use VS Code's API.
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { isLinkerConfig } from './detect';
-import { Data, keyword, keywordHover, KIND_NAMES, mnemonic, mnemonicHover, symbolHover } from './help';
+import {
+    configAt, configContext, configDefinition, entriesOf, parseConfig, Section,
+} from './config';
+import {
+    attributeHover, Data, keyword, keywordHover, KIND_NAMES, mnemonic, mnemonicHover, sectionHover, symbolHover,
+} from './help';
 import {
     collect, completionContext, exported, nameAt, outline, OutlineNode, scan, Source, statementStart, SymbolKind,
     tokenize, visible,
@@ -229,18 +234,106 @@ class SourceHelp implements vscode.HoverProvider, vscode.CompletionItemProvider,
     }
 }
 
+const SECTIONS = ['MEMORY', 'SEGMENTS', 'SYMBOLS', 'FEATURES', 'FILES'];
+
+class ConfigHelp implements vscode.HoverProvider, vscode.CompletionItemProvider, vscode.DocumentSymbolProvider,
+    vscode.DefinitionProvider {
+    constructor(private data: Data) {}
+
+    private sections(doc: vscode.TextDocument): Section[] {
+        return parseConfig(doc.getText());
+    }
+
+    provideHover(doc: vscode.TextDocument, pos: vscode.Position): vscode.Hover | undefined {
+        const sections = this.sections(doc);
+        const at = configAt(sections, pos.line, pos.character);
+        if (!at) {
+            return undefined;
+        }
+        const t = at.token;
+        const range = new vscode.Range(t.line, t.col, t.line, t.col + t.text.length);
+        let text: string | undefined;
+        if (t === at.section.name) {
+            text = sectionHover(this.data, t.text);
+        } else if (at.attribute && t === at.attribute.name) {
+            text = attributeHover(this.data, at.section.name.text, t.text);
+        } else {
+            const entry = configDefinition(sections, pos.line, pos.character);
+            text = entry && '```ld69-config\n' + doc.lineAt(entry.name.line).text.trim() + '\n```';
+        }
+        return text ? new vscode.Hover(md(text), range) : undefined;
+    }
+
+    provideCompletionItems(doc: vscode.TextDocument, pos: vscode.Position): vscode.CompletionItem[] {
+        const context = configContext(doc.getText(), pos.line, pos.character);
+        const item = (label: string, kind: vscode.CompletionItemKind, doc?: string) => {
+            const i = new vscode.CompletionItem(label, kind);
+            if (doc) {
+                i.documentation = md(doc);
+            }
+            return i;
+        };
+        switch (context.kind) {
+        case 'section':
+            return SECTIONS.map((s) => item(s, vscode.CompletionItemKind.Module, this.data.config[s].doc));
+        case 'entry':
+            return context.section === 'FEATURES' ? [item('STARTADDRESS', vscode.CompletionItemKind.Property)] : [];
+        case 'attribute': {
+            const attrs = this.data.config[context.section]?.attributes ?? {};
+            return Object.entries(attrs).map(([name, a]) => item(name, vscode.CompletionItemKind.Property, a.doc));
+        }
+        case 'value': {
+            const attr = this.data.config[context.section]?.attributes[context.attribute];
+            const items = (attr?.values ?? []).map((v) => item(v, vscode.CompletionItemKind.EnumMember));
+            if (context.section === 'SEGMENTS' && (context.attribute === 'load' || context.attribute === 'run')) {
+                for (const e of entriesOf(this.sections(doc), 'MEMORY')) {
+                    items.push(item(e.name.text, vscode.CompletionItemKind.Module));
+                }
+            }
+            return items;
+        }
+        default:
+            return [];
+        }
+    }
+
+    provideDocumentSymbols(doc: vscode.TextDocument): vscode.DocumentSymbol[] {
+        return this.sections(doc).map((s) => {
+            const name = s.name;
+            const select = new vscode.Range(name.line, name.col, name.line, name.col + name.text.length);
+            const section = new vscode.DocumentSymbol(name.text, '', vscode.SymbolKind.Namespace,
+                lineRange(doc, name.line, s.endLine), select);
+            section.children = s.entries.map((e) => {
+                const n = e.name;
+                const sel = new vscode.Range(n.line, n.col, n.line, n.col + n.text.length);
+                return new vscode.DocumentSymbol(n.text, '', vscode.SymbolKind.Field,
+                    lineRange(doc, n.line, e.endLine).union(sel), sel);
+            });
+            return section;
+        });
+    }
+
+    provideDefinition(doc: vscode.TextDocument, pos: vscode.Position): vscode.Location | undefined {
+        const entry = configDefinition(this.sections(doc), pos.line, pos.character);
+        return entry && new vscode.Location(doc.uri, new vscode.Position(entry.name.line, entry.name.col));
+    }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(vscode.workspace.onDidOpenTextDocument(detect));
     vscode.workspace.textDocuments.forEach(detect);
 
     const data = JSON.parse(fs.readFileSync(context.asAbsolutePath('out/data.json'), 'utf8')) as Data;
-    const help = new SourceHelp(data, new Sources());
-    context.subscriptions.push(
-        vscode.languages.registerHoverProvider('ca69', help),
-        vscode.languages.registerCompletionItemProvider('ca69', help, '.', '@'),
-        vscode.languages.registerDocumentSymbolProvider('ca69', help),
-        vscode.languages.registerDefinitionProvider('ca69', help),
-    );
+    const source = new SourceHelp(data, new Sources());
+    const config = new ConfigHelp(data);
+    for (const [language, help, triggers] of [['ca69', source, ['.', '@']], ['ld69-config', config, []]] as const) {
+        context.subscriptions.push(
+            vscode.languages.registerHoverProvider(language, help),
+            vscode.languages.registerCompletionItemProvider(language, help, ...triggers),
+            vscode.languages.registerDocumentSymbolProvider(language, help),
+            vscode.languages.registerDefinitionProvider(language, help),
+        );
+    }
 }
 
 export function deactivate(): void {}
