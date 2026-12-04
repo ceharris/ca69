@@ -21,7 +21,8 @@ They run on macOS, Linux, and Windows under WSL2.
 
 ## Building and installing
 
-You need a C11 compiler (GCC or Clang) and CMake 3.20 or later.
+You need a C11 compiler (GCC or Clang) and CMake 3.20 or later, and
+optionally [pandoc](https://pandoc.org/) for the man pages.
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -30,10 +31,15 @@ ctest --test-dir build
 cmake --install build          # in /usr/local; --prefix DIR for elsewhere
 ```
 
+When CMake finds pandoc, the build makes a man page for each tool,
+and `cmake --install` installs them in `share/man/man1`; without
+pandoc they are left out. (Install pandoc first, or configure again
+after installing it.)
+
 The manual's chapter
 [Building and installing](docs/manual/src/installing.md) says more:
-how to get the compiler and CMake on each system, where things are
-installed, and how to build the manual.
+how to get the compiler, CMake and pandoc on each system, where things
+are installed, and how to build the manual.
 
 ## Editing in VS Code
 
