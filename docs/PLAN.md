@@ -2761,7 +2761,7 @@ build installed none.
 
 **Milestone 14**, absolute sources ("Absolute sources (milestone
 14)"): the plan (#112); Task 1, ca69's `-A`, is the PR on the branch
-`m14-ca69-absolute`.
+`m14-ca69-absolute` (#113).
 
 **Next:** milestone 14, Task 2: cl69's `-A`, `--format` and `--fill`.
 
