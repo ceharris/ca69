@@ -2380,6 +2380,13 @@ repository: the C build, ctest and CI's C jobs never need Node.
   the tasks it detects: `cl69 -c file`, "assemble *file*" (cl69 needs
   `-C` to link, having no targets' configurations as cl65 has), and
   `cl69 -C cfg file` for each configuration of the workspace folder.
+  A task's `absolute: true` gives `-A` (in place of `-c` without
+  `config`; with it, `-A -C cfg`), and for a source with a `.org` the
+  extension detects "build *file* by its .org blocks", `cl69 -A file`:
+  `-A` in a task's `args` would have been given with `-c`, and only
+  assembled. A source's `.org` lines are found by `src/source.ts`'s
+  scan, from its own text, so a `.org` only in an included file
+  doesn't offer the task (`tasks.json` can still give it).
   `src/tasks.ts` makes the commands without VS Code's API. Settings
   `ca69.toolsPath` (may be relative to the workspace folder; the default
   is `PATH`) and `ca69.buildArgs` replace the ca65 extension's
@@ -2585,7 +2592,9 @@ mention in getting started, as the quickest way to a file to load.
   cl69's chapter has a section, "A program without a configuration
   (`-A`)", and getting started a pointer to it.
 - The VS Code extension's build tasks are unchanged: a `cl69` task
-  with `args` can give `-A`.
+  with `args` can give `-A`. (Wrong, as found later: a task without
+  `config` also gives `-c`, so it only assembled; the task type's
+  `absolute` property, below, settled it.)
 
 **Tasks.**
 

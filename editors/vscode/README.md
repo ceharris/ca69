@@ -34,7 +34,8 @@ configuration files of its linker, ld69.
   `.include`'s file; and in a configuration, of a segment's memory
   area.
 - Build tasks that run `cl69`, ca69's driver: assembling the source
-  being edited, or building it with each linker configuration in the
+  being edited, building it by its `.org` blocks (`cl69 -A`) if it has
+  any, or building it with each linker configuration in the
   workspace; and a `cl69` task type for `tasks.json`. The settings
   `ca69.toolsPath` and `ca69.buildArgs` say where `cl69` is and what
   options every task gives it.
@@ -59,8 +60,10 @@ files. For other names, map them in `files.associations`:
 ## Building with a task
 
 **Run Build Task** in a source offers to assemble it with `cl69 -c`,
-and to build it with `cl69 -C` and each configuration in the
-workspace. A task in `.vscode/tasks.json` builds more:
+to build it by its `.org` blocks with `cl69 -A` if it has any, and to
+build it with `cl69 -C` and each configuration in the workspace. A
+task in `.vscode/tasks.json` builds more (`"absolute": true` gives
+`-A`):
 
 ```json
 {

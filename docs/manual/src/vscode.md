@@ -195,6 +195,7 @@ Ctrl+Shift+B), in a source, offers these for it:
 | Task | Runs |
 |---|---|
 | assemble *file* | `cl69 -c file`: the source to an object beside it |
+| build *file* by its .org blocks | `cl69 -A file`: the source assembled with each `.org` starting a block, and linked with a configuration that places each block at its address (see [A program without a configuration](cl69.md#a-program-without-a-configuration--a)); offered for a source with a `.org` |
 | build *file* with *cfg* | `cl69 -C cfg file`: the source assembled and linked, for each configuration in the workspace folder |
 
 A configuration is an `.ld69` file, or a `.cfg` file that is one (see
@@ -212,8 +213,10 @@ Two settings apply to every task:
 For a program of several sources, or other options, a task of the
 type `cl69` in the workspace's `.vscode/tasks.json` names them: the
 source (`file`), the configuration (`config`; without one, the source
-is only assembled), and more of `cl69`'s options (`args`), which come
-before those of **ca69.buildArgs**:
+is only assembled), whether to assemble it by its `.org` blocks
+(`absolute`, `cl69 -A`; without `config`, the source is then linked
+by its blocks, not only assembled), and more of `cl69`'s options
+(`args`), which come before those of **ca69.buildArgs**:
 
 ```json
 {
@@ -232,7 +235,21 @@ before those of **ca69.buildArgs**:
 ```
 
 Each extra source goes in `args`, since `cl69` takes options and files
-in any order. The task's messages go to the Problems view (below).
+in any order. A task that builds a source by its blocks as S-records:
+
+```json
+{
+    "label": "hello",
+    "type": "cl69",
+    "file": "hello.s",
+    "absolute": true,
+    "args": ["-o", "hello.s19"]
+}
+```
+
+`-A` takes one source, so a task with `absolute` and no `config` has
+no other sources in `args`. The task's messages go to the Problems
+view (below).
 
 ## Problems
 

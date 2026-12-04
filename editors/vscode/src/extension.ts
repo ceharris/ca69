@@ -337,9 +337,12 @@ function fileStart(file: string): string {
 }
 
 // The cl69 tasks: those tasks.json gives, and those detected for the
-// source being edited, which assemble it, or build it with each of the
-// workspace folder's configurations.
+// source being edited, which assemble it, build it by its .org blocks
+// (cl69 -A) if it has any, or build it with each of the workspace
+// folder's configurations.
 class Cl69Tasks implements vscode.TaskProvider {
+    constructor(private sources: Sources) {}
+
     async provideTasks(): Promise<vscode.Task[]> {
         const doc = vscode.window.activeTextEditor?.document;
         const folder = doc && vscode.workspace.getWorkspaceFolder(doc.uri);
@@ -357,7 +360,8 @@ class Cl69Tasks implements vscode.TaskProvider {
                 configs.push(relative(uri));
             }
         }
-        return detectedTasks(relative(doc.uri), configs).map((def) => this.task(def, folder));
+        const hasOrg = this.sources.forDocument(doc).orgs.length > 0;
+        return detectedTasks(relative(doc.uri), configs, hasOrg).map((def) => this.task(def, folder));
     }
 
     resolveTask(task: vscode.Task): vscode.Task | undefined {
@@ -383,7 +387,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.textDocuments.forEach(detect);
 
     const data = JSON.parse(fs.readFileSync(context.asAbsolutePath('out/data.json'), 'utf8')) as Data;
-    const source = new SourceHelp(data, new Sources());
+    const sources = new Sources();
+    const source = new SourceHelp(data, sources);
     const config = new ConfigHelp(data);
     for (const [language, help, triggers] of [['ca69', source, ['.', '@']], ['ld69-config', config, []]] as const) {
         context.subscriptions.push(
@@ -393,7 +398,7 @@ export function activate(context: vscode.ExtensionContext): void {
             vscode.languages.registerDefinitionProvider(language, help),
         );
     }
-    context.subscriptions.push(vscode.tasks.registerTaskProvider('cl69', new Cl69Tasks()));
+    context.subscriptions.push(vscode.tasks.registerTaskProvider('cl69', new Cl69Tasks(sources)));
 }
 
 export function deactivate(): void {}

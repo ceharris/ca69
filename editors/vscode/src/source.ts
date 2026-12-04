@@ -54,6 +54,8 @@ export interface Source {
     file: Scope;
     includes: Place[];
     segments: Place[];
+    // The lines with a .org: the blocks of `ca69 -A`.
+    orgs: number[];
     // Names exported (.export, .exportdp) and declared global
     // (.global, .globaldp), in the scope they were named in.
     exports: Symbol[];
@@ -186,7 +188,7 @@ function nameList(tokens: Token[], from: number): { token: Token; defined: boole
 export function scan(text: string): Source {
     const lines = text.split(/\r?\n/);
     const file: Scope = { name: '', kind: 'file', scopes: [], symbols: [], startLine: 0, endLine: lines.length - 1 };
-    const src: Source = { lines, file, includes: [], segments: [], exports: [], regions: [] };
+    const src: Source = { lines, file, includes: [], segments: [], orgs: [], exports: [], regions: [] };
     const frames: Frame[] = [{ kind: 'file', scope: file }];
     let region = 0;
     let inComment = false;
@@ -345,6 +347,8 @@ export function scan(text: string): Source {
                 }
             } else if (word in SEGMENT_SHORTCUTS) {
                 src.segments.push({ name: SEGMENT_SHORTCUTS[word], line, col: t.col, length: word.length });
+            } else if (word === '.org') {
+                src.orgs.push(line);
             } else if (word === '.include') {
                 const name = unquote(t1);
                 if (name !== undefined) {

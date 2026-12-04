@@ -82,7 +82,11 @@
           },
           "config": {
             "type": "string",
-            "description": "The ld69 configuration to link with (cl69 -C). Without one, the source is only assembled (cl69 -c)."
+            "description": "The ld69 configuration to link with (cl69 -C). Without one, the source is only assembled (cl69 -c), unless absolute is true."
+          },
+          "absolute": {
+            "type": "boolean",
+            "description": "Assemble the source with each .org starting a block (cl69 -A). Without config, it is linked with a configuration that places each block at its address."
           },
           "args": {
             "type": "array",

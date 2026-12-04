@@ -173,6 +173,12 @@ test('includes and segments', () => {
     assert.deepEqual(src.segments.map((s) => s.name), ['VECTORS', 'BSS', 'CODE']);
 });
 
+test('.org lines', () => {
+    const src = scan('        .ORG $E000\nstart:  .org $F000 ; .org\n; .org $100\n        nop\n');
+    assert.deepEqual(src.orgs, [0, 1]);
+    assert.deepEqual(scan('        .segment "CODE"\n').orgs, []);
+});
+
 test('C comments are skipped', () => {
     const src = scan('a: /* b:\nc: */ d:\ne: nop /* f: */\n');
     assert.deepEqual(src.file.symbols.map((s) => s.name), ['a', 'd', 'e']);
