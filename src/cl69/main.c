@@ -35,6 +35,15 @@ static void usage(FILE *out)
           "                     there is one source\n"
           "  -C, --config FILE  Link with the linker configuration FILE\n"
           "  --cfg-path DIR     Look for the configuration in DIR too\n"
+          "  -A, --absolute     Assemble the one source with ca69 -A, each .org\n"
+          "                     starting a block, and without -C, link it with\n"
+          "                     the configuration that places each block at its\n"
+          "                     address\n"
+          "  --format FORMAT    With -A and no -C, the output's format: bin, srec or\n"
+          "                     ihex (default: by -o's extension, .s19, .srec or\n"
+          "                     .mot for srec, .hex or .ihx for ihex, else bin)\n"
+          "  --fill N           With -A and no -C, the value of a raw binary's\n"
+          "                     bytes between blocks, 0 to 255 (default 0)\n"
           "\n"
           "Options for ca69:\n"
           "  --cpu CPU          Target CPU: 6809 (default) or 6309\n"
@@ -185,8 +194,43 @@ static char *find_config(const char *name, const Args *dirs)
     return xstrdup(name);
 }
 
+/* A byte's value, decimal, $hex or 0xhex, or -1 if `text` isn't one. */
+static int parse_byte(const char *text)
+{
+    int base = 10;
+    const char *p = text;
+    if (*p == '$') {
+        base = 16;
+        p++;
+    } else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+        base = 16;
+        p += 2;
+    }
+    if (!*p)
+        return -1;
+    long value = 0;
+    for (; *p; p++) {
+        int d;
+        if (*p >= '0' && *p <= '9')
+            d = *p - '0';
+        else if (base == 16 && *p >= 'a' && *p <= 'f')
+            d = *p - 'a' + 10;
+        else if (base == 16 && *p >= 'A' && *p <= 'F')
+            d = *p - 'A' + 10;
+        else
+            return -1;
+        value = value * base + d;
+        if (value > 255)
+            return -1;
+    }
+    return (int)value;
+}
+
 typedef struct Options {
     bool compile_only;   /* -c */
+    bool absolute;       /* -A */
+    const char *format;  /* --format */
+    int fill;            /* --fill, or -1 */
     const char *output;  /* -o */
     const char *config;  /* -C */
     const char *listing; /* -l */
@@ -273,6 +317,23 @@ static bool parse(int argc, char **argv, Options *o, int *status)
             return false;
         } else if (strcmp(arg, "-c") == 0) {
             o->compile_only = true;
+        } else if (strcmp(arg, "-A") == 0 || strcmp(arg, "--absolute") == 0) {
+            if (!o->absolute)
+                add(&o->asm_args, "-A");
+            o->absolute = true;
+        } else if (strcmp(arg, "--format") == 0) {
+            if (!(v = option_arg(argc, argv, &i, "a format (bin, srec or ihex)")))
+                continue;
+            if (strcmp(v, "bin") != 0 && strcmp(v, "srec") != 0 && strcmp(v, "ihex") != 0)
+                diag_error(NULL, "unknown format '%s' (use bin, srec or ihex)", v);
+            o->format = v;
+        } else if (strcmp(arg, "--fill") == 0) {
+            if (!(v = option_arg(argc, argv, &i, "a byte's value")))
+                continue;
+            o->fill = parse_byte(v);
+            if (o->fill < 0)
+                diag_error(NULL, "invalid fill value '%s' (use 0 to 255: decimal, $hex or "
+                                 "0xhex)", v);
         } else if (strcmp(arg, "-o") == 0) {
             if ((v = option_arg(argc, argv, &i, "a file name")))
                 o->output = v;
@@ -322,13 +383,24 @@ static bool parse(int argc, char **argv, Options *o, int *status)
     if (o->nsources > 1 && o->listing)
         diag_error(NULL, "-l names one listing, but there are %lu sources",
                    (unsigned long)o->nsources);
-    if (!o->compile_only && o->files.n && !o->config)
-        diag_error(NULL, "no linker configuration (use -C file, or -c to assemble only)");
+    bool blocks = o->absolute && !o->compile_only && !o->config; /* cl69 configures */
+    if ((o->format || o->fill >= 0) && !blocks)
+        diag_error(NULL, "%s chooses the output of the configuration that cl69 writes for "
+                         "-A's blocks: it needs -A, and neither -C nor -c",
+                   o->format ? "--format" : "--fill");
+    if (o->absolute && !o->compile_only && (o->nsources != 1 || o->files.n != 1))
+        diag_error(NULL, "-A links one source alone (with the files it includes), but %s",
+                   o->nsources != 1 ? "more than one source is given"
+                                    : "object files or libraries are given too");
+    if (!o->compile_only && o->files.n && !o->config && !o->absolute)
+        diag_error(NULL, "no linker configuration (use -C file, -A, or -c to assemble only)");
     return diag_error_count() == 0;
 }
 
-/* Assemble a source into `object`; false if ca69 failed. */
-static bool assemble(const Options *o, const char *source, const char *object)
+/* Assemble a source into `object`, with -A's configuration into `config`
+   unless it is NULL; false if ca69 failed. */
+static bool assemble(const Options *o, const char *source, const char *object,
+                     const char *config)
 {
     Args a = { 0 };
     add(&a, "ca69");
@@ -337,16 +409,77 @@ static bool assemble(const Options *o, const char *source, const char *object)
     if (o->listing)
         add2(&a, "-l", o->listing);
     add2(&a, "-o", object);
+    if (config)
+        add2(&a, "--ld-config", config);
     add(&a, source);
     int status = ca69_main((int)a.n, a.v);
     free(a.v);
     return status == 0;
 }
 
-/* Link the objects and the files given; false if ld69 failed. */
-static bool link_all(const Options *o, char **objects)
+/*
+ * The format of -A's output: --format's, or else by the output's
+ * extension (in lower or upper case, as sources').
+ */
+static const char *block_format(const Options *o)
 {
-    char *config = find_config(o->config, &o->cfg_path);
+    static const char *const by_ext[][2] = {
+        { ".s19", "srec" }, { ".srec", "srec" }, { ".mot", "srec" },
+        { ".hex", "ihex" }, { ".ihx", "ihex" },
+    };
+    if (o->format)
+        return o->format;
+    const char *ext = o->output ? extension(o->output) : NULL;
+    for (size_t i = 0; ext && i < sizeof by_ext / sizeof by_ext[0]; i++) {
+        const char *e = by_ext[i][0];
+        size_t n = strlen(e);
+        bool same = strlen(ext) == n;
+        for (size_t j = 0; same && j < n; j++)
+            same = ext[j] == e[j] || ext[j] == e[j] - 'a' + 'A';
+        if (same)
+            return by_ext[i][1];
+    }
+    return "bin";
+}
+
+/*
+ * Give the configuration that ca69 -A wrote at `path` (a raw binary,
+ * filled with $00: see src/ca69/blocks.c) another format and fill.
+ */
+static bool set_format(const char *path, const char *format, int fill)
+{
+    StrBuf in = STRBUF_INIT, out = STRBUF_INIT;
+    if (!read_file(path, &in))
+        return false;
+    char fillval[32], format_line[32];
+    snprintf(fillval, sizeof fillval, "fillval = $%02X;", (unsigned)fill);
+    snprintf(format_line, sizeof format_line, "format = %s;", format);
+    static const char *const from[] = { "fillval = $00;", "format = bin;" };
+    const char *to[] = { fillval, format_line };
+    const char *p = sb_cstr(&in);
+    for (size_t i = 0; i < 2; i++) {
+        const char *at = strstr(p, from[i]);
+        if (!at) { /* ca69 and cl69 disagree */
+            diag_error(NULL, "%s: no '%s' to change", path, from[i]);
+            sb_free(&in);
+            sb_free(&out);
+            return false;
+        }
+        sb_appendn(&out, p, (size_t)(at - p));
+        sb_append(&out, to[i]);
+        p = at + strlen(from[i]);
+    }
+    sb_append(&out, p);
+    bool ok = write_file(path, out.data, out.len);
+    sb_free(&in);
+    sb_free(&out);
+    return ok;
+}
+
+/* Link the objects and the files given; false if ld69 failed. */
+static bool link_all(const Options *o, char **objects, const char *blocks_config)
+{
+    char *config = blocks_config ? xstrdup(blocks_config) : find_config(o->config, &o->cfg_path);
     char *output = NULL;
     Args a = { 0 };
     add(&a, "ld69");
@@ -382,6 +515,7 @@ int main(int argc, char **argv)
 
     Options o;
     memset(&o, 0, sizeof o);
+    o.fill = -1;
     int status = 1;
     if (!parse(argc, argv, &o, &status)) {
         free_options(&o);
@@ -396,22 +530,37 @@ int main(int argc, char **argv)
     /* Each source's object; NULL for the files linked as they are. */
     char **objects = xcalloc(o.files.n, sizeof *objects);
     bool ok = true;
+    /* With -A and no -C, the configuration ca69 writes for the blocks. */
+    char *config = NULL;
+    if (o.absolute && !o.compile_only && !o.config) {
+        config = with_extension(o.files.v[0], ".cl69.cfg");
+        if (file_exists(config)) {
+            diag_error(NULL, "'%s' is in the way of the linker configuration for -A, which "
+                             "cl69 writes there and deletes", config);
+            ok = false;
+        } else {
+            add(&made, xstrdup(config));
+        }
+    }
     for (size_t i = 0; ok && i < o.files.n; i++) {
         if (o.linked.v[i])
             continue;
         const char *source = o.files.v[i];
         if (o.compile_only && o.output) {
-            ok = assemble(&o, source, o.output);
+            ok = assemble(&o, source, o.output, NULL);
             continue;
         }
         char *object = with_extension(source, ".o");
         if (!o.compile_only)
             add(&made, xstrdup(object));
         objects[i] = object;
-        ok = assemble(&o, source, object);
+        ok = assemble(&o, source, object, config);
     }
+    if (ok && config)
+        ok = set_format(config, block_format(&o), o.fill < 0 ? 0 : o.fill);
     if (ok && !o.compile_only)
-        ok = link_all(&o, objects);
+        ok = link_all(&o, objects, config);
+    free(config);
     delete_made();
     for (size_t i = 0; i < o.files.n; i++)
         free(objects[i]);

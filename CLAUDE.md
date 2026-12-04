@@ -378,7 +378,8 @@ Done since:
   `tests/link/dbgfile/` the debug file's (its README says how it was
   checked against ld65's). cmake also takes `-L`
   as its own option, so a test of ld69's `-L` runs ld69 directly, and
-  `-A`, so tests run through cmake give ca69 `--absolute`.
+  `-A` and `-Wl`, so tests run through cmake give ca69 and cl69
+  `--absolute`, and cl69 `--ld-args`.
 - `tests/data/absolute/` — the tests of `ca69 -A` (its README: the
   images checked against lwasm).
 - `tests/golden/` — golden instruction-encoding files; format in its README.

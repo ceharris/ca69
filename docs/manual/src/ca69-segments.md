@@ -116,47 +116,55 @@ often has nothing to gain from segments: all it needs is for its bytes
 to go where its `.org`s say. With `-A` (`--absolute`), ca69 assembles
 such a source so: each `.org` starts a *block*, a segment of its own
 named from its address (`ORG_1000`; `ORG_1000_2` for another `.org`
-to the same address), and `--ld-config FILE` writes the linker
-configuration that places each block at its address.
+to the same address), which the linker places at that address. No
+linker configuration of your own is needed: [cl69](cl69.md#a-program-without-a-configuration--a)
+writes one, links with it, and deletes it.
 
 ```ca69
-        .org    $1000            ; the program
-start:  ldx     #message
-        jsr     puts
-        swi
-message:
-        .byte   "HELLO", 13, 10, 0
-
-        .org    $1100            ; its subroutine
-puts:   lda     ,x+
-        beq     @done
-        sta     $FF01
-        bra     puts
-@done:  rts
+{{#include ../examples/ca69/blocks.s}}
 ```
 
 ```
-ca69 -A --ld-config hello.cfg hello.s     # writes hello.o and hello.cfg
-ld69 --config hello.cfg -o hello.bin hello.o
+cl69 -A -o blocks.s19 -Wl -e,start blocks.s
 ```
 
-The configuration has one memory area, `MAIN`, from the lowest block's
-address up, with each block's segment placed at its address, in order
-of address. The output is a raw binary that runs from the lowest block
-to the last byte with a value; gaps between blocks, and reserved space,
-are filled with `$00`. Edit the `FILES` section's format to `srec` or
-`ihex` for S-records or Intel HEX, which hold only the bytes with
-values, each at its address. The configuration is ordinary, so it can
-also be edited in other ways, or kept and used again.
+writes the program as S-records, which a monitor's loader puts at
+`$1000` and `$1100`, ending with `start`'s address as the entry point:
+
+```
+{{#include ../examples/ca69/blocks.s19}}
+```
+
+`-o`'s extension chooses the format: `.s19`, `.srec` or `.mot` for
+S-records, `.hex` or `.ihx` for Intel HEX, and anything else for a raw
+binary (`cl69`'s `--format` chooses it whatever the name). A raw
+binary runs from the lowest block to the last byte with a value, with
+the gaps between blocks and the reserved space filled (with `$00`, or
+`cl69`'s `--fill`); S-records and Intel HEX hold only the bytes with
+values, each at its address.
+
+ca69 alone writes the configuration with `--ld-config FILE`, for a raw
+binary:
+
+```
+ca69 -A --ld-config blocks.cfg blocks.s     # writes blocks.o and blocks.cfg
+ld69 --config blocks.cfg -o blocks.bin blocks.o
+```
+
+It has one memory area, `MAIN`, from the lowest block's address up,
+with each block's segment placed at its address, in order of address.
+It is an ordinary configuration, to edit (its `FILES` section's
+format, say) or keep and use again, with `ld69` or `cl69 -C`.
 
 - Within a block, `.org` works as anywhere: labels are constants, and
   `.align` pads to a multiple of the address.
-- Constants, macros and the like can come before the first `.org`, but
-  code, reserved space, a label or `*` there is an error: nothing
-  says where it would go.
+- Constants, macros, `.export` and the like can come before the first
+  `.org`, but code, reserved space, a label or `*` there is an error:
+  nothing says where it would go.
 - `.segment`, `.code`, `.rodata`, `.data`, `.bss` and `.reloc` are
   errors: the blocks are the only segments. `.pushseg` and `.popseg`
   can still go back to a block, to add to its end.
 - Blocks that overlap are an error, reserved space included, reported
   at the later block's `.org`.
 - A source assembled with `-A` is a whole program, linked alone.
+- An entry point, `ld69`'s `-e`, must be exported, as `start` is here.

@@ -2559,6 +2559,28 @@ mention in getting started, as the quickest way to a file to load.
   "Blocks placed by `.org` (`-A`)", in the chapter on segments, came
   with this task, since `manual_ca69_options` checks them.
 
+**As built (Task 2).**
+
+- cl69 has ca69 write the configuration (`--ld-config`) as
+  `SOURCE.cl69.cfg`, beside the object, then changes its `fillval =
+  $00;` and `format = bin;` to `--fill`'s and the format chosen, links
+  with it and deletes it with the object, whether or not the link
+  worked. A file already there is an error, not written over.
+- `--format` and `--fill` are errors with `-C` or `-c` as well as
+  without `-A`; `--fill` takes decimal, `$` hex or `0x` hex. `-o`'s
+  extension is matched in lower or upper case (`.S19`), as sources'
+  are.
+- The one-source rule applies only when cl69 links: `-A -c` assembles
+  any number of sources.
+- The manual's complete example is `docs/manual/examples/ca69/blocks.s`,
+  a program for a monitor with an exported entry point; ctest builds it
+  with cl69 (`manual_ca69_blocks`; cmake takes `-Wl` as its own option
+  too, so the test gives `--ld-args`), and its S-records match lwasm's.
+  cl69's chapter has a section, "A program without a configuration
+  (`-A`)", and getting started a pointer to it.
+- The VS Code extension's build tasks are unchanged: a `cl69` task
+  with `args` can give `-A`.
+
 **Tasks.**
 
 1. ca69's `-A`: blocks, their errors, `--ld-config` for them;
@@ -2706,8 +2728,7 @@ tasks, each its own PR; the PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-04 (#110 and #111 merged; the man pages built
-whenever pandoc is found).
+*Updated 2026-12-04 (#113 merged: milestone 14, Task 1).
 Update this section whenever a PR merges.*
 
 **Milestones 0 to 13 are done**, each as tasks merged one PR at a time:
@@ -2760,10 +2781,12 @@ build installed none.
 **Open PRs** (2026-12-04): none.
 
 **Milestone 14**, absolute sources ("Absolute sources (milestone
-14)"): the plan (#112); Task 1, ca69's `-A`, is the PR on the branch
-`m14-ca69-absolute` (#113).
+14)"): the plan (#112) and Task 1, ca69's `-A` (#113), have merged;
+Task 2, cl69's `-A`, `--format` and `--fill`, is the PR on the branch
+`m14-cl69-absolute` (#114).
 
-**Next:** milestone 14, Task 2: cl69's `-A`, `--format` and `--fill`.
+**Next:** when Task 2 merges, milestone 14 is done, and what comes
+next is the user's to choose.
 
 **Fixes made** outside the milestones' tasks:
 
