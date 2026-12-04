@@ -2723,15 +2723,15 @@ milestone 1:
 | 13 | A VS Code extension for ca69 sources and ld69 configurations; `cl69`, a driver | The extension highlights, explains and builds sources, checked against ca69's keywords and mnemonics; `cl69` builds a program in one command |
 | 14 | Absolute sources: `-A` in `ca69` and `cl69`, `.org` placing bytes with no configuration to write | `cl69 -A` makes a raw image, S-records and Intel HEX from a source with several `.org` blocks, each at its address |
 
-Milestones 0 to 13 are done; 14 is planned. Each was split into
+All fourteen are done. Each was split into
 tasks, each its own PR; the PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-04 (#113 merged: milestone 14, Task 1).
+*Updated 2026-12-04 (#114 merged: milestone 14 done).
 Update this section whenever a PR merges.*
 
-**Milestones 0 to 13 are done**, each as tasks merged one PR at a time:
+**Milestones 0 to 14 are done**, each as tasks merged one PR at a time:
 
 | # | PRs |
 |---|-----|
@@ -2749,6 +2749,7 @@ Update this section whenever a PR merges.*
 | 11 | #76 (plan), #77, #78, #98, #99 |
 | 12 | #80 (plan), #81–#83, #100, #101 |
 | 13 | #86 (plan), #87, #91–#94 |
+| 14 | #112 (plan), #113, #114 |
 
 Since then: the release check (#90: `.github/workflows/release-check.yml`
 and `tools/linux-ci/check.sh --release`, run by hand before a release), the extension's icon (#102: "69" with the 9 being
@@ -2778,15 +2779,15 @@ made by every build that finds pandoc and installed with the tools
 (#111): before, only the manual's build made them, so the README's
 build installed none.
 
+**Milestone 14**, absolute sources ("Absolute sources (milestone
+14)"): `ca69 -A` and `cl69 -A`, so a source whose `.org`s place its
+bytes builds with no configuration of the user's (`cl69 -A -o
+prog.s19 prog.s`).
+
 **Open PRs** (2026-12-04): none.
 
-**Milestone 14**, absolute sources ("Absolute sources (milestone
-14)"): the plan (#112) and Task 1, ca69's `-A` (#113), have merged;
-Task 2, cl69's `-A`, `--format` and `--fill`, is the PR on the branch
-`m14-cl69-absolute` (#114).
-
-**Next:** when Task 2 merges, milestone 14 is done, and what comes
-next is the user's to choose.
+**Next:** no milestone is planned. What comes next is the user's to
+choose.
 
 **Fixes made** outside the milestones' tasks:
 
