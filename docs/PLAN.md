@@ -2444,6 +2444,108 @@ it made unless `-c`.
   the images and the messages; `manual_cl69_options` and
   `manual_cl69_man_options`; `install` checks the installed `cl69`.
 
+### Absolute sources (milestone 14)
+
+**Goal.** Assemble and link a small program (an example, or code to
+load into RAM through a monitor) from its source alone, with no linker
+configuration to write: the source names no segment, and `.org` and
+`.align` put its bytes where they go in memory. Today that takes a
+configuration as well, since `.org` changes only the addresses code is
+assembled for and the configuration places the bytes (see "`.org`").
+ca65 has nothing like it (cl65's `-t none` places one segment at one
+address), so this is ca69's own, modelled on what tr69 already does for
+legacy sources' `ORG` blocks.
+
+**Decided by the user:**
+
+1. **An option turns it on**, `-A` / `--absolute`, in `ca69` and in
+   `cl69`. Without it nothing changes.
+2. **The output format** is cl69's `--format bin|srec|ihex`, or without
+   it, `-o`'s extension: `.s19`, `.srec` or `.mot` is `srec`, `.hex` or
+   `.ihx` is `ihex`, anything else `bin`.
+3. **Bytes or reserved space before the first `.org` are an error**:
+   every block has the address its `.org` gives it.
+4. **One source a link** (with the files it includes): each module's
+   blocks would have the same kind of names, and same-named segments are
+   joined by `ld69`.
+
+**ca69 `-A`.**
+
+- Each `.org addr` starts a block: a segment of its own named from its
+  address (`ORG_1000`), beginning with that `.org`, so its labels are
+  constants and its sizes are known, as now. A block with nothing in it
+  (one `.org` straight after another) is dropped.
+- `.align` pads to a multiple of the address, as it does in any `.org`
+  region.
+- Errors: a statement that makes bytes or reserves space before the
+  first `.org` ("code before the first .org"); `.segment`, the segment
+  shortcuts (`.code`, `.data`, ...) and `.reloc`, which have nothing to
+  place; and blocks that overlap, reserved space included, at the
+  `.org` of the later block, with a note at the other. Checking them in
+  ca69 puts the message at a line of the source, where ld69 could name
+  only segments.
+- `--ld-config FILE` writes the configuration for the blocks (below),
+  for raw binary; it can be edited and given to ld69 or `cl69 -C`, as
+  tr69's can. Without `-A`, `--ld-config` still needs `--dialect`.
+- The listing, debug information and `--dump-code` are as for any
+  source.
+
+**The configuration.** One memory area, `MAIN`, from the lowest block's
+address to $FFFF, written to `%O`, with each block's segment placed in
+it at its address (`start =`), in order of address:
+
+```
+MEMORY {
+    MAIN: start = $1000, size = $F000, file = %O, fillval = $00;
+}
+SEGMENTS {
+    ORG_1000: load = MAIN, type = rw, start = $1000;
+    ORG_1100: load = MAIN, type = rw, start = $1100;
+}
+FILES {
+    %O: format = bin;
+}
+```
+
+The one shape serves every format, because of what ld69 already
+writes: a raw image runs from the area's start to its last initialized
+byte, with gaps and reserved space between blocks as `fillval`, and
+trailing reserved space not written; S-records and Intel HEX hold only
+initialized bytes, at their addresses. (tr69's configuration, one area
+per block, would put a raw image's blocks end to end.)
+
+**cl69 `-A`.**
+
+- With `-A` and no `-C`, cl69 assembles the source with `-A`, has
+  ca69 write the configuration with the format and fill chosen, links
+  with it, and deletes it, as it deletes the objects it made. With
+  `-C`, the configuration given is used, as now.
+- `--format bin|srec|ihex` (decided above) and `--fill N` (the
+  `fillval` for a raw image's gaps, 0 to $FF, default 0) mean something
+  only with `-A` and no `-C`; otherwise each is an error.
+- More than one source, or any object or library given with it, is an
+  error with `-A`. `-c -A` assembles only, as `-c` does.
+- The entry point for S-records and Intel HEX is ld69's `-e`, given
+  with `-Wl -e,start`.
+- So `cl69 -A -o prog.s19 prog.s` makes S-records from `prog.s` with
+  one command.
+
+**Documentation.** A section in the manual's chapter on ca69's
+sources about absolute sources, with a complete example among those
+ctest builds; the options in the chapters on ca69's and cl69's
+options and in their man pages (which `manual_*_options` check); a
+mention in getting started, as the quickest way to a file to load.
+
+**Tasks.**
+
+1. ca69's `-A`: blocks, their errors, `--ld-config` for them; unit and
+   command-line tests (the blocks' segments and addresses with
+   `--dump-code`, each error, the configuration written), and a link
+   test of the configuration it writes, in all three formats.
+2. cl69's `-A`, `--format` and `--fill`; `cl69_driver` cases (each
+   format, by option and by extension; the errors; nothing left
+   behind); the manual, the man pages and their tests.
+
 ## Architecture
 
 `CLAUDE.md`'s "Layout" lists each file's job; this is the shape.
@@ -2572,9 +2674,10 @@ milestone 1:
 | 11 | The `a09` dialect, for the CoCo's ROM sources; getting started on the CoCo | Each of `coco_roms`' 14 ROM images builds to its SHA-1, and Extended Color BASIC runs under XRoar |
 | 12 | The `asmb` dialect, for TSC's FLEX assembler, with its macros; FLEX binaries from `ld69` | `cputest.txt` and flexemu's `source.dsk` sources build to the FLEX binaries ASMB makes |
 | 13 | A VS Code extension for ca69 sources and ld69 configurations; `cl69`, a driver | The extension highlights, explains and builds sources, checked against ca69's keywords and mnemonics; `cl69` builds a program in one command |
+| 14 | Absolute sources: `-A` in `ca69` and `cl69`, `.org` placing bytes with no configuration to write | `cl69 -A` makes a raw image, S-records and Intel HEX from a source with several `.org` blocks, each at its address |
 
-All thirteen are done. Each was split into tasks, each its own PR; the
-PRs and their history are on GitHub.
+Milestones 0 to 13 are done; 14 is planned. Each was split into
+tasks, each its own PR; the PRs and their history are on GitHub.
 
 ## Current status
 
@@ -2631,8 +2734,9 @@ build installed none.
 
 **Open PRs** (2026-12-04): none.
 
-**Next:** no milestone is planned. What comes next is the user's to
-choose.
+**Next:** milestone 14, absolute sources ("Absolute sources
+(milestone 14)"): its plan is the PR on the branch `m14-plan`; then
+Task 1, ca69's `-A`.
 
 **Fixes made** outside the milestones' tasks:
 
