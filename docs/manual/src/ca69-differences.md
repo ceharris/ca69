@@ -86,7 +86,7 @@ inside.
   arguments are split, so an argument such as `.concat("a", "b")`,
   whose commas are inside parentheses, must be written in braces:
   `{.concat("a", "b")}`.
-- `.version` is ca69's version (`$0100` for 1.0), not ca65's.
+- `.version` is ca69's version (`$0101` for 1.1), not ca65's.
 - `.end` works in a macro's expansion too.
 - `.include` can nest 32 files deep.
 - A failed `.assert` is reported with its column as well as its line,
