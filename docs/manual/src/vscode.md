@@ -22,6 +22,11 @@ code --install-extension ceharris.ca69
 **Shell Command: Install 'code' command in PATH** puts it on the path.)
 The extension's version is the tools' version.
 
+Editors built from VS Code's source that use
+[Open VSX](https://open-vsx.org/extension/ceharris/ca69) instead of
+the Marketplace, such as VSCodium and Cursor, find it there, under the
+same name.
+
 Each release of ca69 on GitHub also has the extension as a `.vsix`
 file, which **Extensions: Install from VSIX...**, in the command
 palette, installs, or `code --install-extension ca69-1.0.0.vsix`. It
