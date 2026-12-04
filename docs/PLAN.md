@@ -1241,7 +1241,7 @@ manual and source), except where marked.
     check; ca69 ends there as anywhere else.
   - `.time` is the time of assembly, read each time it is used.
   - `.version` (decided) is ca69's own version, by ca65's formula of
-    major × $100 + minor ($0100 for 1.0); ca65 2.19 gives $0213.
+    major × $100 + minor ($0101 for 1.1); ca65 2.19 gives $0213.
   - `.addrsize(name)` is 1 for a direct symbol, 2 for an absolute one,
     0 if not known (with a warning for one only referenced so far); a
     name never seen is an error, as in ca65.

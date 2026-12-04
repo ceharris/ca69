@@ -29,7 +29,7 @@ same name.
 
 Each release of ca69 on GitHub also has the extension as a `.vsix`
 file, which **Extensions: Install from VSIX...**, in the command
-palette, installs, or `code --install-extension ca69-1.0.0.vsix`. It
+palette, installs, or `code --install-extension ca69-1.1.0.vsix`. It
 can be built from ca69's source too, with
 [Node.js](https://nodejs.org/) 22 or later:
 
@@ -37,7 +37,7 @@ can be built from ca69's source too, with
 cd editors/vscode
 npm install
 npm run package
-code --install-extension ca69-1.0.0.vsix
+code --install-extension ca69-1.1.0.vsix
 ```
 
 ## Files
