@@ -244,6 +244,11 @@ program has nothing.
 
 ## Where next
 
+- For a program to load into the board's RAM through a monitor, or to
+  try something out, a configuration can be more than you need:
+  [`cl69 -A`](cl69.md#a-program-without-a-configuration--a) builds a
+  source whose `.org`s say where everything goes, with one command:
+  `cl69 -A -o test.s19 test.s`.
 - [The source](ca69-source.md) and the chapters after it describe what
   a ca69 source can hold: macros, conditional assembly, structures,
   scopes.
