@@ -21,7 +21,8 @@ option(CA69_CA65_CHECK "Add ca65ref-check/ca65ref-update targets (requires cc65 
 option(CA69_AS9_CHECK "Add as9ref-check/as9ref-update targets (requires as9 and Python 3)" OFF)
 option(CA69_A09_CHECK "Add a09ref-check/a09ref-update targets (requires a09 and Python 3)" OFF)
 option(CA69_ASMB_CHECK "Add asmbref-check/asmbref-update targets (requires flexemu and Python 3)" OFF)
-option(CA69_MANUAL "Add the manual target: the user's manual as HTML and a PDF (requires mdBook, Python 3 and Chrome or Chromium)" OFF)
+option(CA69_MAN "Make and install the man pages when pandoc is found" ON)
+option(CA69_MANUAL "Add the manual target: the user's manual as HTML and a PDF (requires mdBook, Python 3, Chrome or Chromium, and pandoc)" OFF)
 
 # Warning flags, applied to our own targets only.
 add_library(ca69_warnings INTERFACE)
@@ -54,6 +55,52 @@ include(GNUInstallDirs)
 
 configure_file(src/common/version.h.in ${PROJECT_BINARY_DIR}/generated/version.h @ONLY)
 
+# The man pages (docs/man), made by pandoc in build/man with the rest of
+# the build, and installed in share/man/man1, when pandoc is found (and
+# CA69_MAN is on; the manual needs them). Without pandoc they are left
+# out, and nothing else needs them. (Before the tests, whose install
+# test checks them.)
+set(CA69_MAN_PAGES OFF)
+if(CA69_MANUAL)
+    find_program(PANDOC_EXECUTABLE pandoc REQUIRED)
+    set(CA69_MAN_PAGES ON)
+elseif(CA69_MAN)
+    find_program(PANDOC_EXECUTABLE pandoc)
+    if(PANDOC_EXECUTABLE)
+        set(CA69_MAN_PAGES ON)
+    endif()
+endif()
+if(CA69_MAN_PAGES)
+    # The man pages' date, when CMake was configured (or SOURCE_DATE_EPOCH),
+    # as "November 5, 2026", a form man readers parse.
+    string(TIMESTAMP _man_month "%B")
+    string(TIMESTAMP _man_day "%d")
+    math(EXPR _man_day "${_man_day}")
+    string(TIMESTAMP _man_year "%Y")
+    set(_man_pages "")
+    foreach(tool ca69 cl69 ld69 ar69 od69 tr69)
+        set(_man_page ${PROJECT_BINARY_DIR}/man/${tool}.1)
+        add_custom_command(OUTPUT ${_man_page}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/man
+            COMMAND ${PANDOC_EXECUTABLE} --standalone --from markdown-smart --to man
+                    --metadata "footer=ca69 ${PROJECT_VERSION}"
+                    --metadata "date=${_man_month} ${_man_day}, ${_man_year}"
+                    ${PROJECT_SOURCE_DIR}/docs/man/${tool}.1.md
+                    --output ${_man_page}
+            DEPENDS ${PROJECT_SOURCE_DIR}/docs/man/${tool}.1.md
+            COMMENT "Making the man page ${tool}.1"
+            VERBATIM)
+        list(APPEND _man_pages ${_man_page})
+    endforeach()
+    add_custom_target(man ALL DEPENDS ${_man_pages})
+    install(FILES ${_man_pages} DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+    message(STATUS "Man pages: made with ${PANDOC_EXECUTABLE}")
+elseif(CA69_MAN)
+    message(STATUS "Man pages: not made (pandoc not found)")
+else()
+    message(STATUS "Man pages: not made (CA69_MAN is off)")
+endif()
+
 enable_testing()
 
 add_subdirectory(src/common)
@@ -71,12 +118,6 @@ install(TARGETS ca69 cl69 ld69 ar69 od69 tr69
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES LICENSE README.md
     DESTINATION ${CMAKE_INSTALL_DOCDIR})
-# The man pages, in share/man/man1, if the manual target made them.
-foreach(tool ca69 cl69 ld69 ar69 od69 tr69)
-    install(FILES ${PROJECT_BINARY_DIR}/man/${tool}.1
-        DESTINATION ${CMAKE_INSTALL_MANDIR}/man1
-        OPTIONAL)
-endforeach()
 
 if(CA69_LWASM_CHECK)
     find_program(LWASM_EXECUTABLE lwasm REQUIRED)
@@ -150,12 +191,11 @@ if(CA69_ASMB_CHECK)
         USES_TERMINAL)
 endif()
 
-# The user's manual (docs/manual): the HTML in build/manual/html, the PDF
-# in build/manual/ca69-manual.pdf, and the man pages (docs/man) in
-# build/man. Never needed by the build.
+# The user's manual (docs/manual): the HTML in build/manual/html and the
+# PDF in build/manual/ca69-manual.pdf, with the man pages (above). Never
+# needed by the build.
 if(CA69_MANUAL)
     find_program(MDBOOK_EXECUTABLE mdbook REQUIRED)
-    find_program(PANDOC_EXECUTABLE pandoc REQUIRED)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     find_program(CHROME_EXECUTABLE
         NAMES google-chrome google-chrome-stable chromium chromium-browser
@@ -164,21 +204,6 @@ if(CA69_MANUAL)
               "/Applications/Chromium.app/Contents/MacOS"
         REQUIRED)
     set(_manual_out ${PROJECT_BINARY_DIR}/manual)
-    # The man pages' date, when CMake was configured (or SOURCE_DATE_EPOCH),
-    # as "November 5, 2026", a form man readers parse.
-    string(TIMESTAMP _man_month "%B")
-    string(TIMESTAMP _man_day "%d")
-    math(EXPR _man_day "${_man_day}")
-    string(TIMESTAMP _man_year "%Y")
-    set(_man_commands "")
-    foreach(tool ca69 cl69 ld69 ar69 od69 tr69)
-        list(APPEND _man_commands
-            COMMAND ${PANDOC_EXECUTABLE} --standalone --from markdown-smart --to man
-                    --metadata "footer=ca69 ${PROJECT_VERSION}"
-                    --metadata "date=${_man_month} ${_man_day}, ${_man_year}"
-                    ${PROJECT_SOURCE_DIR}/docs/man/${tool}.1.md
-                    --output ${PROJECT_BINARY_DIR}/man/${tool}.1)
-    endforeach()
     set(_manual_cmd ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/manual-pdf.py)
     add_custom_target(manual
         COMMAND ${CMAKE_COMMAND} -E env
@@ -191,9 +216,8 @@ if(CA69_MANUAL)
                 --chrome ${CHROME_EXECUTABLE}
                 --title "ca69 User's Manual" --version ${PROJECT_VERSION}
                 ${_manual_out}/html ${_manual_out}/ca69-manual.pdf
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/man
-        ${_man_commands}
-        COMMENT "Building the user's manual and the man pages"
+        COMMENT "Building the user's manual"
         VERBATIM
         USES_TERMINAL)
+    add_dependencies(manual man)
 endif()

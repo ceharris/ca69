@@ -1820,7 +1820,13 @@ by default, so the build never needs mdBook, Chrome, Python or pandoc):
   `--` stays two hyphens; the version in the footer, and the date the
   build is configured, which honors `SOURCE_DATE_EPOCH`, written as
   "November 25, 2026" since mandoc's lint doesn't parse escaped ISO
-  dates). `cmake --install` installs those made (`OPTIONAL`).
+  dates). They are their own target, `man`, part of every build that
+  finds pandoc (needing only pandoc, not the manual's tools, so that a
+  plain build and `cmake --install` give `man ca69`), and left out,
+  with a message when configuring, when it isn't found or
+  `-DCA69_MAN=OFF`; `manual` depends on it and requires pandoc.
+  `cmake --install` installs them when made. (They were first made
+  only by `manual`, so the README's build installed none.)
 - **Highlighting.** mdBook's highlight.js has no grammar for ca69 or
   ld69 configurations; `theme/highlight-ca69.js` registers both and
   highlights those blocks again, since highlight.js runs before an
@@ -1847,7 +1853,9 @@ by default, so the build never needs mdBook, Chrome, Python or pandoc):
 no uninstall target, as CMake has none (the chapter removes the files
 in `install_manifest.txt`). The chapter tells users to make a Release
 build; the default stays Debug. The `install` test installs into the
-build tree and runs the installed tools. The chapter's steps were
+build tree and runs the installed tools, and checks that the man pages
+are installed if made and not otherwise; CI's Linux GCC job installs
+pandoc so that one job makes them. The chapter's steps were
 followed as written on Debian 12, Ubuntu 22.04 (the oldest releases it
 names) and Fedora, and on macOS; WSL2 wasn't checked.
 

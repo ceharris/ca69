@@ -57,8 +57,8 @@ set_tests_properties(ca69_version PROPERTIES
 add_test(NAME ld69_version COMMAND ld69 --version)
 set_tests_properties(ld69_version PROPERTIES
     PASS_REGULAR_EXPRESSION "^ld69 ${PROJECT_VERSION}\r?\n$")
-# cmake --install puts the tools where the manual says, and they run
-# (install_check.cmake).
+# cmake --install puts the tools (and the man pages, when made) where the
+# manual says, and the tools run (install_check.cmake).
 add_test(NAME install
     COMMAND ${CMAKE_COMMAND}
         -DBUILD_DIR=${PROJECT_BINARY_DIR}
@@ -66,6 +66,8 @@ add_test(NAME install
         -DPREFIX=${CMAKE_CURRENT_BINARY_DIR}/install-test
         -DBINDIR=${CMAKE_INSTALL_BINDIR}
         -DDOCDIR=${CMAKE_INSTALL_DOCDIR}
+        -DMANDIR=${CMAKE_INSTALL_MANDIR}
+        -DMAN_PAGES=${CA69_MAN_PAGES}
         -DEXE=${CMAKE_EXECUTABLE_SUFFIX}
         -DVERSION=${PROJECT_VERSION}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/install_check.cmake)

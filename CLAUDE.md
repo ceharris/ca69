@@ -211,12 +211,14 @@ tools/linux-ci/check.sh [REF]            # default HEAD; --rebuild first to rebu
 tools/linux-ci/check.sh --release [REF]  # the release check's optimized builds instead
 ```
 
-The user's manual and the man pages (needs mdBook, Python 3, Chrome
-or Chromium, and pandoc; never needed by the build): HTML in
-`build-manual/manual/html/`, the PDF in
-`build-manual/manual/ca69-manual.pdf`, after checking the links, and
-the man pages in `build-manual/man/` (which `cmake --install` then
-installs):
+The man pages are made by every build that finds pandoc (the `man`
+target, in the build's `man/`; `-DCA69_MAN=OFF` leaves them out), and
+`cmake --install` installs them; without pandoc they are left out,
+and the `install` test checks either way. The user's manual (needs
+mdBook, Python 3, Chrome or Chromium, and pandoc, for the man pages
+it builds too; never needed by the build): HTML in
+`build-manual/manual/html/` and the PDF in
+`build-manual/manual/ca69-manual.pdf`, after checking the links:
 
 ```
 cmake -S . -B build-manual -DCA69_MANUAL=ON
@@ -447,7 +449,11 @@ Done since:
   who know ca65 know that, and others don't care (review of #70).
 - `docs/man/` — the six man pages, `NAME.1.md`, made into `NAME.1`
   by pandoc (`--from markdown-smart`, so that `--` stays two hyphens)
-  in the `manual` target, with the version and date from CMake. Options
+  in the `man` target (built by default when pandoc is found, and by
+  the `manual` target), with the version and date from CMake. CI's
+  Linux GCC job installs pandoc, so that it makes and installs them;
+  the other jobs don't (`tools/linux-ci/check.sh` gives them
+  `-DCA69_MAN=OFF`). Options
   are in bold, as man pages have them.
 - `tools/manual-pdf.py` — developer tool, run by the `manual` target:
   `check-links` checks the links of the built book, and `pdf` prints

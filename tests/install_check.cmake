@@ -1,8 +1,10 @@
 # Install the build into a scratch prefix and check what is there: each
-# tool, which runs and gives the version, and the documents.
+# tool, which runs and gives the version, the documents, and the man pages
+# if they were made (MAN_PAGES ON), or none if not.
 #
 #   cmake -DBUILD_DIR=... -DCONFIG=... -DPREFIX=... -DBINDIR=bin
-#         -DDOCDIR=share/doc/ca69 -DEXE=... -DVERSION=...
+#         -DDOCDIR=share/doc/ca69 -DMANDIR=share/man -DMAN_PAGES=ON|OFF
+#         -DEXE=... -DVERSION=...
 #         -P install_check.cmake
 
 file(REMOVE_RECURSE "${PREFIX}")
@@ -31,5 +33,14 @@ endforeach()
 foreach(doc LICENSE README.md)
     if(NOT EXISTS "${PREFIX}/${DOCDIR}/${doc}")
         message(FATAL_ERROR "not installed: ${PREFIX}/${DOCDIR}/${doc}")
+    endif()
+endforeach()
+
+foreach(tool ca69 cl69 ld69 ar69 od69 tr69)
+    set(page "${PREFIX}/${MANDIR}/man1/${tool}.1")
+    if(MAN_PAGES AND NOT EXISTS "${page}")
+        message(FATAL_ERROR "not installed: ${page}")
+    elseif(NOT MAN_PAGES AND EXISTS "${page}")
+        message(FATAL_ERROR "installed, but not made: ${page}")
     endif()
 endforeach()

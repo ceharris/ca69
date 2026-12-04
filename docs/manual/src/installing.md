@@ -9,6 +9,9 @@ programs at run time.
 - A C compiler for C11: GCC or Clang.
 - CMake 3.20 or later.
 - Git, to get the source.
+- Optionally, [pandoc](https://pandoc.org/), to make the man pages
+  ([Man pages](#man-pages), below). Without it, everything else is
+  built and installed just the same.
 
 Here is how to get them on each system.
 
@@ -26,11 +29,19 @@ CMake comes from [Homebrew](https://brew.sh/):
 brew install cmake
 ```
 
+and pandoc too, for the man pages:
+
+```
+brew install pandoc
+```
+
 ### Debian and Ubuntu
 
 ```
 sudo apt install build-essential cmake git
 ```
+
+(with `pandoc` added for the man pages).
 
 Debian 12 and Ubuntu 22.04, and the releases after them, have a recent
 enough CMake. Check with `cmake --version`.
@@ -40,6 +51,8 @@ enough CMake. Check with `cmake --version`.
 ```
 sudo dnf install gcc make cmake git
 ```
+
+(with `pandoc` added for the man pages).
 
 ### Windows
 
@@ -112,7 +125,7 @@ Under the prefix, these are installed:
 |---|---|
 | `bin` | The tools: `ca69`, `cl69`, `ld69`, `ar69`, `od69` and `tr69`. |
 | `share/doc/ca69` | The license (`LICENSE`), and the source's `README.md`. |
-| `share/man/man1` | The man pages, `ca69.1` and the others, if you built them with the manual (below). |
+| `share/man/man1` | The man pages, `ca69.1` and the others, if they were made (below). |
 
 The prefix's `bin` directory needs to be on your `PATH`. `/usr/local/bin`
 usually is. For `~/.local/bin`, if it isn't already, add a line like
@@ -139,6 +152,37 @@ xargs rm < build/install_manifest.txt
 
 (with `sudo` before `xargs` for `/usr/local`).
 
+## Man pages
+
+Each tool has a man page, a summary of its options, which pandoc makes
+from the source. When the build is configured, CMake looks for pandoc;
+if it finds it, the build makes the man pages, in `build/man`, and
+`cmake --install` installs them in the prefix's `share/man/man1`. The
+first command of the build says which:
+
+```
+-- Man pages: made with /usr/local/bin/pandoc
+```
+
+or `not made (pandoc not found)`. So to have them, install pandoc
+([What you need](#what-you-need)), and build and install as above. If
+you installed pandoc after configuring the build, configure it again
+(the first command under [Building](#building)), and build and install
+again. Then
+
+```
+man ca69
+```
+
+shows `ca69`'s page. For the prefix `/usr/local`, `man` finds the
+pages at once; for another, such as `~/.local`, it finds them if the
+prefix's `bin` is on your `PATH`, as `man` looks in `share/man` beside
+each directory there (on most systems; if it doesn't, add the prefix's
+`share/man` to `MANPATH`).
+
+To leave the man pages out even with pandoc installed, configure with
+`-DCA69_MAN=OFF`.
+
 ## Building this manual
 
 This manual is in the source, in `docs/manual`, written in Markdown for
@@ -149,9 +193,7 @@ This manual is in the source, in `docs/manual`, written in Markdown for
   or `cargo install mdbook` if you have Rust.
 - Python 3.
 - Google Chrome or Chromium, which makes the PDF.
-- [pandoc](https://pandoc.org/), which makes the man pages: on macOS,
-  `brew install pandoc`; on Debian and Ubuntu, `sudo apt install
-  pandoc`; on Fedora, `sudo dnf install pandoc`.
+- pandoc, which makes the man pages ([Man pages](#man-pages)).
 
 Configure the build with the manual, and build it:
 
@@ -161,7 +203,5 @@ cmake --build build --target manual
 ```
 
 The web pages are then in `build/manual/html`, starting from
-`index.html`, the PDF is `build/manual/ca69-manual.pdf`, and the man
-pages are in `build/man`. The build fails if a link in the manual
-leads nowhere. Install as above, and the man pages are installed with
-the tools: then `man ca69` shows the summary of `ca69`'s options.
+`index.html`, and the PDF is `build/manual/ca69-manual.pdf`. The
+build fails if a link in the manual leads nowhere.

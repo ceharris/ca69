@@ -14,6 +14,10 @@
 # Release and a RelWithDebInfo build, with -DCA69_WERROR=ON, built and
 # tested. Optimizing builds warn where Debug builds don't.
 #
+# The image has pandoc, but only the GCC job has it in CI, so the other
+# jobs here are configured with -DCA69_MAN=OFF, leaving out the man
+# pages, as CI's do.
+#
 # The committed tree of REF is built (uncommitted changes are not), in a
 # new container from the image ca69-linux-ci, which is built from the
 # Dockerfile here the first time (or with --rebuild). Docker must be
@@ -60,15 +64,15 @@ job() {
     fi
 }
 if [ "$RELEASE" = 1 ]; then
-    job "GCC Release" gcc -DCMAKE_BUILD_TYPE=Release
-    job "GCC RelWithDebInfo" gcc -DCMAKE_BUILD_TYPE=RelWithDebInfo
-    job "Clang Release" clang -DCMAKE_BUILD_TYPE=Release
-    job "Clang RelWithDebInfo" clang -DCMAKE_BUILD_TYPE=RelWithDebInfo
+    job "GCC Release" gcc -DCMAKE_BUILD_TYPE=Release -DCA69_MAN=OFF
+    job "GCC RelWithDebInfo" gcc -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCA69_MAN=OFF
+    job "Clang Release" clang -DCMAKE_BUILD_TYPE=Release -DCA69_MAN=OFF
+    job "Clang RelWithDebInfo" clang -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCA69_MAN=OFF
     exit $status
 fi
 job "Linux GCC" gcc
-job "Linux Clang" clang
-job "Linux Clang ASan+UBSan" clang -DCA69_SANITIZE=ON
+job "Linux Clang" clang -DCA69_MAN=OFF
+job "Linux Clang ASan+UBSan" clang -DCA69_SANITIZE=ON -DCA69_MAN=OFF
 echo "== Developer tools"
 if python3 -m py_compile tools/golden.py && python3 tools/golden.py --help >/dev/null &&
    python3 -m py_compile tools/manual-pdf.py && python3 tools/manual-pdf.py --help >/dev/null &&
