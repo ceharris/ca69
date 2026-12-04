@@ -35,6 +35,13 @@ The manual's chapter
 how to get the compiler and CMake on each system, where things are
 installed, and how to build the manual.
 
+## Editing in VS Code
+
+The [ca69 extension](https://marketplace.visualstudio.com/items?itemName=ceharris.ca69)
+for Visual Studio Code highlights ca69 sources and ld69 configurations,
+explains and completes what is written in them, and builds programs
+with `cl69`: `code --install-extension ceharris.ca69`.
+
 ## Documentation
 
 The user's manual is online at

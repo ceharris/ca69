@@ -9,9 +9,24 @@ editor's list of problems.
 
 ## Installing
 
-The extension is built from ca69's source, with
-[Node.js](https://nodejs.org/) 22 or later, into a `.vsix` file that
-VS Code installs:
+The extension is on the Visual Studio Marketplace as
+[`ceharris.ca69`](https://marketplace.visualstudio.com/items?itemName=ceharris.ca69):
+search for **ca69** in VS Code's Extensions view, or install it from
+a shell:
+
+```
+code --install-extension ceharris.ca69
+```
+
+(`code` is VS Code's command; on macOS, its command palette's
+**Shell Command: Install 'code' command in PATH** puts it on the path.)
+The extension's version is the tools' version.
+
+Each release of ca69 on GitHub also has the extension as a `.vsix`
+file, which **Extensions: Install from VSIX...**, in the command
+palette, installs, or `code --install-extension ca69-1.0.0.vsix`. It
+can be built from ca69's source too, with
+[Node.js](https://nodejs.org/) 22 or later:
 
 ```
 cd editors/vscode
@@ -19,11 +34,6 @@ npm install
 npm run package
 code --install-extension ca69-1.0.0.vsix
 ```
-
-(`code` is VS Code's command; on macOS, its command palette's
-**Shell Command: Install 'code' command in PATH** puts it on the path.
-**Extensions: Install from VSIX...**, in the command palette, installs
-the file too.) The extension's version is the tools' version.
 
 ## Files
 
