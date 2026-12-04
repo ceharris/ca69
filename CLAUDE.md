@@ -271,6 +271,14 @@ Done since:
   the manual runs only its build. The repository's Pages source is
   "GitHub Actions".
 - Dependabot alerts and private vulnerability reporting are on.
+  Alerts #1 and #2 (minimatch, GHSA-g3hv-75wg-m249 and
+  GHSA-c859-jr93-m5j4) were dismissed as tolerable risk (the user's
+  decision, 2026-12-04): a development dependency of `@vscode/vsce`,
+  whose latest (4.1.1) requires `minimatch@^10.2.6`, all of it
+  vulnerable; none of it ships in the `.vsix`, and vsce runs it only
+  on the extension's own patterns. An `overrides` to minimatch 11 was
+  turned down, as it puts vsce on a major version it doesn't declare.
+  Revisit when vsce moves to minimatch 11.
 - A PR's branch is deleted on GitHub when it merges
   (`gh repo edit --delete-branch-on-merge`); delete the local branch
   with `git branch -d` and `git fetch --prune`.
