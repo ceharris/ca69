@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "ca69/asm.h"
+#include "ca69/blocks.h"
 #include "ca69/listing.h"
 #include "ca69/objout.h"
 #include "ca69/scanner.h"
@@ -25,6 +26,8 @@ static void usage(FILE *out)
           "Options:\n"
           "  -o FILE          Write the object file to FILE (default: the input\n"
           "                   file's name, with its extension replaced by .o)\n"
+          "  -A, --absolute   Make each .org start a block of its own, which the\n"
+          "                   linker places at the .org's address\n"
           "  --cpu CPU        Target CPU: 6809 (default) or 6309\n"
           "  -D NAME[=VALUE]  Define a constant (default 0) before the first line;\n"
           "                   VALUE is decimal, $hex or 0xhex. With --dialect a09,\n"
@@ -61,9 +64,11 @@ static void usage(FILE *out)
           "                   With --dialect, read the dialect with an extension:\n"
           "                   parentheses (as9: group terms, within its\n"
           "                   left-to-right order)\n"
-          "  --ld-config FILE With --dialect, write a linker configuration for the\n"
-          "                   translation to FILE: each ORG at its address, the\n"
-          "                   output as S-records (a FLEX binary for asmb)\n"
+          "  --ld-config FILE With -A, write a linker configuration for the blocks\n"
+          "                   to FILE: each at its address, the output a raw\n"
+          "                   binary. With --dialect, one for the translation:\n"
+          "                   each ORG at its address, the output as S-records\n"
+          "                   (a FLEX binary for asmb)\n"
           "  -h, --help       Show this help and exit\n"
           "  -V, --version    Show the version and exit\n"
           "\n"
@@ -333,8 +338,17 @@ static void assemble(const char *path, const Tr69Options *dialect, const char *o
         }
         if (listing && diag_error_count() == 0)
             listing_write(&a, path, listing);
-        if (config && !dump && diag_error_count() == 0)
-            write_file(config, src.tr.config.data, src.tr.config.len);
+        if (config && !dump && diag_error_count() == 0) {
+            if (opt->org_blocks) {
+                StrBuf cfg;
+                sb_init(&cfg);
+                blocks_config(&a, path, "bin", 0, &cfg);
+                write_file(config, cfg.data, cfg.len);
+                sb_free(&cfg);
+            } else {
+                write_file(config, src.tr.config.data, src.tr.config.len);
+            }
+        }
     }
     asm_free(&a);
     unload(&src);
@@ -395,6 +409,8 @@ int ca69_main(int argc, char **argv)
                 diag_error(NULL, "-o needs a file name");
         } else if (strcmp(arg, "--dump-tokens") == 0) {
             want_tokens = true;
+        } else if (strcmp(arg, "-A") == 0 || strcmp(arg, "--absolute") == 0) {
+            opt.org_blocks = true;
         } else if (strcmp(arg, "--cpu") == 0) {
             const char *name = i + 1 < argc ? argv[++i] : NULL;
             if (name && strcmp(name, "6809") == 0)
@@ -483,9 +499,12 @@ int ca69_main(int argc, char **argv)
     Tr69Define *dialect_defines = xcalloc(ndefine_args + 1, sizeof *dialect_defines);
     if (dialect_name && !tr69_find_dialect(dialect_name, &dialect.dialect))
         diag_error(NULL, "ca69 has no dialect '%s' (it has a09, as9 and asmb)", dialect_name);
-    else if (config && !dialect_name)
-        diag_error(NULL, "--ld-config writes the configuration of a translation: it needs "
-                         "--dialect");
+    else if (dialect_name && opt.org_blocks)
+        diag_error(NULL, "-A can't be used with --dialect, whose translation has a segment "
+                         "for each ORG already");
+    else if (config && !dialect_name && !opt.org_blocks)
+        diag_error(NULL, "--ld-config writes the configuration of a translation or of -A's "
+                         "blocks: it needs --dialect or -A");
     else if (nfeatures && !dialect_name)
         diag_error(NULL, "--dialect-feature changes how a translation reads its source: it "
                          "needs --dialect");

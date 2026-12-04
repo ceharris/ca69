@@ -2536,15 +2536,40 @@ ctest builds; the options in the chapters on ca69's and cl69's
 options and in their man pages (which `manual_*_options` check); a
 mention in getting started, as the quickest way to a file to load.
 
+**As built (Task 1).**
+
+- A label before the first `.org` is an error too, as are `*` and
+  `.align` there (`.proc` makes a label), so a label on the first
+  `.org`'s line is one: it would be at the address before the
+  `.org`, and there is none. Only the first such error is reported.
+- `.pushseg` and `.popseg` are allowed: going back to a block adds to
+  its end.
+- Two `.org`s to one address make `ORG_1000` and `ORG_1000_2`; an empty
+  block isn't in the object (as any empty segment) or the
+  configuration.
+- The overlap error is "block $1004-$1004 overlaps block $1000-$1007",
+  at the later block's `.org`, with a note at the other's.
+- `-A` with `--dialect` is an error: the translation has its own
+  segments.
+- The images of the tests (`tests/data/absolute/`) were checked against
+  lwasm's for the same program.
+- cmake takes `-A` as its own option even after `-P`, so tests run
+  through `run_and_compare.cmake` use `--absolute`.
+- ca69's options in the manual and its man page, and a section,
+  "Blocks placed by `.org` (`-A`)", in the chapter on segments, came
+  with this task, since `manual_ca69_options` checks them.
+
 **Tasks.**
 
-1. ca69's `-A`: blocks, their errors, `--ld-config` for them; unit and
+1. ca69's `-A`: blocks, their errors, `--ld-config` for them;
    command-line tests (the blocks' segments and addresses with
    `--dump-code`, each error, the configuration written), and a link
-   test of the configuration it writes, in all three formats.
+   test of the configuration it writes, in all three formats; ca69's
+   options in the manual and man page.
 2. cl69's `-A`, `--format` and `--fill`; `cl69_driver` cases (each
    format, by option and by extension; the errors; nothing left
-   behind); the manual, the man pages and their tests.
+   behind); the rest of the manual (the complete example, cl69's
+   chapter, getting started), the man page and their tests.
 
 ## Architecture
 
@@ -2734,9 +2759,11 @@ build installed none.
 
 **Open PRs** (2026-12-04): none.
 
-**Next:** milestone 14, absolute sources ("Absolute sources
-(milestone 14)"): its plan is the PR on the branch `m14-plan`; then
-Task 1, ca69's `-A`.
+**Milestone 14**, absolute sources ("Absolute sources (milestone
+14)"): the plan (#112); Task 1, ca69's `-A`, is the PR on the branch
+`m14-ca69-absolute` (#113).
+
+**Next:** milestone 14, Task 2: cl69's `-A`, `--format` and `--fill`.
 
 **Fixes made** outside the milestones' tasks:
 

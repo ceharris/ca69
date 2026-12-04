@@ -23,6 +23,11 @@
  * ones before (code that is copied elsewhere to run). `.reloc` goes back
  * to addresses relative to the segment. Each segment has its own region.
  *
+ * With AsmOptions.org_blocks (-A), each `.org` instead starts a block: a
+ * segment of its own, named from its address (ORG_1000), which the linker
+ * places at that address. CODE is then where nothing may go, and segments
+ * can't be chosen.
+ *
  * An instruction whose operand value is known when it is read gets its
  * size then. One whose size depends on a value that isn't known yet (a
  * forward reference, or an address after such an instruction) becomes a
@@ -75,6 +80,8 @@ typedef struct AsmOptions {
     Cpu cpu;
     bool absolute;     /* start CODE with `.org org` */
     uint16_t org;
+    bool org_blocks;   /* each `.org` starts a block, a segment of its own
+                          (-A; see above) */
     bool setdp;        /* as if `.setdp dp_page` were in effect */
     uint8_t dp_page;   /* direct page assumed for addresses (default 0) */
     bool lt_gt_bytes;  /* unary < and > mean low byte / high byte */
@@ -257,7 +264,10 @@ typedef struct AsmRun {
 typedef struct AsmSegment {
     StrId name;
     bool direct;      /* its address size is direct (`: direct`) */
-    SrcPos pos;       /* its first `.segment` (none for CODE) */
+    SrcPos pos;       /* its first `.segment` (none for CODE), or a block's
+                         `.org` */
+    bool block;       /* a block (AsmOptions.org_blocks), at `org` */
+    uint16_t org;
     uint32_t base;    /* its SYM_SEGMENT symbol */
 
     uint8_t *code;
@@ -412,6 +422,8 @@ typedef struct Asm {
     size_t nstmts;
     size_t stmts_cap;
     bool laid_out;    /* layout is done: every address is known */
+    bool before_block; /* "before the first '.org'" has been reported (-A) */
+    SrcPos stmt_pos;   /* the first token of the statement being assembled */
 
     /* The current statement, or the value in a list that '*' refers to
        (asm_mark_pc): */

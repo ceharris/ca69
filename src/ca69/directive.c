@@ -66,9 +66,24 @@ static bool size_attribute(Asm *a, SymAddrSize *size)
     return true;
 }
 
+/*
+ * Whether `directive`, which chooses a segment or a region, may be used:
+ * not with -A, whose `.org` blocks are the only segments.
+ */
+static bool segments_allowed(Asm *a, const char *directive)
+{
+    if (!a->opt.org_blocks)
+        return true;
+    diag_error(&a->dir_pos, "'%s' can't be used with -A, where each '.org' starts a segment of "
+                            "its own", directive);
+    return false;
+}
+
 /* .segment "NAME"[: direct|absolute] */
 static bool dir_segment(Asm *a)
 {
+    if (!segments_allowed(a, ".segment"))
+        return false;
     const Token *t = asm_cur(a);
     if (t->kind != TOK_STRING) {
         asm_expected(a, "segment name (a string)");
@@ -368,6 +383,8 @@ static bool dir_org(Asm *a)
 /* .reloc: back to addresses relative to the segment */
 static bool dir_reloc(Asm *a)
 {
+    if (!segments_allowed(a, ".reloc"))
+        return false;
     asm_reloc(a);
     return true;
 }
@@ -467,29 +484,31 @@ static bool dir_incbin(Asm *a)
 }
 
 /* .code, .rodata, .data, .bss: shortcuts for .segment */
-static bool shortcut(Asm *a, const char *name)
+static bool shortcut(Asm *a, const char *directive, const char *name)
 {
+    if (!segments_allowed(a, directive))
+        return false;
     return asm_switch_segment(a, strpool_intern(&a->pool, name), SYM_SIZE_NONE, &a->dir_pos);
 }
 
 static bool dir_code(Asm *a)
 {
-    return shortcut(a, "CODE");
+    return shortcut(a, ".code", "CODE");
 }
 
 static bool dir_rodata(Asm *a)
 {
-    return shortcut(a, "RODATA");
+    return shortcut(a, ".rodata", "RODATA");
 }
 
 static bool dir_data(Asm *a)
 {
-    return shortcut(a, "DATA");
+    return shortcut(a, ".data", "DATA");
 }
 
 static bool dir_bss(Asm *a)
 {
-    return shortcut(a, "BSS");
+    return shortcut(a, ".bss", "BSS");
 }
 
 /* .pushseg: save the current segment */

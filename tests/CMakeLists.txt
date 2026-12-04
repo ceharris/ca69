@@ -433,6 +433,71 @@ add_test(NAME ca69_cpu_unknown COMMAND ca69 --cpu 6502 ${CMAKE_CURRENT_SOURCE_DI
 set_tests_properties(ca69_cpu_unknown PROPERTIES
     PASS_REGULAR_EXPRESSION "--cpu needs 6809 or 6309")
 
+# -A: each .org starts a block, placed at its address by the configuration
+# that --ld-config writes. The sources are copied into the build tree, so
+# the configuration names them as given (cmake takes -A as its own option,
+# so the tests run through it use --absolute). The images are lwasm's for the
+# same program, written at its addresses (tests/data/absolute/README.md).
+set(ABS_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/absolute)
+foreach(f blocks.s blocks.inc errors.s code-first.s same.s)
+    configure_file(data/absolute/${f} ${ABS_TEST_DIR}/${f} COPYONLY)
+endforeach()
+set(ABS_DATA ${CMAKE_CURRENT_SOURCE_DIR}/data/absolute)
+# absolute_test(<name> <expected-file> <command> [args...] [THEN ...]), as
+# ca69_output_test, in ABS_TEST_DIR, with the expected file in data/absolute.
+function(absolute_test name expected)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/run_and_compare.cmake
+                ${ABS_DATA}/${expected} ${ARGN}
+        WORKING_DIRECTORY ${ABS_TEST_DIR})
+endfunction()
+absolute_test(ca69_absolute_blocks blocks.code
+    $<TARGET_FILE:ca69> --absolute --dump-code blocks.s)
+absolute_test(ca69_absolute_ld_config blocks.cfg
+    ${CMAKE_COMMAND} -E rm -f blocks.o blocks.cfg
+    THEN $<TARGET_FILE:ca69> --absolute --ld-config blocks.cfg blocks.s
+    THEN ${CMAKE_COMMAND} -E cat blocks.cfg)
+# The configuration links the blocks in each format: a raw image with the
+# gaps filled, and S-records and Intel HEX of the initialized bytes. The
+# other formats and fill are made from it as cl69 -A makes them.
+set(ABS_FORMAT ${CMAKE_CURRENT_SOURCE_DIR}/absolute_format.cmake)
+foreach(case "bin;bin;$00;blocks.bin" "fill;bin;$EA;blocks-fill.bin"
+             "srec;srec;$00;blocks.s19" "ihex;ihex;$00;blocks.hex")
+    list(GET case 0 name)
+    list(GET case 1 format)
+    list(GET case 2 fill)
+    list(GET case 3 image)
+    absolute_test(ca69_absolute_link_${name} ../empty.out
+        ${CMAKE_COMMAND} -E rm -f link-${name}.o link-${name}.cfg link-${name}.out
+        THEN $<TARGET_FILE:ca69> --absolute -o link-${name}.o --ld-config link-${name}.cfg blocks.s
+        THEN ${CMAKE_COMMAND} -DIN=link-${name}.cfg -DOUT=link-${name}-${format}.cfg
+             -DFORMAT=${format} -DFILL=${fill} -P ${ABS_FORMAT}
+        THEN $<TARGET_FILE:ld69> --config link-${name}-${format}.cfg -o link-${name}.out
+             link-${name}.o
+        THEN ${CMAKE_COMMAND} -E compare_files link-${name}.out ${ABS_DATA}/${image})
+endforeach()
+# A second block at an address gets a name of its own; an empty block
+# isn't in the object or the configuration.
+absolute_test(ca69_absolute_same_address same.code
+    $<TARGET_FILE:ca69> --absolute --dump-code same.s)
+add_test(NAME ca69_absolute_errors COMMAND ca69 -A errors.s WORKING_DIRECTORY ${ABS_TEST_DIR})
+set_tests_properties(ca69_absolute_errors PROPERTIES
+    PASS_REGULAR_EXPRESSION "^errors.s:2:1: error: a label before the first '\\.org' \\(with -A, a block starts at each '\\.org', which gives its address\\)\r?
+errors.s:8:9: error: '\\.segment' can't be used with -A, where each '\\.org' starts a segment of its own\r?
+errors.s:9:9: error: '\\.reloc' can't be used with -A, [^\n]*\r?
+errors.s:10:9: error: '\\.data' can't be used with -A, [^\n]*\r?
+errors.s:6:9: error: block [$]1004-[$]1004 overlaps block [$]1000-[$]1007\r?
+errors.s:4:9: note: block [$]1000-[$]1007 starts here\r?
+$")
+add_test(NAME ca69_absolute_code_first COMMAND ca69 -A code-first.s
+    WORKING_DIRECTORY ${ABS_TEST_DIR})
+set_tests_properties(ca69_absolute_code_first PROPERTIES
+    PASS_REGULAR_EXPRESSION "^code-first.s:2:9: error: code before the first '\\.org' [^\n]*\r?\n$")
+add_test(NAME ca69_absolute_with_dialect COMMAND ca69 -A --dialect as9 same.s
+    WORKING_DIRECTORY ${ABS_TEST_DIR})
+set_tests_properties(ca69_absolute_with_dialect PROPERTIES
+    PASS_REGULAR_EXPRESSION "-A can't be used with --dialect")
+
 # Object files: ca69 writes them and od69 prints them. The sources are
 # copied into the build tree and named relative to it, so the names that
 # od69 prints don't depend on where the tree is.
@@ -1492,7 +1557,7 @@ set_tests_properties(ca69_unknown_dialect PROPERTIES PASS_REGULAR_EXPRESSION
 add_test(NAME ca69_ld_config_needs_dialect COMMAND ca69 --ld-config x.cfg sample.asm
     WORKING_DIRECTORY ${TR69_TEST_DIR})
 set_tests_properties(ca69_ld_config_needs_dialect PROPERTIES PASS_REGULAR_EXPRESSION
-    "--ld-config writes the configuration of a translation: it needs --dialect")
+    "--ld-config writes the configuration of a translation or of -A's blocks: it needs --dialect or -A")
 add_test(NAME ca69_dialect_feature_needs_dialect
     COMMAND ca69 --dialect-feature parentheses sample.asm WORKING_DIRECTORY ${TR69_TEST_DIR})
 set_tests_properties(ca69_dialect_feature_needs_dialect PROPERTIES PASS_REGULAR_EXPRESSION
