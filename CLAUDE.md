@@ -26,9 +26,13 @@ Claude's per-machine memory directory:
   `main` when no open PR is a natural home for them. If one is, include them
   in it.
 - Stacked PRs (one based on another PR's branch) are merged into that branch,
-  not `main`, unless the base branch is deleted first. Before a stacked PR is
-  merged, retarget it with `gh pr edit <n> --base main` once its base PR has
-  merged. Prefer not stacking when the work can wait.
+  not `main`, unless the base branch is deleted first. The repository
+  deletes a PR's branch when it merges ("Automatically delete head
+  branches", on since 2026-12-04), and GitHub then retargets the PRs
+  based on it to `main`; still check a stacked PR's base (`gh pr view
+  <n> --json baseRefName`) before merging it, and retarget it with
+  `gh pr edit <n> --base main` if it hasn't been. Prefer not stacking
+  when the work can wait.
 - "PR reviewed with comments" means the user has finished reviewing a PR
   without merging it, and left review comments on it, at the top level or
   inline on the code. Read both kinds: `gh pr view <n> --comments` shows
@@ -267,6 +271,9 @@ Done since:
   the manual runs only its build. The repository's Pages source is
   "GitHub Actions".
 - Dependabot alerts and private vulnerability reporting are on.
+- A PR's branch is deleted on GitHub when it merges
+  (`gh repo edit --delete-branch-on-merge`); delete the local branch
+  with `git branch -d` and `git fetch --prune`.
 - `main` has a ruleset (see "Workflow").
 - CI runs macOS and Windows on every PR and push (see "Workflow").
 - The VS Code extension is published as `ceharris.ca69`: on Open VSX
