@@ -302,7 +302,9 @@ Done since:
   (token stream with lookahead and a filter), `exprparse` (expression parser), `symtab` (symbol
   table and scopes), `asm` (statements, segments, fragments and layout, fixups), `insn`
   (instruction operands and encoding), `directive` (directives), `cond`
-  (conditional assembly), `macro` (macro definitions and expansions,
+  (conditional assembly), `blocks` (`-A`'s blocks: their overlaps and
+  the linker configuration that places them), `macro` (macro
+  definitions and expansions,
   `.repeat`), `define` (`.define`, replaced as tokens are read),
   `tokfunc` (the token functions `.concat`, `.left`, `.sprintf`, ...,
   run as tokens become current),
@@ -375,7 +377,10 @@ Done since:
   the tests of linking libraries (its README), and
   `tests/link/dbgfile/` the debug file's (its README says how it was
   checked against ld65's). cmake also takes `-L`
-  as its own option, so a test of ld69's `-L` runs ld69 directly.
+  as its own option, so a test of ld69's `-L` runs ld69 directly, and
+  `-A`, so tests run through cmake give ca69 `--absolute`.
+- `tests/data/absolute/` — the tests of `ca69 -A` (its README: the
+  images checked against lwasm).
 - `tests/golden/` — golden instruction-encoding files; format in its README.
   `test_encoding` compares ca69 with the files listed in
   `CA69_ENCODING_FILES` (`tests/CMakeLists.txt`).
