@@ -2734,7 +2734,7 @@ tasks, each its own PR; the PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-04 (#115 merged: cl69 -e).
+*Updated 2026-12-04 (#116 merged; release 1.1.0).
 Update this section whenever a PR merges.*
 
 **Milestones 0 to 14 are done**, each as tasks merged one PR at a time:
@@ -2789,6 +2789,17 @@ build installed none.
 14)"): `ca69 -A` and `cl69 -A`, so a source whose `.org`s place its
 bytes builds with no configuration of the user's (`cl69 -A -o
 prog.s19 prog.s`).
+
+**Release 1.1.0** (#116, tag `v1.1.0` on its merge, 2026-12-04): a
+minor version (the user's choice), for milestone 14 and `cl69 -e`, with
+nothing that worked in 1.0.0 changed, and the object and library
+formats unchanged. The release check passed (run 47327248600), and so
+did CI on macOS and Windows (run 47326356746, and #116's own); the
+manual and man pages built, their links checked. `.version` is now
+$0101. The GitHub release's notes list what is new since 1.0.0. The
+extension's 1.1.0 was published to Open VSX by `vscode-publish.yml`
+(run 47327858817), which attached `ca69-1.1.0.vsix` to the release for
+the user to upload to the Visual Studio Marketplace.
 
 **Open PRs** (2026-12-04): none.
 
