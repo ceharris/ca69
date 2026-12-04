@@ -2743,7 +2743,7 @@ tasks, each its own PR; the PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-04 (#116 merged; release 1.1.0).
+*Updated 2026-12-04 (#117 merged).
 Update this section whenever a PR merges.*
 
 **Milestones 0 to 14 are done**, each as tasks merged one PR at a time:
@@ -2835,6 +2835,10 @@ choose.
 - **`cl69 -e`** (the user's decision): ld69's entry point as a cl69
   option, given to ld69 as `-m` and the like are, and `start` when it
   has no symbol (#115).
+- **A VS Code build task for `cl69 -A`** (#117): the `cl69` task
+  type's `absolute`, and "build *file* by its .org blocks" detected
+  for a source with a `.org` (see "The VS Code extension and cl69 (milestone 13)").
+  Not yet in a release.
 
 **Fixes to make** (each a small PR of its own, when the user says):
 none at present.
