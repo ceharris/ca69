@@ -72,6 +72,10 @@ static void usage(FILE *out)
           "  --obj FILE         Link the object file FILE\n"
           "  --obj-path DIR     Look for object files in DIR too\n"
           "  --start-addr ADDR  Set %S in the configuration, as ld69's -S does\n"
+          "  -e [SYM], --entry [SYM]\n"
+          "                     Give the entry point, a symbol or an address, for\n"
+          "                     S-records, Intel HEX and FLEX binaries; without SYM,\n"
+          "                     the symbol start\n"
           "  -Wl OPTIONS, --ld-args OPTIONS\n"
           "                     Give ld69 OPTIONS, separated by commas\n"
           "                     (-Wl --dbgfile,prog.dbg)\n"
@@ -355,6 +359,14 @@ static bool parse(int argc, char **argv, Options *o, int *status)
         } else if (strcmp(arg, "-Wl") == 0 || strcmp(arg, "--ld-args") == 0) {
             if ((v = option_arg(argc, argv, &i, "ld69's options")))
                 add_list(&o->ld_args, v, &o->lists);
+        } else if (strcmp(arg, "-e") == 0 || strcmp(arg, "--entry") == 0) {
+            /* The next word is the entry point unless it is an option or
+               a file (a symbol or an address has no extension). */
+            const char *next = i + 1 < argc ? argv[i + 1] : NULL;
+            if (next && next[0] != '-' && kind_of(next) == FILE_OTHER)
+                add2(&o->ld_args, "-e", argv[++i]);
+            else
+                add2(&o->ld_args, "-e", "start");
         } else if (strcmp(arg, "--obj") == 0) {
             if ((v = option_arg(argc, argv, &i, "a file name"))) {
                 add(&o->files, v);

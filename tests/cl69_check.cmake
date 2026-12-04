@@ -146,6 +146,24 @@ expect_made(blocks.out)
 expect_image(blocks.out "${ihex}")
 cl69(0 -A --format bin -o blocks.s19 blocks.s)
 expect_image(blocks.s19 "bd2006390000860539")
+# -e goes to ld69: the S9 record's address.
+cl69(0 -A -o entry.s19 -e 0x2000 blocks.s)
+expect_image(entry.s19 "5331303732303030424432303036333942430d0a533130363230303638363035333930460d0a533930333230303044430d0a")
+cl69(0 -A -o entry.s19 --entry $2006 blocks.s)
+expect_image(entry.s19 "5331303732303030424432303036333942430d0a533130363230303638363035333930460d0a533930333230303644360d0a")
+
+# Without a symbol, -e is -e start, whatever follows it: an option, a
+# file, or nothing. entry.s exports start, at $3000; blocks.s doesn't.
+set(entry "5331303433303030333939320d0a533930333330303043430d0a")
+cl69(0 -A -o entry.s19 -e entry.s)
+expect_image(entry.s19 "${entry}")
+cl69(0 -A -o entry.s19 entry.s -e)
+expect_image(entry.s19 "${entry}")
+cl69(0 -A -o entry.s19 --entry -g entry.s)
+expect_image(entry.s19 "${entry}")
+cl69(1 -A -o entry.s19 -e blocks.s)
+expect_message("'start' is imported by -e, but nothing exports it")
+
 # -A with -c only assembles, with -A's segments.
 cl69(0 -A -c blocks.s)
 expect_made(blocks.o)
