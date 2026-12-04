@@ -2798,8 +2798,8 @@ did CI on macOS and Windows (run 47326356746, and #116's own); the
 manual and man pages built, their links checked. `.version` is now
 $0101. The GitHub release's notes list what is new since 1.0.0. The
 extension's 1.1.0 was published to Open VSX by `vscode-publish.yml`
-(run 47327858817), which attached `ca69-1.1.0.vsix` to the release for
-the user to upload to the Visual Studio Marketplace.
+(run 47327858817), which attached `ca69-1.1.0.vsix` to the release;
+the user uploaded it to the Visual Studio Marketplace (2026-12-04).
 
 **Open PRs** (2026-12-04): none.
 
