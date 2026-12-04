@@ -2734,7 +2734,7 @@ tasks, each its own PR; the PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-04 (#114 merged: milestone 14 done).
+*Updated 2026-12-04 (#115 merged: cl69 -e).
 Update this section whenever a PR merges.*
 
 **Milestones 0 to 14 are done**, each as tasks merged one PR at a time:
@@ -2814,8 +2814,7 @@ choose.
   stated minimum is 22.
 - **`cl69 -e`** (the user's decision): ld69's entry point as a cl69
   option, given to ld69 as `-m` and the like are, and `start` when it
-  has no symbol; the PR on the branch
-  `cl69-entry` (#115).
+  has no symbol (#115).
 
 **Fixes to make** (each a small PR of its own, when the user says):
 none at present.
