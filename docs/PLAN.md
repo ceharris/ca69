@@ -2783,7 +2783,7 @@ build installed none.
 **Milestone 14**, absolute sources ("Absolute sources (milestone
 14)"): the plan (#112) and Task 1, ca69's `-A` (#113), have merged;
 Task 2, cl69's `-A`, `--format` and `--fill`, is the PR on the branch
-`m14-cl69-absolute`.
+`m14-cl69-absolute` (#114).
 
 **Next:** when Task 2 merges, milestone 14 is done, and what comes
 next is the user's to choose.
