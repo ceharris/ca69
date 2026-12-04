@@ -2578,7 +2578,8 @@ PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-04 (#109 merged; the extension on Open VSX).
+*Updated 2026-12-04 (#110 and #111 merged; the man pages built
+whenever pandoc is found).
 Update this section whenever a PR merges.*
 
 **Milestones 0 to 13 are done**, each as tasks merged one PR at a time:
@@ -2622,9 +2623,13 @@ the ruleset requires those jobs too); and the VS Code extension
 published (#108): 1.0.0 on the Visual Studio Marketplace by the user,
 from the `.vsix` on the release, and on Open VSX by the workflow,
 listed once the namespace `ceharris` was claimed and verified
-(2026-12-04). The manual and the README install it from there (#109).
+(2026-12-04). The manual and the README install it from there (#109,
+and on Open VSX, #110). The man pages are their own target, `man`,
+made by every build that finds pandoc and installed with the tools
+(#111): before, only the manual's build made them, so the README's
+build installed none.
 
-**Open PRs** (2026-12-04): Open VSX in the manual and the README.
+**Open PRs** (2026-12-04): none.
 
 **Next:** no milestone is planned. What comes next is the user's to
 choose.
