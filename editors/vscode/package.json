@@ -2,7 +2,7 @@
   "name": "ca69",
   "displayName": "ca69 Assembler Language Support (6809/6309)",
   "description": "Syntax highlighting, hover, completion, outline, go to definition, build tasks and problem matchers for ca69, the 6809/6309 assembler, and ld69's configuration files.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "publisher": "ceharris",
   "license": "MIT",
   "icon": "images/icon.png",
