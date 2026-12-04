@@ -2421,7 +2421,9 @@ it made unless `-c`.
   `--entry` (the user's decision, 2026-12-04, after milestone 14: an
   `-A` program loaded through a monitor wants an entry point, and
   `-Wl -e,start` read as if `-e` were cl69's; cl65 has none, ld65
-  having no entry point). Not `-t` (no targets),
+  having no entry point). `-e` without a symbol (the next word an
+  option or a file, or none) is `-e start` (the user's decision): if
+  nothing exports `start`, ld69 says so. Not `-t` (no targets),
   `-v`, or `-D` and the C compiler's options; ca69's and ld69's other
   options go through `-Wa` and `-Wl`.
 - **Decided, differing from cl65:** options apply to every file,
@@ -2811,7 +2813,8 @@ choose.
 - **`@vscode/vsce` 4** (#97), which needs Node.js 22, so the extension's
   stated minimum is 22.
 - **`cl69 -e`** (the user's decision): ld69's entry point as a cl69
-  option, given to ld69 as `-m` and the like are; the PR on the branch
+  option, given to ld69 as `-m` and the like are, and `start` when it
+  has no symbol; the PR on the branch
   `cl69-entry` (#115).
 
 **Fixes to make** (each a small PR of its own, when the user says):

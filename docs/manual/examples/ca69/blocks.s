@@ -5,7 +5,7 @@
 ACIA_STATUS = $A000
 ACIA_DATA   = $A001
 
-        .export start           ; the entry point (-e start)
+        .export start           ; the entry point (-e start, or -e)
 
         .org    $1000           ; the program
 start:  ldx     #message
