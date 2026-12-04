@@ -2818,8 +2818,8 @@ as `vscode_grammar_words` requires, and are otherwise 1.1.0's.
 and so did CI on macOS and Windows (run 47332735462); the manual and
 man pages built, their links checked. `vscode-publish.yml` (run
 47332914101) published the extension's 1.1.1 to Open VSX and attached
-`ca69-1.1.1.vsix` to the release, for the user to upload to the
-Visual Studio Marketplace.
+`ca69-1.1.1.vsix` to the release; the user uploaded it to the
+Visual Studio Marketplace (2026-12-04).
 
 **Open PRs** (2026-12-04): none.
 
