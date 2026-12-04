@@ -146,6 +146,12 @@ expect_made(blocks.out)
 expect_image(blocks.out "${ihex}")
 cl69(0 -A --format bin -o blocks.s19 blocks.s)
 expect_image(blocks.s19 "bd2006390000860539")
+# -e goes to ld69: the S9 record's address.
+cl69(0 -A -o entry.s19 -e 0x2000 blocks.s)
+expect_image(entry.s19 "5331303732303030424432303036333942430d0a533130363230303638363035333930460d0a533930333230303044430d0a")
+cl69(0 -A -o entry.s19 --entry $2006 blocks.s)
+expect_image(entry.s19 "5331303732303030424432303036333942430d0a533130363230303638363035333930460d0a533930333230303644360d0a")
+
 # -A with -c only assembles, with -A's segments.
 cl69(0 -A -c blocks.s)
 expect_made(blocks.o)

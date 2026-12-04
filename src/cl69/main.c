@@ -72,6 +72,9 @@ static void usage(FILE *out)
           "  --obj FILE         Link the object file FILE\n"
           "  --obj-path DIR     Look for object files in DIR too\n"
           "  --start-addr ADDR  Set %S in the configuration, as ld69's -S does\n"
+          "  -e SYM, --entry SYM\n"
+          "                     Give the entry point, a symbol or an address, for\n"
+          "                     S-records, Intel HEX and FLEX binaries\n"
           "  -Wl OPTIONS, --ld-args OPTIONS\n"
           "                     Give ld69 OPTIONS, separated by commas\n"
           "                     (-Wl --dbgfile,prog.dbg)\n"
@@ -288,6 +291,7 @@ static const PassedOption passed[] = {
     { "-L", "--lib-path", "-L", "a directory", true },
     { "--obj-path", NULL, "--obj-path", "a directory", true },
     { "--start-addr", NULL, "-S", "an address", true },
+    { "-e", "--entry", "-e", "a symbol or an address", true },
 };
 
 /* Read the command line into `o`; false if it was wrong (reported), or for -h and -V. */

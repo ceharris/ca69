@@ -2417,7 +2417,11 @@ it made unless `-c`.
   `-C`/`--config`, `-g`, `-l`, `-m`, `-vm`, `-Ln`, `-u`, `-L`, `--cpu`,
   `--feature`, `-I`/`--asm-include-dir`, `--bin-include-dir`,
   `--asm-define`, `-Wa` and `-Wl` (lists split at commas),
-  `--obj-path`, `--lib-path`, `--cfg-path`. Not `-t` (no targets),
+  `--obj-path`, `--lib-path`, `--cfg-path`; and ld69's `-e` /
+  `--entry` (the user's decision, 2026-12-04, after milestone 14: an
+  `-A` program loaded through a monitor wants an entry point, and
+  `-Wl -e,start` read as if `-e` were cl69's; cl65 has none, ld65
+  having no entry point). Not `-t` (no targets),
   `-v`, or `-D` and the C compiler's options; ca69's and ld69's other
   options go through `-Wa` and `-Wl`.
 - **Decided, differing from cl65:** options apply to every file,
@@ -2525,8 +2529,8 @@ per block, would put a raw image's blocks end to end.)
   only with `-A` and no `-C`; otherwise each is an error.
 - More than one source, or any object or library given with it, is an
   error with `-A`. `-c -A` assembles only, as `-c` does.
-- The entry point for S-records and Intel HEX is ld69's `-e`, given
-  with `-Wl -e,start`.
+- The entry point for S-records and Intel HEX is ld69's `-e`, which
+  cl69 takes itself (`-e start`; see "cl69").
 - So `cl69 -A -o prog.s19 prog.s` makes S-records from `prog.s` with
   one command.
 
@@ -2806,6 +2810,9 @@ choose.
   user's decision): see "The a09 dialect (milestone 11)".
 - **`@vscode/vsce` 4** (#97), which needs Node.js 22, so the extension's
   stated minimum is 22.
+- **`cl69 -e`** (the user's decision): ld69's entry point as a cl69
+  option, given to ld69 as `-m` and the like are; the PR on the branch
+  `cl69-entry`.
 
 **Fixes to make** (each a small PR of its own, when the user says):
 none at present.

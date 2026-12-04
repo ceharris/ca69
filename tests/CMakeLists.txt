@@ -132,8 +132,7 @@ foreach(example scopes segments macros structs)
         WORKING_DIRECTORY ${MANUAL_DIR}/examples/ca69)
 endforeach()
 # The example of -A, built with cl69 as its chapter shows, in a copy in
-# the build tree (cmake takes -A and -Wl as its own options, so the long
-# forms).
+# the build tree (cmake takes -A as its own option, so the long forms).
 set(dir ${CMAKE_CURRENT_BINARY_DIR}/manual-ca69-blocks)
 file(MAKE_DIRECTORY ${dir})
 add_test(NAME manual_ca69_blocks
@@ -141,7 +140,7 @@ add_test(NAME manual_ca69_blocks
             ${MANUAL_DIR}/examples/ca69/blocks.s19
             ${CMAKE_COMMAND} -E copy ${MANUAL_DIR}/examples/ca69/blocks.s .
             THEN ${CMAKE_COMMAND} -E rm -f blocks.s19
-            THEN $<TARGET_FILE:cl69> --absolute -o blocks.s19 --ld-args --entry,start blocks.s
+            THEN $<TARGET_FILE:cl69> --absolute -o blocks.s19 --entry start blocks.s
             THEN ${CMAKE_COMMAND} -E cat blocks.s19
     WORKING_DIRECTORY ${dir})
 # The ld69 example: two modules linked for a ROM, each output compared

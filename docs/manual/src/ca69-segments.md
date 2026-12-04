@@ -125,7 +125,7 @@ writes one, links with it, and deletes it.
 ```
 
 ```
-cl69 -A -o blocks.s19 -Wl -e,start blocks.s
+cl69 -A -o blocks.s19 -e start blocks.s
 ```
 
 writes the program as S-records, which a monitor's loader puts at
@@ -167,4 +167,5 @@ format, say) or keep and use again, with `ld69` or `cl69 -C`.
 - Blocks that overlap are an error, reserved space included, reported
   at the later block's `.org`.
 - A source assembled with `-A` is a whole program, linked alone.
-- An entry point, `ld69`'s `-e`, must be exported, as `start` is here.
+- An entry point, given with `-e` (to `cl69` or `ld69`), must be
+  exported, as `start` is here.
