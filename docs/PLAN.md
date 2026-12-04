@@ -2743,7 +2743,7 @@ tasks, each its own PR; the PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-04 (#117 merged).
+*Updated 2026-12-04 (#118 merged; release 1.1.1).
 Update this section whenever a PR merges.*
 
 **Milestones 0 to 14 are done**, each as tasks merged one PR at a time:
@@ -2810,6 +2810,17 @@ extension's 1.1.0 was published to Open VSX by `vscode-publish.yml`
 (run 47327858817), which attached `ca69-1.1.0.vsix` to the release;
 the user uploaded it to the Visual Studio Marketplace (2026-12-04).
 
+**Release 1.1.1** (#118, tag `v1.1.1` on its merge, 2026-12-04): a
+patch version for the VS Code extension's build task for `cl69 -A`
+(#117), the user's request; the tools take the extension's version,
+as `vscode_grammar_words` requires, and are otherwise 1.1.0's.
+`.version` stays $0101. The release check passed (run 47331896374),
+and so did CI on macOS and Windows (run 47332735462); the manual and
+man pages built, their links checked. `vscode-publish.yml` (run
+47332914101) published the extension's 1.1.1 to Open VSX and attached
+`ca69-1.1.1.vsix` to the release, for the user to upload to the
+Visual Studio Marketplace.
+
 **Open PRs** (2026-12-04): none.
 
 **Next:** no milestone is planned. What comes next is the user's to
@@ -2838,7 +2849,7 @@ choose.
 - **A VS Code build task for `cl69 -A`** (#117): the `cl69` task
   type's `absolute`, and "build *file* by its .org blocks" detected
   for a source with a `.org` (see "The VS Code extension and cl69 (milestone 13)").
-  Not yet in a release.
+  In release 1.1.1.
 
 **Fixes to make** (each a small PR of its own, when the user says):
 none at present.

@@ -231,7 +231,7 @@ cmake --build build-manual --target manual
 
 ## Releasing
 
-The last release is 1.1.0 (tag `v1.1.0`, 2026-12-04). Before one:
+The last release is 1.1.1 (tag `v1.1.1`, 2026-12-04). Before one:
 
 1. Run the release check: `gh workflow run release-check.yml --ref
    <branch>` (`.github/workflows/release-check.yml`: GCC and Clang,
