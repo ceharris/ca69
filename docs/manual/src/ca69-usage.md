@@ -47,6 +47,7 @@ it in the same word (`-DDEBUG`).
 | Option | |
 |---|---|
 | `-o FILE` | Write the object file to `FILE`. |
+| `-A`, `--absolute` | Make each `.org` start a block of its own, which the linker places at the `.org`'s address, and allow no segments: see [Blocks placed by `.org`](ca69-segments.md#blocks-placed-by-org--a). |
 
 ### The CPU
 
@@ -150,7 +151,7 @@ source does the same as `-g`.
 |---|---|
 | `--dialect NAME` | The source is written for a legacy assembler: `as9`, the Motorola freeware 6809 assembler, `a09`, L. C. Benschop's and Hermann Seib's, or `asmb`, TSC's 6809 assembler under FLEX. It is translated as `tr69` translates it, and assembled. Messages give the original's file and line numbers, and the listing shows the translated lines. |
 | `--dialect-feature NAME` | With `--dialect`, read the dialect with an extension: `parentheses`, for terms grouped in `(` and `)`. |
-| `--ld-config FILE` | With `--dialect`, also write to `FILE` the linker configuration that the translation implies: each `ORG` at its address, in S-records, or in a FLEX binary for `asmb`. |
+| `--ld-config FILE` | With `--dialect`, also write to `FILE` the linker configuration that the translation implies: each `ORG` at its address, in S-records, or in a FLEX binary for `asmb`. With `-A`, the configuration that places the blocks (see [Blocks placed by `.org`](ca69-segments.md#blocks-placed-by-org--a)). |
 
 [Legacy dialects](ca69-dialects.md) says more, and the chapter on
 [tr69](tr69.md) describes the translation.
