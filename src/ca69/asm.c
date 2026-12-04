@@ -1,9 +1,11 @@
 #include "ca69/asm.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "ca69/blocks.h"
 #include "ca69/cond.h"
 #include "ca69/define.h"
 #include "ca69/directive.h"
@@ -188,9 +190,50 @@ static void start_region(Asm *a, bool absolute, uint16_t addr)
     sg->org_variable = 0;
 }
 
+/*
+ * With -A, start a block at `addr`: a segment of its own named from the
+ * address, ORG_1000 (ORG_1000_2 and so on for another at the same one).
+ */
+static void start_block(Asm *a, uint16_t addr)
+{
+    char name[32];
+    snprintf(name, sizeof name, "ORG_%04X", (unsigned)addr);
+    StrId id = strpool_intern(&a->pool, name);
+    for (unsigned n = 2;; n++) {
+        bool taken = false;
+        for (size_t i = 0; i < a->nsegs && !taken; i++)
+            taken = a->segs[i].name == id;
+        if (!taken)
+            break;
+        snprintf(name, sizeof name, "ORG_%04X_%u", (unsigned)addr, n);
+        id = strpool_intern(&a->pool, name);
+    }
+    a->cur_seg = add_segment(a, id, false, &a->dir_pos);
+    AsmSegment *sg = cur_seg(a);
+    sg->block = true;
+    sg->org = addr;
+}
+
 void asm_org(Asm *a, uint16_t addr)
 {
+    if (a->opt.org_blocks)
+        start_block(a, addr);
     start_region(a, true, addr);
+}
+
+/*
+ * With -A, whether `what` (code, a label, '*') at `pos` is in a block; if
+ * not, it is before the first `.org`, which is reported once.
+ */
+static bool in_block(Asm *a, const char *what, const SrcPos *pos)
+{
+    if (!a->opt.org_blocks || cur_seg(a)->block)
+        return true;
+    if (!a->before_block)
+        diag_error(pos, "%s before the first '.org' (with -A, a block starts at each '.org', "
+                        "which gives its address)", what);
+    a->before_block = true;
+    return false;
 }
 
 void asm_reloc(Asm *a)
@@ -419,6 +462,7 @@ static uint32_t ref_symbol(void *ctx, const SymRefSyntax *ref, const SrcPos *pos
 static uint32_t statement_label(Asm *a, const SrcPos *pos)
 {
     if (a->stmt_sym == 0) {
+        in_block(a, "'*'", pos);
         a->stmt_sym = symtab_add_hidden(&a->syms, strpool_intern(&a->pool, "*"), pos);
         place_label(a, symtab_get(&a->syms, a->stmt_sym));
     }
@@ -672,6 +716,7 @@ static void check_room(Asm *a, AsmSegment *sg, uint32_t at, uint32_t addr, uint6
 
 void asm_emit_byte(Asm *a, uint8_t b)
 {
+    in_block(a, "code", &a->stmt_pos);
     AsmSegment *sg = cur_seg(a);
     check_room(a, sg, sg->size, sg->pc, 1, &asm_cur(a)->pos);
     sg->code = xgrow(sg->code, &sg->code_cap, sg->ncode + 1, 1);
@@ -1115,6 +1160,7 @@ void asm_emit_sizable(Asm *a, const AsmForm *forms, int nforms, Expr *imm,
     s.expr = e;
     s.pos = *pos;
     s.dp = a->dp;
+    in_block(a, "code", &a->stmt_pos);
 
     /*
      * A value known only at link time needs the largest form, whatever it
@@ -1143,6 +1189,7 @@ void asm_reserve(Asm *a, uint32_t count, int fill, const SrcPos *pos)
     AsmSegment *sg = cur_seg(a);
     if (count == 0)
         return;
+    in_block(a, "reserved space", &a->stmt_pos);
     check_room(a, sg, sg->size, sg->pc, count, pos);
     if (fill < 0) {
         add_frag(sg, FRAG_SPACE, count);
@@ -1160,6 +1207,7 @@ static uint32_t padding(uint32_t addr, uint32_t align)
 
 void asm_align(Asm *a, uint32_t align, int fill, const SrcPos *pos)
 {
+    in_block(a, "'.align'", &a->stmt_pos);
     AsmSegment *sg = cur_seg(a);
     if (!in_org(sg) && align > sg->align)
         sg->align = align;
@@ -1461,6 +1509,7 @@ static uint32_t define_label(Asm *a, const DefName *name)
     Symbol *s = define_name(a, name, SYM_LABEL);
     if (!s)
         return 0;
+    in_block(a, "a label", &name->pos);
     place_label(a, s);
     return symtab_handle(&a->syms, s);
 }
@@ -1471,6 +1520,7 @@ void asm_open_scope(Asm *a, StrId name, bool proc, const SrcPos *pos)
     if (proc) {
         Symbol *s = symtab_define(&a->syms, name, SYM_LABEL, pos);
         if (s) {
+            in_block(a, "a label", pos);
             place_label(a, s);
             label = symtab_handle(&a->syms, s);
         }
@@ -1712,6 +1762,7 @@ static void statement(Asm *a)
     size_t nvariable = sg->nvariable;
     uint32_t size = sg->size;
     Token first = *asm_cur(a);
+    a->stmt_pos = first.pos;
     bool ok = true;
 
     if (first.kind == TOK_IDENT && macro_find(a, first.str)) {
@@ -1745,8 +1796,10 @@ static void statement(Asm *a)
         }
     } else if (first.kind == TOK_COLON) {
         Symbol *s = symtab_define_unnamed(&a->syms, &first.pos);
-        if (s)
+        if (s) {
+            in_block(a, "a label", &first.pos);
             place_label(a, s);
+        }
         asm_advance(a);
         ok = instruction(a);
     } else {
@@ -1872,6 +1925,8 @@ bool asm_assemble_mapped(Asm *a, const char *name, const char *text, size_t len,
     resolve_fixups(a, errors_before);
     check_asserts(a);
     check_setdp_segments(a);
+    if (a->opt.org_blocks)
+        blocks_check(a);
     sort_asserts(a);
     return diag_error_count() == errors_before;
 }
