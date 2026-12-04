@@ -2570,7 +2570,7 @@ PRs and their history are on GitHub.
 
 ## Current status
 
-*Updated 2026-12-03 (#107 and #108 merged; the extension published).
+*Updated 2026-12-04 (#109 merged; the extension on Open VSX).
 Update this section whenever a PR merges.*
 
 **Milestones 0 to 13 are done**, each as tasks merged one PR at a time:
@@ -2612,11 +2612,11 @@ and private vulnerability reporting; and CI on macOS and Windows for
 every PR (#107; the user's decision, now that runners are free, and
 the ruleset requires those jobs too); and the VS Code extension
 published (#108): 1.0.0 on the Visual Studio Marketplace by the user,
-from the `.vsix` on the release, and uploaded to Open VSX by the
-workflow, which lists it once the namespace `ceharris` is claimed and
-verified (`CLAUDE.md`, "The public repository").
+from the `.vsix` on the release, and on Open VSX by the workflow,
+listed once the namespace `ceharris` was claimed and verified
+(2026-12-04). The manual and the README install it from there (#109).
 
-**Open PRs** (2026-12-03): none.
+**Open PRs** (2026-12-04): Open VSX in the manual and the README.
 
 **Next:** no milestone is planned. What comes next is the user's to
 choose.

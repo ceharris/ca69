@@ -269,19 +269,14 @@ Done since:
 - CI runs macOS and Windows on every PR and push (see "Workflow").
 - The VS Code extension is published as `ceharris.ca69`: on Open VSX
   by `.github/workflows/vscode-publish.yml` (the secret `OVSX_PAT`;
-  the namespace `ceharris` was made with `ovsx create-namespace`), and
+  the namespace `ceharris` was made with `ovsx create-namespace`, then
+  claimed and verified through an issue on
+  `github.com/EclipseFdn/open-vsx.org`, which Open VSX needs before it
+  lists a namespace's extensions), and
   on the Visual Studio Marketplace by the user, uploading the `.vsix`
   that the workflow attaches to the release (there is no `VSCE_PAT`
   secret, so the workflow skips that marketplace). Both scan a new
   version before listing it.
-
-Still to do: Open VSX lists the namespace's extensions only once the
-namespace is claimed and verified, by an issue the user opens with the
-"Claim namespace ownership" template on
-`github.com/EclipseFdn/open-vsx.org` (handled by the Eclipse
-Foundation's staff). 1.0.0 is uploaded; if it doesn't appear once the
-namespace is verified, publish it again with `gh workflow run
-vscode-publish.yml -f tag=v1.0.0`.
 
 ## Layout
 
