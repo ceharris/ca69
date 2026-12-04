@@ -2812,7 +2812,7 @@ choose.
   stated minimum is 22.
 - **`cl69 -e`** (the user's decision): ld69's entry point as a cl69
   option, given to ld69 as `-m` and the like are; the PR on the branch
-  `cl69-entry`.
+  `cl69-entry` (#115).
 
 **Fixes to make** (each a small PR of its own, when the user says):
 none at present.
