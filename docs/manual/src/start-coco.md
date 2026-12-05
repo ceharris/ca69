@@ -73,8 +73,7 @@ writes `basic.o`, both ROMs in one module.
 
 ## Linking
 
-XRoar loads each ROM from a binary file of its own, the ROM's 8192
-bytes. This configuration, `coco.cfg`, puts each ROM's segment in a
+XRoar loads each ROM from an 8K binary file of its own. This configuration, `coco.cfg`, puts each ROM's segment in a
 memory area of its own, written to its own file, and the two segments
 that make no bytes in memory areas written to none:
 
@@ -91,14 +90,9 @@ ld69 --config coco.cfg basic.o
 ```
 
 writes `bas13.rom` and `extbas11.rom`. They are byte for byte the
-ROMs Tandy shipped, which XRoar recognizes: it names them as it
+ROMs Tandy shipped and which XRoar recognizes: it names them as it
 starts (as "Extended Colour BASIC 1.1 (Tandy)" and "Colour BASIC 1.3
 (Tandy)").
-
-`tr69 --ld-config FILE` writes a configuration for a translation
-too, but one for S-records, with each `ORG` block at its address; a
-configuration written for the machine, as here, is the usual next
-step.
 
 ## Running
 

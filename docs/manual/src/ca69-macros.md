@@ -63,9 +63,9 @@ from the second call on. Three ways round that:
   `again` is in the example above. `.local` lines can be anywhere in
   the body.
 - Unnamed labels (`:`, `:-`) are new at each use anyway.
-- A cheap local (`@loop`) would clash with one of the same name around
-  the call, since a call doesn't start a new set of them; use `.local`
-  instead.
+- A cheap local (`@loop`) will clash with one of the same name in 
+  the code surrounding a use of the macro, since a call doesn't 
+  start a new set of them; use `.local` instead.
 
 ### Leaving early
 

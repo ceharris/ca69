@@ -50,9 +50,7 @@ A union inside a structure, as in the example, puts its members at
 the same offset in the structure: `speed` and `timer` are both at 5.
 
 Structures and unions can be nested. A nested structure or union
-without a name adds its members to the one around it. One with a name
-is a structure of its own, whose offsets start at 0, though its size
-counts in the one around it.
+without a name adds its members to the one surrounding it. One with a name is a structure of its own, whose offsets start at 0, though its size counts in surrounding structure.
 
 ## Reserving space for a structure
 

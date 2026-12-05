@@ -146,7 +146,7 @@ neither are the effects of `-D`, `-i` or `.case`.
 **Completion.** Typing offers, where a statement starts, the
 directives, the mnemonics and the macros, and in an operand, the
 functions and the names that can be used there without `::`: those of
-the scope and the scopes around it, the cheap locals since the last
+the scope and the surrounding scopes, the cheap locals since the last
 ordinary label, and the names of the files included. In a
 configuration, it offers the sections, each section's attributes, and
 the words an attribute takes (for a segment's `load` and `run`, the
@@ -163,7 +163,7 @@ outline lists its sections and their entries.
 **Go to definition.** **Go to Definition** (F12, or Cmd or Ctrl and a
 click) on a name goes to where it is defined, as ca69 looks for it:
 
-- `name` in the current scope, then in each scope around it;
+- `name` in the current scope, then in each surrounding scope;
   `scope::name` and `::name` as written; a cheap local among those
   since the last ordinary label;
 - then in the files the source includes, found as ca69 finds them:

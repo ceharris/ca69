@@ -55,12 +55,12 @@ inside.
 
 ## Symbols and scopes
 
-- A name used in a scope is found in the scopes around it at once,
+- A name used in a scope is found in the surrounding scopes at once,
   when the line is read. ca65 looks there only at the end of
   assembly, so in ca65 `.if outer` inside a `.proc` can't use a
   constant `outer` defined outside it, and in ca69 it can. To keep the
   two from giving different bytes, defining a name in a scope after
-  using the same name from a scope around it is an error in ca69
+  using the same name from a surrounding scope is an error in ca69
   (`.set` included). And in ca69, a use of such a name counts for
   `.referenced` and leaves `.defined` true; in ca65 it makes a new,
   undefined name in the inner scope.

@@ -81,9 +81,9 @@ a constant known on the line. A variable can't also be defined with
 
 ## Scopes
 
-A *scope* keeps names apart: the same name can be defined in two
+A *scope* keeps like names separate: the same name can be defined in two
 scopes with no clash. The source starts in the outermost scope, the
-file's, and these open others:
+file's, and these directives open other scopes:
 
 - `.proc name` ... `.endproc` defines the label `name` and opens a
   scope of that name, for a routine's own names. It also starts a new
@@ -93,11 +93,7 @@ file's, and these open others:
 - `.struct`, `.union` and `.enum` give their members a scope (see
   [Structures, unions and enums](ca69-structures.md)).
 
-A name used in a scope is looked for there, and then in each scope
-around it, out to the file's. A name in another scope is reached with
-`::`: `acia::data` is `data` in the scope `acia` (looked for from the
-current scope outwards), and `::name` is `name` in the file's scope.
-`scope::name = value` defines a name in another scope.
+An unqualified name referenced within a scope is first resolved within that scope, and then in each scope surrounding scope, out to the file's scope. A reference to a name defined in any other scope must be qualified using `::`: `acia::data` is `data` as defined within the scope `acia` (or one of its surrounding scopes). The form `::name` is used to reference `name` in the file's scope. `scope::name = value` defines a name in another scope.
 
 ```ca69
 {{#include ../examples/ca69/scopes.s}}
@@ -109,7 +105,7 @@ Here `print` and `delay` each have their own `@` labels, `putc` is
 `acia::data` reaches into the scope `acia`. A scope must be opened
 before a name in it is used with `::`, so `acia` comes first.
 
-Once a name from a scope around has been used in a scope, defining the
+Once a name from a surrounding scope has been used in a scope, defining the
 same name in that scope is an error, since the earlier use would then
 mean something else:
 
@@ -150,8 +146,7 @@ is direct.
 
 A module exports names without their scopes: `.export` inside a
 `.proc` exports the proc's name under its plain name, and two scopes
-exporting the same name is an error. A name `.export` doesn't find in
-the current scope is the one from the scopes around.
+exporting the same name is an error. A name `.export` doesn't find in will be searched in the surrounding scopes..
 
 ## References
 
